@@ -465,6 +465,12 @@ def run_claude(jid, task, say):
             if CLJ["id"] == jid:
                 CLJ.update(running=False, task=task, segs=segs, use=use)
             return
+        if task == "post":                                      # 發佈文案
+            q = json.loads(say or "{}")
+            _, use = fresh("posts").make(JOB, q.get("id") or "main", q.get("plats"), str(q.get("hint") or ""), lambda m: CLJ.update(msg=m) if CLJ["id"] == jid else None)
+            if CLJ["id"] == jid:
+                CLJ.update(running=False, task=task, use=use)
+            return
         text, use = fresh("claude_pack").run(JOB, task, [], say, lambda f, m: CLJ.update(msg=m) if CLJ["id"] == jid else None, apply_now=False)
         res = {"text": text, "use": use}
     except Exception as e:  # noqa: BLE001
@@ -834,6 +840,11 @@ class H(http.server.BaseHTTPRequestHandler):
                         "tokens": {k: CP.export(JOB, k)["tokens"] for k in CP.TASKS if k != "ask"}, "quiz": len((rd("claude/quiz.json") or {}).get("items") or []), "applied": rd("claude/applied.json"),
                         "can_restore": CP.can_restore(WORK), "auto": rd("claude_auto.json"),
                         "out": open(op, encoding="utf-8-sig").read() if os.path.exists(op) else ""})
+        elif path == "/api/post":
+            try:
+                self._json(fresh("posts").state(JOB))
+            except Exception as e:  # noqa: BLE001
+                self._json({"error": str(e)})
         elif path == "/api/quiz":
             CP, ST = fresh("claude_pack"), fresh("studio")
             q = ST._read(os.path.join(WORK, "claude", "quiz.json"), None) or {"items": [], "ans": {}}
@@ -1272,6 +1283,12 @@ class H(http.server.BaseHTTPRequestHandler):
             q = ST._read(qp, None)
             if q and isinstance(body.get("ans"), dict):
                 ST._write(qp, {**q, "ans": body["ans"], "done": bool(body.get("done"))})
+            return self._json({"ok": True})
+        if path == "/api/post_save":
+            fresh("posts").save(JOB, str(body.get("id") or "main"), str(body.get("plat")), body.get("d") or {})
+            return self._json({"ok": True})
+        if path == "/api/post_foot":
+            fresh("posts").set_foot(str(body.get("brand") or ""), body.get("foot") or {})
             return self._json({"ok": True})
         if path == "/api/claude_cancel":
             CLJ.update(running=False, id=0)

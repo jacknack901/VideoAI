@@ -775,3 +775,65 @@ function mxHit(e, tb) {                 // 時間軸上的配樂：拖左邊改�
   window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
 }
 let mxCur = null; setInterval(() => { if (CUR !== 'music' || !ST || !(ST.set.bgm_segs || []).length) return; const id = bgNow(rawToEdit(v.currentTime) || 0).id; if (id === mxCur) return; mxCur = id; document.querySelectorAll('#mxBox .mx').forEach(d => d.classList.toggle('on', d.dataset.id === id)); }, 300);
+
+// ===================================================================
+//  發佈文案：各平台的標題、內文、標籤（後端 posts.py）
+// ===================================================================
+let PO = null, poTm = null; const poHint = {};
+$('#sfxPane').insertAdjacentHTML('afterend', '<div id="postPane" class="pane"></div>');
+const _openTabP = openTab; openTab = function (t) { _openTabP(t); $('#postPane').style.display = t === 'post' ? 'block' : 'none'; if (t === 'post') { TAB = t; poLoad(); } };
+async function poLoad(id) { const d = await jget('/api/post').catch(() => null); if (!d || d.error) { $('#postPane').innerHTML = `<p class="phint">${d ? esc2(d.error) : '這個功能需要新版剪輯器，請按上方的「立即更新剪輯器」。'}</p>`; return; } PO = { id: id || PO && PO.id || 'main', pl: PO && PO.pl, ...d }; if (!PO.targets.some(t => t.id === PO.id)) PO.id = 'main'; poDraw(); }
+const poOpen = id => { PO = { ...(PO || {}), id }; openTab('post'); };
+const poT = () => PO.targets.find(t => t.id === PO.id), poD = () => (PO.data[PO.id] || {})[PO.pl];
+async function poGot(use) { openTab('post'); await poLoad(); toast(`文案寫好了，約 ${((use.in + use.out) / 1000).toFixed(1)}k token`); }
+function poText(k, d) {                 // 要貼到平台的整段內文
+  const P_ = PO.plats[k], ft = (PO.foot[k] || '').trim(), L = []; if (!P_.title) L.push(d.titles[d.pick || 0] + (d.body ? '\n' + d.body : '')); else L.push(d.body);
+  if (k === 'yt' && !d.nochap && (d.chap || []).length) L.push('章節\n' + d.chap.join('\n')); if (ft) L.push(ft); if (d.tags.length) L.push(d.tags.map(t => '#' + t).join(' ')); return L.filter(Boolean).join('\n\n');
+}
+function poCheck(k, d) {                 // [等級, 說明]：ok、warn、err
+  const P_ = PO.plats[k], t = d.titles[d.pick || 0] || '', all = poText(k, d), o = [], n = t.length, ht = (all.match(/#[^\s#]+/g) || []).length;
+  o.push(n > P_.tmax ? ['err', `${P_.title ? '標題' : '第一句'} ${n} 字，超過 ${P_.tmax} 字`] : n > P_.tgood ? ['warn', `${P_.title ? '標題' : '第一句'} ${n} 字，手機上可能看不完，建議 ${P_.tgood} 字內`] : ['ok', `${P_.title ? '標題' : '第一句'} ${n} 字`]);
+  o.push(all.length > P_.bmax ? ['err', `內文 ${all.length} 字，超過 ${P_.bmax} 字`] : ['ok', `內文 ${all.length} 字，上限 ${P_.bmax}`]); o.push(ht > P_.hmax ? ['err', `標籤 ${ht} 個，最多 ${P_.hmax} 個`] : ['ok', `標籤 ${ht} 個`]);
+  if (!P_.link && /https?:\/\/|www\./i.test(all)) o.push(['warn', 'Facebook 說沒有連結的說明表現比較好，連結可以改放留言']);
+  if (P_.title && /[<>]/.test(t + all)) o.push(['err', 'YouTube 不能用 < 和 >']); if (k === 'yt') o.push(d.nochap ? ['ok', '沒有放章節'] : (d.chap || []).length ? ['ok', `章節 ${d.chap.length} 個，時間對得上成品`] : ['warn', '章節不到 3 個，YouTube 不會顯示']);
+  (d.warn || []).forEach(x => o.push(['warn', x])); return o;
+}
+const poChk = (k, d) => poCheck(k, d).map(([l, m]) => `<div class="${l}">${l === 'ok' ? '✓' : '<i class="wd"></i>'} ${esc2(m)}</div>`).join('');
+function poDraw() {
+  const B = $('#postPane'), t = poT(), D = PO.data[PO.id] || {}; if (!t.plats.includes(PO.pl)) PO.pl = t.plats[0]; const k = PO.pl, P_ = PO.plats[k], d = D[k], any = t.plats.some(x => D[x]);
+  B.innerHTML = `${PO.targets.length > 1 ? `<select id="poId" style="width:100%;margin-bottom:12px">${PO.targets.map(x => `<option value="${x.id}" ${x.id === PO.id ? 'selected' : ''}>${esc2(x.n)}</option>`).join('')}</select>` : ''}
+    <div class="pogo"><input type="text" id="poH" placeholder="這次想強調什麼（可以不填）" value="${esc2(poHint[PO.id] || '')}"><button class="${any ? '' : 'primary'}" data-po="go">${any ? '全部重寫' : '一鍵產生文案'}</button></div>
+    ${any ? '' : `<p class="phint">Claude 看完逐字稿，照平台規定寫標題、內文和標籤：${t.plats.map(x => PO.plats[x].n).join('、')}。</p>`}
+    ${any && t.plats.length > 1 ? `<div class="opts popl">${t.plats.map(x => `<button data-pl="${x}" class="${x === k ? 'on' : ''}">${PO.plats[x].n.replace('YouTube Shorts', 'Shorts')}</button>`).join('')}</div>` : ''}
+    ${!any ? '' : !d ? `<p class="phint">這個平台還沒有文案。</p><button data-po="one">寫 ${P_.n}</button>` : `
+    <h4 class="grp">${P_.title ? '標題' : '開頭第一句'}<small>點一個來用，可以直接改</small></h4>
+    <div class="poti">${d.titles.map((x, i) => `<div class="${i === (d.pick || 0) ? 'on' : ''}" data-ti="${i}"><textarea rows="1" data-pt="${i}">${esc2(x)}</textarea><small>${x.length}</small></div>`).join('')}</div>
+    ${P_.title ? '<button data-po="ct" class="pocp">複製標題</button>' : ''}
+    <h4 class="grp">${P_.title ? '說明' : '內文'}</h4><textarea id="poB" rows="${k === 'yt' ? 11 : 6}">${esc2(d.body)}</textarea>
+    ${k === 'yt' && (d.chap || []).length ? `<label class="chk poch"><input type="checkbox" id="poN" ${d.nochap ? '' : 'checked'}> 放章節</label>${d.nochap ? '' : `<pre class="poc">${esc2(d.chap.join('\n'))}</pre>`}` : ''}
+    <h4 class="grp">標籤<small>用空格分開</small></h4><input type="text" id="poG" value="${esc2(d.tags.map(x => '#' + x).join(' '))}" style="width:100%">
+    <details class="poft" ${PO.ftOpen ? 'open' : ''}><summary>每次都要放的內容${(PO.foot[k] || '').trim() ? '' : '（還沒設定）'}</summary><textarea id="poF" rows="3" placeholder="例如賣場連結、頻道介紹。${PO.brand ? `「${esc2(PO.brand)}」` : ''}的每支影片都會自動加在最後">${esc2(PO.foot[k] || '')}</textarea></details>
+    <button class="primary poall" data-po="ca">複製${P_.title ? '說明' : '整篇'}（含${k === 'yt' && (d.chap || []).length && !d.nochap ? '章節、' : ''}標籤）</button>
+    <div class="cr pobt"><button data-po="open">打開 ${P_.n.split(' ')[0]}</button><button data-po="one">只重寫這個平台</button></div>
+    ${P_.title && d.keywords && d.keywords.length ? `<h4 class="grp">後台的「標籤」欄<small>影響很小，順手貼就好</small></h4><div class="pokw"><span>${esc2(d.keywords.join(', '))}</span><button data-po="ck">複製</button></div>` : ''}
+    <h4 class="grp">檢查</h4><div class="pock">${poChk(k, d)}</div>`}`;
+  B.querySelectorAll('.poti textarea').forEach(poFit);
+}
+const poFit = x => { x.style.height = 'auto'; x.style.height = x.scrollHeight + 2 + 'px'; };
+async function poCopy(t, m) { try { await navigator.clipboard.writeText(t); } catch (e) { const x = document.createElement('textarea'); x.value = t; document.body.appendChild(x); x.select(); document.execCommand('copy'); x.remove(); } toast(m); }
+function poSave() { const id = PO.id, plat = PO.pl, d = poD(); clearTimeout(poTm); poTm = setTimeout(() => post2('/api/post_save', { id, plat, d: { titles: d.titles, pick: d.pick, body: d.body, tags: d.tags, keywords: d.keywords, nochap: !!d.nochap } }), 500); const c = $('#postPane .pock'); if (c) c.innerHTML = poChk(plat, d); }
+function poRun(plats) { if (Object.keys(PO.data[PO.id] || {}).some(k => !plats || plats.includes(k)) && !confirm('會蓋掉現在的文案，包含你改過的字。要重寫嗎？')) return; runClaude('post', JSON.stringify({ id: PO.id, plats, hint: poHint[PO.id] || '' })); }
+$('#postPane').addEventListener('click', e => {
+  let b; const d = PO && poD(); if (b = e.target.closest('[data-pl]')) { PO.pl = b.dataset.pl; return poDraw(); }
+  if (b = e.target.closest('[data-ti]')) { const i = +b.dataset.ti; if (d.pick !== i) { d.pick = i; document.querySelectorAll('.poti > div').forEach((x, k) => x.classList.toggle('on', k === i)); poSave(); } return; }
+  if (!(b = e.target.closest('[data-po]'))) return; const w = b.dataset.po;
+  if (w === 'go') poRun(); else if (w === 'one') poRun([PO.pl]); else if (w === 'ct') poCopy(d.titles[d.pick || 0], '標題複製好了'); else if (w === 'ca') poCopy(poText(PO.pl, d), '複製好了，到平台貼上'); else if (w === 'ck') poCopy(d.keywords.join(', '), '複製好了'); else if (w === 'open') window.open(PO.plats[PO.pl].url, '_blank', 'noopener');
+});
+$('#postPane').addEventListener('input', e => {
+  const x = e.target, d = poD(); if (x.id === 'poH') { poHint[PO.id] = x.value; return; }
+  if (x.dataset.pt !== undefined) { x.value = x.value.replace(/\n/g, ''); d.titles[+x.dataset.pt] = x.value; x.nextElementSibling.textContent = x.value.length; poFit(x); poSave(); }
+  else if (x.id === 'poB') { d.body = x.value; poSave(); } else if (x.id === 'poG') { d.tags = x.value.split(/[\s,，#＃]+/).filter(Boolean); poSave(); }
+  else if (x.id === 'poF') { PO.foot[PO.pl] = x.value; clearTimeout(poSave.f); poSave.f = setTimeout(() => post2('/api/post_foot', { brand: PO.brand, foot: PO.foot }), 600); const c = $('#postPane .pock'); if (c) c.innerHTML = poChk(PO.pl, d); }
+});
+$('#postPane').addEventListener('change', e => { if (e.target.id === 'poId') { PO.id = e.target.value; PO.pl = null; poDraw(); } else if (e.target.id === 'poN') { poD().nochap = !e.target.checked; poSave(); poDraw(); } });
+$('#postPane').addEventListener('toggle', e => { if (e.target.classList.contains('poft')) PO.ftOpen = e.target.open; }, true);

@@ -38,6 +38,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | aigen.py | 專案端：排隊製作圖片、影片、配樂、動畫、配音，輸出時換聲音（voice_filters） |
 | hyper.py、hf_templates | HyperFrames 動畫範本。anim.js（綜藝）和 anim_pro.js（專業）是畫面和動作，預覽和輸出共用。專業的代號要列在 hyper.PRO |
 | music.py | 一鍵配樂：index 在本機聽每首的快慢強弱（記在 config\music_index.json），plan 請 Claude 分章節選曲（沒登入用 local），segments、filters 給 finish.py 輸出 |
+| posts.py | 發佈文案：各平台的標題、內文、標籤、章節。字數和標籤上限在 PLAT，寫法在 RULES（平台改規定時改這裡）。結果在 work\post.json，固定內容在 config\post.json（依品牌）。介面在 ai.js 的 PO |
 | insert.py | 插入片段：迷因、動畫、圖片。上網抓、迷因庫、點子（do_ideas）、輸出（render_clip） |
 | cards.py | 特殊字卡（s_ 開頭）的畫法。新增樣式要同時改 cards.STYLES 和 index.html 的 STY_ZH |
 | pick.py | 長影片選片段：縮圖、鏡頭、波形、辨識說話內容、切片段 |

@@ -13,4 +13,5 @@ remote_check.txt
 config/settings.json
 config/ai_tools.json
 config/claude*.json
+config/post.json
 config/learned_rules.json

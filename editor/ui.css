@@ -125,6 +125,14 @@ header h1 { font-size:13.5px; font-weight:600; }
 .ced { padding:12px; } .ced label { font-size:12px; margin:14px 0 6px; } .pals button { width:28px; height:28px; } .cvg { grid-template-columns:36px 1fr; }
 .scgrid { grid-template-columns:1fr 1fr; } .scn .evs span { background:#ffffff12; font-size:11.5px; } .chkl { font-size:12.5px; }
 
+/* ---------- 文案 ---------- */
+.pogo { display:flex; gap:8px; margin-bottom:12px; } .pogo input { flex:1; min-width:0; } .popl { margin:4px 0 0; }
+.grp small { font-weight:400; margin-left:8px; letter-spacing:0; } #postPane textarea { width:100%; color:var(--text); font:inherit; font-size:13.5px; line-height:1.65; padding:9px 11px; border-radius:8px; outline:none; resize:vertical; }
+.poti { display:grid; gap:6px; } .poti > div { position:relative; border-radius:8px; border:1px solid var(--line2); background:var(--well); cursor:pointer; } .poti > div.on { border-color:var(--accent); background:var(--tint); } .poti textarea { background:none !important; border:0 !important; padding:8px 38px 8px 11px !important; resize:none !important; overflow:hidden; display:block; } .poti small { position:absolute; right:10px; top:10px; color:var(--faint); }
+.pocp { margin-top:8px; } .poch { margin-top:10px; } .poc { margin:8px 0 0; padding:9px 11px; background:var(--card); border-radius:8px; font:12.5px/1.7 inherit; font-family:inherit; color:var(--dim); white-space:pre-wrap; } .poft { margin:14px 0 0; } .poft textarea { margin-top:8px; }
+.poall { width:100%; height:36px; margin-top:16px; } .pobt { display:flex; gap:8px; margin-top:8px; } .pobt button { flex:1; } .pokw { display:flex; gap:10px; align-items:flex-start; background:var(--card); border-radius:8px; padding:9px 11px; font-size:12.5px; color:var(--dim); } .pokw span { flex:1; } .pokw button { height:26px; }
+.pock { font-size:12.5px; color:var(--dim); display:grid; gap:4px; } .pock .err { color:var(--del); } .pock .err .wd { background:var(--del); }
+
 /* ---------- 中間預覽、右邊設定 ---------- */
 #left { background:var(--bg); } #stageBox { padding:16px; } .transport { height:44px; background:var(--panel); } #bPlay { width:32px; height:32px; background:var(--raised); color:var(--text); } #bPlay:hover { background:var(--hover); }
 #side { padding:0 14px 16px; } #side h4 { height:44px; margin:0 -14px 14px; padding:0 14px; border-bottom:1px solid var(--line); font-size:13.5px; font-weight:600; }

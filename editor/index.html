@@ -2743,7 +2743,7 @@ function renderStudio() {
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${ST_VERT() ? '' : `<select data-f="frame"><option value="face" ${x.frame === 'face' ? 'selected' : ''}>跟著臉裁切</option><option value="blur" ${x.frame === 'blur' ? 'selected' : ''}>完整畫面＋模糊底</option></select>`}
         <label class="chk"><input type="checkbox" data-f="show_title" ${x.show_title ? 'checked' : ''}> 放標題</label></div>
       ${f ? `<small style="color:var(--del)">${esc2(f.trim().split('\n').pop())}</small>` : ''}${x.qc && x.qc.length ? `<small style="color:#ffb84d"><i class="wd"></i>${esc2(x.qc.join('、'))}</small>` : ''}
-      <div style="display:flex;gap:6px"><button data-shgo>看這段</button><button class="primary" data-shr ${q >= 0 ? 'disabled' : ''}>${q === 0 ? '輸出中…' : q > 0 ? '排隊中' : x.file ? '重新輸出' : '輸出'}</button></div></div>`; }).join('')}</div>` : ''}</div>
+      <div style="display:flex;gap:6px"><button data-shgo>看這段</button><button data-shpost>寫文案</button><button class="primary" data-shr ${q >= 0 ? 'disabled' : ''}>${q === 0 ? '輸出中…' : q > 0 ? '排隊中' : x.file ? '重新輸出' : '輸出'}</button></div></div>`; }).join('')}</div>` : ''}</div>
 
   <div class="stsec" data-sec="check"><h3>檢查 <button data-run="precheck" ${busy ? 'disabled' : ''}>輸出前檢查</button></h3>
     <p>輸出前找出缺檔、字卡重疊、字幕閃太快。輸出後會自動把成品看過一遍，檢查黑畫面、沒聲音和音量。</p>
@@ -2775,6 +2775,7 @@ function bindStudio() {
     else if (b = q('#shAll')) renderShorts(ST.shorts.items.map(x => x.id));
     else if (b = q('#shOpen')) post2('/api/open_output', { what: 'shorts' });
     else if (b = q('[data-shr]')) renderShorts([b.closest('[data-sh]').dataset.sh]);
+    else if (b = q('[data-shpost]')) poOpen(b.closest('[data-sh]').dataset.sh);
     else if (b = q('[data-shgo]')) { const x = ST.shorts.items.find(y => y.id === b.closest('[data-sh]').dataset.sh); goCT(x.c0, x.s0); v.play(); }
     else if (b = q('#scRe')) { SCN = null; loadScenes(); }
     else if (b = q('.scn')) { const x = SCN.scenes[+b.dataset.i]; goCT(x.c, x.t); }
@@ -2869,11 +2870,11 @@ async function runClaude(task, say) {
   if (!CL) await loadClaude(); if (!CL) return toast('請先按「立即更新剪輯器」'); if (!CL.st.ok && task !== 'music') { openTab('ai'); return toast(CL.st.installed ? '先登入 Claude，只要一次' : '先安裝 Claude Code，只要一次'); }
   await capSaving; v.pause(); await save(false, true);
   const r = await post2('/api/claude_run', { task, say }); if (r.error) return toast(r.error);
-  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || (task === 'music' ? '配樂' : '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
+  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ music: '配樂', post: '寫文案' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
   for (;;) {
     $('#clwS').textContent = `${Math.round((Date.now() - t0) / 1000)} 秒，長影片會久一點`; await new Promise(q => setTimeout(q, 800)); if (off) return;
     let j; try { j = await jget('/api/claude_job'); } catch (e) { continue; } if (j.running) { $('#clwT').textContent = j.msg || `Claude 正在${nm}`; continue; }
-    $('#clwX').onclick = null; let err = j.error; if (!err && task === 'music') { W.style.display = 'none'; return mxGot(j.segs, j.use); } if (!err && task === 'pick') { W.style.display = 'none'; return qzOpen(j.use); } if (!err) { $('#clwT').textContent = '套用中'; $('#clwS').textContent = '有動畫的話要多等幾秒'; err = await clApply(j.text, task === 'picked' ? 'ask' : task, j.use); }
+    $('#clwX').onclick = null; let err = j.error; if (!err && task === 'music') { W.style.display = 'none'; return mxGot(j.segs, j.use); } if (!err && task === 'post') { W.style.display = 'none'; return poGot(j.use); } if (!err && task === 'pick') { W.style.display = 'none'; return qzOpen(j.use); } if (!err) { $('#clwT').textContent = '套用中'; $('#clwS').textContent = '有動畫的話要多等幾秒'; err = await clApply(j.text, task === 'picked' ? 'ask' : task, j.use); }
     W.style.display = 'none'; if (/登入|安裝/.test(err)) openTab('ai'); alert(err); return;
   }
 }
