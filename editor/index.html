@@ -3133,8 +3133,37 @@ function cvPrep(cv_, H) { const W = tls.clientWidth, d = window.devicePixelRatio
 // ---- 成品時間：插入的片段會把後面往後推。et＝只算主影片，時間軸上畫的是成品時間 ----
 var INS = { now: null, hold: null, seen: new Set() };   // now 正在播、hold 暫停在片段中間、seen 這個位置已經播過的
 function insList(skip) {
-  const L = MARKS.filter(m => m.kind === 'insert' && m.id !== skip).map(m => ({ m, et: rawToEdit(markRaw(m)), d: +m.dur || 2 })).sort((p, q) => p.et - q.et); let s = 0;
+  const by = (p, q) => Math.abs(p.et - q.et) > .02 ? p.et - q.et : p.o - q.o, g = tdr && tdr.tgt && tdr.id !== skip ? tdr : null;      // g：正在拖的那段，用暫時的位置
+  let L = MARKS.filter(m => m.kind === 'insert' && m.id !== skip && !(g && m.id === g.id)).map(m => ({ m, et: rawToEdit(markRaw(m)), o: m.o || 0, d: +m.dur || 2 })).sort(by), s = 0; L.forEach((x, i) => x.o = i);
+  const gm = g && MARKS.find(m => m.id === g.id); if (gm) { L.push({ m: gm, et: g.tgt.et, o: g.tgt.o, d: +gm.dur || 2 }); L.sort(by); }
   L.forEach(x => { x.a = x.et + s; s += x.d; x.b = x.et + s; }); return L;
+}
+// ---- 移動插入的片段：拖曳、按鈕、Alt＋方向鍵都走這裡 ----
+let insEd = { k: null, v: [] };
+function insStops() {                                // 句子和句子中間、剪接點：插在這裡不會切斷講到一半的話
+  if (insEd.k === SUBS.lines && insEd.s === spans) return insEd.v; const v_ = [0, editLen];
+  (SUBS.lines || []).filter(l => l.w0).forEach(l => v_.push(Math.max(0, rawToEdit(offsets[l.c] + l.s) - .04))); tlClips().forEach(k => v_.push(k.es));
+  insEd = { k: SUBS.lines, s: spans, v: v_.sort((a, b) => a - b).filter((x, i, z) => !i || x - z[i - 1] > .06) }; return insEd.v;
+}
+function insTarget(t, L, free) {                     // t：片段左邊想放的位置（L 不含自己）→ {et, o}
+  for (const x of L) if (t >= x.a && t < x.b) { const bf = t < (x.a + x.b) / 2; return { et: x.et, o: x.o + (bf ? -.5 : .5) }; }
+  let et = d2e(t, L).et; if (!free) { const lim = Math.max(.4, 14 / PPS); let b = null; insStops().forEach(s => { const d = Math.abs(s - et); if (d < lim && (!b || d < b.d)) b = { d, s }; }); if (b) et = b.s; }
+  const s = L.filter(x => Math.abs(x.et - et) <= .02); if (!s.length) return { et, o: 0 }; return { et: s[0].et, o: t < s[0].a + .001 ? s[0].o - .5 : s[s.length - 1].o + .5 };
+}
+async function insMove(m, tg) {
+  const raw = editToRaw(tg.et), z = spans[spans.length - 1], end = tg.et >= editLen - .03, [c, ct] = end ? [z.c, z.e] : clipTime(raw), at = { c, t: Math.round(ct * 100) / 100 };
+  const cur = insList(), rest = insList(m.id), all = [...rest, { m, et: tg.et, o: tg.o }].sort((p, q) => Math.abs(p.et - q.et) > .02 ? p.et - q.et : p.o - q.o), sib = new Set(rest.filter(x => Math.abs(x.et - tg.et) <= .02).map(x => x.m.id));
+  if (all.every((x, i) => x.m.id === cur[i].m.id) && Math.abs(cur.find(x => x.m.id === m.id).et - tg.et) < .015) return false;
+  // o 是整條時間軸上的先後，每一段都寫清楚，復原時才換得回來
+  const ch = all.map((x, i) => ({ ...clone(x.m), ...(x.m.id === m.id || sib.has(x.m.id) ? at : {}), o: i })), old = cur.map((x, i) => ({ ...clone(x.m), o: i })), go = async a => { for (const x of a) await post2('/api/mark', { mark: x }); await loadMarks(); tlSig = ''; renderInsp(); };
+  await go(ch); pushAction('移動插入片段', () => go(old), () => go(ch)); return true;
+}
+async function insStep(m, dir) {                     // 往前／往後一句；同一個位置有好幾段時，先換它們的先後
+  const L = insList(m.id), all = insList(), k = all.findIndex(x => x.m.id === m.id), me = all[k]; if (!me) return;
+  const q = all[k + dir], nb = q && Math.abs(q.et - me.et) <= .02 ? L.find(x => x.m.id === q.m.id) : null;
+  let tg; if (nb) tg = { et: me.et, o: nb.o + dir * .5 };
+  else { const st = insStops(), et = dir < 0 ? [...st].reverse().find(s => s < me.et - .06) : st.find(s => s > me.et + .06); if (et === undefined) return toast(dir < 0 ? '已經在最前面' : '已經在最後面'); const s = L.filter(x => Math.abs(x.et - et) <= .02); tg = { et: s.length ? s[0].et : et, o: s.length ? (dir < 0 ? s[s.length - 1].o + .5 : s[0].o - .5) : 0 }; }
+  if (await insMove(m, tg)) { const x = insList().find(y => y.m.id === m.id); seekD(x.a + .02); const p = x.a * PPS; if (p < tls.scrollLeft || p > tls.scrollLeft + tls.clientWidth - 60) tls.scrollLeft = p - tls.clientWidth * .3; }
 }
 const insSum = () => MARKS.reduce((s, m) => s + (m.kind === 'insert' ? +m.dur || 2 : 0), 0), outLen = () => editLen + insSum();
 const e2d = (et, after, L) => et + (L || insList()).reduce((s, x) => s + (x.et < et - .02 || after && x.et <= et + .02 ? x.d : 0), 0);
@@ -3198,7 +3227,7 @@ function snapT(t, skip) {
   c.forEach(x => { const d = Math.abs(x - t); if (d < bd) { bd = d; best = x; } }); const on = best !== t; $('#tlsnap').style.display = on ? 'block' : 'none'; $('#tlsnap').style.left = best * PPS + 'px'; return best;
 }
 function edgeAt(e) { const x = e.clientX - tls.getBoundingClientRect().left + tls.scrollLeft; let r = null; const L = insList(); for (const k of tlClips()) { const a = e2d(k.es, true, L) * PPS, b = e2d(k.ee, false, L) * PPS; if (b < x - 8) continue; if (a > x + 8) break; if (b - a < 14) continue; if (x >= a - 1 && x < a + 6) return { k, side: 'l' }; if (x > b - 7 && x <= b) r = { k, side: 'r' }; } return r; }
-$('#tlv').addEventListener('pointermove', e => { if (!tdr) $('#tlv').style.cursor = edgeAt(e) ? 'ew-resize' : 'pointer'; });
+$('#tlv').addEventListener('pointermove', e => { if (!tdr) { const q = d2e(evT(e)); $('#tlv').style.cursor = q.ins ? (Math.min(q.off, q.ins.d - q.off) * PPS < Math.min(7, q.ins.d * PPS / 4) ? 'ew-resize' : 'grab') : edgeAt(e) ? 'ew-resize' : 'pointer'; } });
 tls.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !spans.length) return; HOT = 'tl'; tlUser = performance.now(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   const tb = e.target.closest('.tb'), isV = e.target === $('#tlv'); if (e.clientY > tls.getBoundingClientRect().top + tlc.offsetHeight) return;
@@ -3206,12 +3235,17 @@ tls.addEventListener('pointerdown', e => {
     e.preventDefault(); const k = tb.dataset.k, id = tb.dataset.id; if (k === 'bg') return openTab('music'); if (k === 'vo') return voOpen(id);
     selectItem({ kind: k === 'sub' || k === 'pl' ? k : 'mk', id }); const a = +tb.dataset.a, b = +tb.dataset.b, cur_ = nowD(); if (INS.now) { v.pause(); stopIns(); } if (cur_ < a || cur_ >= b) seekD(a + .02);
     if (k === 'sub') { const x = lineEl(id); if (x) x.scrollIntoView({ block: 'center' }); return; }
-    tdr = { el: tb, k, id, a, b, x: 0, px: e.clientX, side: e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : '' }; tls.setPointerCapture(e.pointerId); return;
+    tdr = { el: tb, k, id, a, b, x: 0, px: e.clientX, sl: tls.scrollLeft, side: e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : '' }; tls.setPointerCapture(e.pointerId); return;
   }
   const ed = isV && edgeAt(e);
   if (ed) { e.preventDefault(); v.pause(); SEL = { kind: 'clip', c: ed.k.c, t: (ed.k.s + ed.k.e) / 2 }; renderInsp(); const lim = rawSpans().filter(s => s.c === ed.k.c); tdr = { trim: true, k: ed.k, side: ed.side, x0e: ed.side === 'l' ? ed.k.es : ed.k.ee, et: ed.side === 'l' ? ed.k.es : ed.k.ee, px: e.clientX, x: 0,
     lo: ed.side === 'l' ? Math.max(0, ...lim.filter(s => s.e <= ed.k.s + .001).map(s => s.e)) : ed.k.s + .05, hi: ed.side === 'r' ? Math.min(clipDur(ed.k.c), ...lim.filter(s => s.s >= ed.k.e - .001).map(s => s.s)) : ed.k.e - .05 }; tls.setPointerCapture(e.pointerId); return; }
-  const dt = evT(e), at_ = d2e(dt), t = at_.et; if (typeof stopIns === 'function') stopIns(); if (isV && at_.ins) selectItem({ kind: 'mk', id: at_.ins.m.id }); else if (isV) { const k = clipAt(t); SEL = { kind: 'clip', c: k.c, t: (k.s + k.e) / 2 }; renderInsp(); } else if (e.target !== $('#tlr')) selectItem(null);
+  const dt = evT(e), at_ = d2e(dt), t = at_.et; if (typeof stopIns === 'function') stopIns();
+  if (isV && at_.ins) {                              // 影片軌上的插入片段：中間拖位置，兩邊拖長短
+    const x = at_.ins, w = (x.b - x.a) * PPS, px = (dt - x.a) * PPS, ed_ = Math.min(7, w / 4); e.preventDefault(); v.pause(); selectItem({ kind: 'mk', id: x.m.id }); seekD(dt);
+    tdr = { el: document.querySelector(`.tb[data-id="${x.m.id}"]`), k: 'mk', id: x.m.id, a: x.a, b: x.b, x: 0, px: e.clientX, side: px < ed_ ? 'l' : px > w - ed_ ? 'r' : '', sl: tls.scrollLeft }; tls.setPointerCapture(e.pointerId); return;
+  }
+  if (isV && at_.ins) selectItem({ kind: 'mk', id: at_.ins.m.id }); else if (isV) { const k = clipAt(t); SEL = { kind: 'clip', c: k.c, t: (k.s + k.e) / 2 }; renderInsp(); } else if (e.target !== $('#tlr')) selectItem(null);
   v.pause(); seekD(dt); tdr = { scrub: true, x: 0 }; tls.setPointerCapture(e.pointerId);
 });
 tls.addEventListener('pointermove', e => {
@@ -3223,16 +3257,25 @@ tls.addEventListener('pointermove', e => {
     v.currentTime = offsets[tdr.k.c] + raw; $('#tlHint').textContent = `${tdr.grow ? '延長' : '剪短'} ${Math.abs(tdr.et - tdr.x0e).toFixed(2)} 秒`; return;
   }
   if (Math.abs(e.clientX - tdr.px) > 3) tdr.mv = true; if (!tdr.mv) return; const len = tdr.b - tdr.a; let a = tdr.a, b = tdr.b;
+  if (!tdr.side && MARKS.some(m => m.id === tdr.id && m.kind === 'insert')) return insDrag(e.altKey);
   if (tdr.side === 'l') a = Math.min(b - .3, snapT(Math.max(0, tdr.a + d), tdr.id)); else if (tdr.side === 'r') b = Math.max(a + .3, snapT(tdr.b + d, tdr.id));
   else { const s1 = snapT(Math.max(0, tdr.a + d), tdr.id), s2 = snapT(tdr.a + d + len, tdr.id) - len; a = Math.max(0, Math.abs(s1 - tdr.a - d) > 1e-6 ? s1 : s2); b = a + len; }
   tdr.na = a; tdr.nb = b; tdr.el.style.left = a * PPS + 'px'; tdr.el.style.width = Math.max(10, (b - a) * PPS - 1) + 'px'; $('#tlHint').textContent = `${fmt(a)}.${Math.floor(a % 1 * 10)}　長度 ${(b - a).toFixed(1)} 秒`;
 });
+// 拖插入的片段：其他東西即時讓位，黃線是會放下的地方。Alt 不對齊句子
+function insDrag(free) {
+  const t = Math.max(0, tdr.a + (tdr.x - tdr.px + tls.scrollLeft - tdr.sl) / PPS); if (free !== undefined) tdr.free = free; const L = tdr.L || (tdr.L = insList(tdr.id)); tdr.tgt = insTarget(t, L, tdr.free); tlSig = '';
+  const me = insList().find(x => x.m.id === tdr.id); if (tdr.el) { tdr.el.style.left = t * PPS + 'px'; tdr.el.classList.add('drag'); } $('#tlsnap').style.display = 'block'; $('#tlsnap').style.left = me.a * PPS + 'px'; tls.style.cursor = 'grabbing';
+  const ln = [...(SUBS.lines || [])].filter(l => l.w0 && rawToEdit(offsets[l.c] + l.s) < tdr.tgt.et - .1).pop(); $('#tlHint').textContent = `放在 ${fmt(me.a)}${ln ? `，「${ln.text.slice(0, 12)}」後面` : '，最前面'}`;
+}
+setInterval(() => { if (!tdr || !tdr.tgt) return; const r = tls.getBoundingClientRect(), k = tdr.x > r.right - 50 ? 1 : tdr.x < r.left + 50 ? -1 : 0; if (k && (k > 0 ? tls.scrollLeft < outLen() * PPS - tls.clientWidth * .5 : tls.scrollLeft > 0)) { tls.scrollLeft += k * 14; insDrag(); } }, 30);
 const insAs = m => { const a = m && m.video && aByKey[m.key]; return a ? a.dur : 0; };
 async function tlUp() {
   const d = tdr; if (!d) return; $('#tlsnap').style.display = 'none'; $('#tlHint').textContent = '';
   if (d.trim) { tdr = null; if (d.raw === undefined) return; const k = d.k, e0 = d.side === 'l' ? k.s : k.e; tlSig = ''; if (Math.abs(d.raw - e0) < .02) return; const a = Math.min(d.raw, e0), b = Math.max(d.raw, e0); await (d.grow ? openRange(k.c, a, b) : cutRange(k.c, a, b)); SEL = { kind: 'clip', c: k.c, t: (Math.max(k.s, d.side === 'l' ? d.raw : k.s) + Math.min(k.e, d.side === 'r' ? d.raw : k.e)) / 2 }; renderInsp(); tlSig = ''; return; }
   if (d.scrub || !d.mv) { tdr = null; tlSig = ''; return; }
-  const im = MARKS.find(m => m.id === d.id && m.kind === 'insert'), S = insAs(im); 
+  const im = MARKS.find(m => m.id === d.id && m.kind === 'insert'), S = insAs(im); tls.style.cursor = ''; if (d.el) d.el.classList.remove('drag');
+  if (im && d.tgt) { const g = d.tgt; try { tdr = null; await insMove(im, g); const x = insList().find(y => y.m.id === im.id); if (x) seekD(x.a + .02); } finally { tdr = null; tlSig = ''; } return; }
   if (im && d.side) {                               // 插入的片段：右邊改結尾，左邊改開頭，位置不動
     const full = S || 600, ss = d.side === 'l' ? Math.max(0, Math.min((im.ss || 0) + d.na - d.a, (im.ss || 0) + im.dur - .3)) : im.ss || 0, dl = im.video ? Math.min(full - ss, d.side === 'l' ? im.dur - (ss - (im.ss || 0)) : d.nb - d.na) : d.nb - d.na;
     try { await saveSel({ ss: Math.round(ss * 100) / 100, dur: Math.max(.3, Math.floor(dl * 10 + .001) / 10) }); } finally { tdr = null; tlSig = ''; } return;
@@ -3240,7 +3283,7 @@ async function tlUp() {
   const L_ = insList(im && im.id), ea = d2e(d.na, L_).et, eb = d2e(d.nb, L_).et, len = Math.round((eb - ea) * 10) / 10, raw = editToRaw(ea), [c, ct] = clipTime(raw), p = { c, t: Math.round(ct * 100) / 100 };
   try { if (d.side === 'r') await saveSel({ dur: len }); else { if (d.k === 'pl') p.pid = nearestPid(raw); if (d.side === 'l') p.dur = len; await saveSel(p); } } finally { tdr = null; tlSig = ''; }
 }
-tls.addEventListener('pointerup', tlUp); tls.addEventListener('pointercancel', () => { tdr = null; tlSig = ''; });
+tls.addEventListener('pointerup', tlUp); tls.addEventListener('pointercancel', () => { if (tdr && tdr.el && tdr.el.classList) tdr.el.classList.remove('drag'); tls.style.cursor = ''; $('#tlsnap').style.display = 'none'; tdr = null; tlSig = ''; });
 tls.addEventListener('dblclick', e => { const b = e.target.closest('.tb'); if (!b) return; if (b.dataset.k === 'sub') { if (CUR !== 'caps' || CAPMODE !== 'text') setCapMode('text'); const x = lineEl(b.dataset.id); if (x) x.querySelector('input').focus(); } else if (b.dataset.k === 'tx' && $('#inTx')) $('#inTx').focus(); });
 tls.addEventListener('dragover', e => { if ([...e.dataTransfer.types].some(t => /va-asset|va-sfx/.test(t))) { e.preventDefault(); $('#tlsnap').style.display = 'block'; $('#tlsnap').style.left = evT(e) * PPS + 'px'; } });
 tls.addEventListener('dragleave', () => $('#tlsnap').style.display = 'none');
@@ -3334,6 +3377,7 @@ document.addEventListener('pointerdown', e => { if (e.target.closest('#tlw')) HO
 document.addEventListener('keydown', e => {
   const T = e.target; if ($('#ann').style.display === 'flex' || /^(INPUT|TEXTAREA|SELECT)$/.test(T.tagName) && !/range|checkbox/.test(T.type) || T.isContentEditable) return;
   const k = e.key.toLowerCase(), cm = e.ctrlKey || e.metaKey, stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  if (e.altKey && (k === 'arrowleft' || k === 'arrowright')) { const m = SEL && MARKS.find(x => x.id === SEL.id && x.kind === 'insert'); stop(); if (m) insStep(m, k === 'arrowleft' ? -1 : 1); return; }
   if (cm && k === 'b' || !cm && k === 'b') { stop(); blade(); }
   else if (cm) return;
   else if (k === 'q') { stop(); trimTo('l'); } else if (k === 'w') { stop(); trimTo('r'); }

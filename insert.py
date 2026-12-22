@@ -348,4 +348,4 @@ def clips_for(work, spans, body, W, H, fps, root, say=print, full=True):
             continue
         f = render_clip(m, a, body, t, W, H, fps, root, os.path.join(work, f"_ins{i}.mp4"))
         out.append((t, f, float(m.get("dur") or 2), m))
-    return sorted(out, key=lambda x: x[0])
+    return sorted(out, key=lambda x: (round(x[0], 2), x[3].get("o") or 0))          # o：插在同一個位置時的先後

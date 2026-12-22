@@ -62,7 +62,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - marks.json：字卡、音效、標籤、片頭。placements.json：素材位置。
 - claude\out.txt：放進 Claude 的回答，剪輯器會自動讀出來等使用者按套用。claude\undo：每次套用前的備份，最多 10 步。
 - config\claude.json：選用的帳號與模型。config\claude_usage.json：用量紀錄。
-- marks.json 的 kind=insert：主影片停住播一段（key 是素材、ss 從第幾秒、dur、vol、sfx）。finish.py 把主體切開後用 concat 接起來。時間軸畫的是成品時間（插入會把後面往後推）：index.html 的 e2d、d2e、nowD、seekD 換算，存檔的 c、t 和 et 仍然只算主影片。播放狀態在 INS。
+- marks.json 的 kind=insert：主影片停住播一段（key 是素材、ss 從第幾秒、dur、vol、sfx）。finish.py 把主體切開後用 concat 接起來。時間軸畫的是成品時間（插入會把後面往後推）：index.html 的 e2d、d2e、nowD、seekD 換算，存檔的 c、t 和 et 仍然只算主影片。播放狀態在 INS。標記的 o 是插入片段的先後（插在同一個位置時用），移動一律走 insMove。
 - placements.json 的 vol、duck：蓋在畫面上的影片原音，和講話聲音剩多少。
 - work\ai\src_<id>：選片段用的長影片來源（同名檔案是原檔，資料夾是分析結果），使用者可以在插入視窗刪除。
 - YouTube 網址不做直接下載（違反 YouTube 條款），由使用者自己存檔再丟進來。

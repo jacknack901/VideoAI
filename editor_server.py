@@ -1239,7 +1239,10 @@ class H(http.server.BaseHTTPRequestHandler):
             if m.get("auto"):
                 m["edited"] = True
             with MARK_LOCK:
-                ms = [x for x in load_marks() if x["id"] != m["id"] and not (m["kind"] == "intro" and x["kind"] == "intro")] + [m]
+                old = load_marks()                              # 改過的放回原來的順位，同一個位置的先後才不會變
+                ms = [m if x["id"] == m["id"] else x for x in old if x["id"] == m["id"] or not (m["kind"] == "intro" and x["kind"] == "intro")]
+                if not any(x["id"] == m["id"] for x in old):
+                    ms.append(m)
                 ms.sort(key=lambda x: (x["c"], x["t"]))
                 dump_json(ms, MARKS)
             return self._json({"ok": True, "mark": m})
