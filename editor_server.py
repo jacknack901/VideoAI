@@ -458,6 +458,46 @@ def run_studio(what):
 CLJ = {"running": False, "id": 0}
 
 
+# ---- 配樂混音：章節配樂或剪接改了，就在背景重混一條（本機算，不花用量）
+MIX = {"running": False, "sig": None, "k": "", "msg": "", "err": "", "rep": []}
+
+
+def mix_sig():
+    o = []
+    for n in ("edl_final.json", "marks.json", "studio.json", "assets.json", "phrases.json", "../job.json"):
+        try:
+            o.append(os.path.getmtime(os.path.join(WORK, n)))
+        except OSError:
+            o.append(0)
+    return o
+
+
+def run_mix():
+    try:
+        while True:
+            sig = mix_sig()
+            if MIX["k"]:                                        # 已經有一條可以聽，等你改完再混
+                time.sleep(3)
+                if mix_sig() != sig:
+                    continue
+            try:
+                MU, DJ = fresh("music"), fresh("dj")
+                parts, total = MU.timeline(JOB)
+                k = DJ.key(parts, total, ASSET_ROOT) if parts else ""
+                rep = []
+                if k and k != MIX["k"]:
+                    _, rep = DJ.ensure(WORK, parts, total, ASSET_ROOT, lambda m: MIX.update(msg=m))
+                    MIX.update(rep=rep)
+                MIX.update(k=k, err="")
+            except Exception as e:  # noqa: BLE001
+                MIX.update(err=str(e)[:200])
+            MIX.update(sig=sig, msg="")
+            if mix_sig() == sig:
+                return
+    finally:
+        MIX["running"] = False
+
+
 def run_claude(jid, task, say):
     try:
         if task == "music":                                     # 一鍵配樂：不走指令，直接回傳每一段
@@ -840,6 +880,17 @@ class H(http.server.BaseHTTPRequestHandler):
                         "tokens": {k: CP.export(JOB, k)["tokens"] for k in CP.TASKS if k != "ask"}, "quiz": len((rd("claude/quiz.json") or {}).get("items") or []), "applied": rd("claude/applied.json"),
                         "can_restore": CP.can_restore(WORK), "auto": rd("claude_auto.json"),
                         "out": open(op, encoding="utf-8-sig").read() if os.path.exists(op) else ""})
+        elif path == "/api/mix":
+            if not MIX["running"] and MIX["sig"] != mix_sig():
+                MIX["running"] = True
+                threading.Thread(target=run_mix, daemon=True).start()
+            self._json({x: MIX[x] for x in ("running", "k", "msg", "err", "rep")})
+        elif path == "/mixfile":
+            k = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("k", [""])[0]
+            fp = os.path.join(WORK, "mix", k + ".m4a")
+            if not re.fullmatch(r"[0-9a-f]{14}", k) or not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, "audio/mp4", keep=86400)
         elif path == "/api/post":
             try:
                 self._json(fresh("posts").state(JOB))

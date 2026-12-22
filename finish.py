@@ -53,6 +53,12 @@ def has_audio(p):
     return bool(out.strip())
 
 
+def card_len(path, seconds):
+    if path.lower().endswith(IMG):
+        return seconds
+    return float(subprocess.run([FP, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path], capture_output=True, text=True).stdout or 0)
+
+
 def card_input(path, W, H, fps, seconds, push_in=True):
     """ffmpeg input args + filter for an intro/end card (image or video), normalised to the canvas."""
     if path.lower().endswith(IMG):
@@ -395,13 +401,13 @@ def main():
           (f"（brand.json 有設定但找不到檔案：{'、'.join(zh[m] for m in missing)}）" if missing else ""), flush=True)
 
     inputs, fc, seq = [], [], []
-    card_len = {}
+    clen = {}
     idx = 0
 
     def add_card(path, seconds, push):
         nonlocal idx
         a, vf, aud, dur = card_input(path, W, H, fps, seconds, push)
-        card_len[path] = dur
+        clen[path] = dur
         inputs.extend(a)
         fc.append(f"[{idx}:v]{vf}[v{idx}]")
         if aud:
@@ -627,37 +633,43 @@ def main():
     fc.append("".join(f"[v{i}][a{i}]" for i in seq) + f"concat=n={n}:v=1:a=1[vc][ac]")
     lufs = cfg.get("loudness_lufs", -14)
     bgm = ST.sound_path(sfx_root(style), studio["bgm"]) if studio["bgm"] else None
-    segs, bg_in, bg_fc, bg_n = [], [], [], 0
-    if studio["bgm_segs"]:                                     # 分章節配樂：換算成成品時間（插入片段、片頭會把後面往後推）
+    mix = None
+    DUCK = "sidechaincompress=threshold=0.03:ratio=2.2:attack=150:release=1400"      # 講話時慢慢變小、慢慢回來，不會一句一句忽大忽小
+    if studio["bgm_segs"]:                                     # 章節配樂：混成一條連續的音樂（dj.py），跟剪輯器裡聽到的同一條
+        import dj
         import music
         bgm = None
-        total = sum(e - s for _, s, e in spans) + sum(card_len.values())
-        push = lambda o, eq: sum(card_len.get(f, d or 0) for t, f, d, _ in cuts if t < o - .05 or eq and t <= o + .05)  # noqa: E731
-        lead = card_len.get(intro, 0.0) if intro and intro not in [f for _, f, *_ in cuts] else 0.0     # 片頭放最前面
-        bods = music.segments(studio["bgm_segs"], full_spans, short_at, sum(e - s for _, s, e in spans))
-        segs = [(0.0 if i == 0 else lead + a + push(a, True), total if i == len(bods) - 1 else lead + b_ + push(b_, True), p) for i, (a, b_, p) in enumerate(bods)]
-        bg_in, bg_fc, bg_n, miss = music.filters(segs, idx, sfx_root(style), total, ST.BGM_LUFS[studio["bgm_vol"]][1])
-        for p in miss:
-            print(f"  （找不到配樂檔，這段不放：{p}）", flush=True)
-    if bg_n:
-        inputs += bg_in
-        idx += bg_n
+        blen = sum(e - s for _, s, e in spans)
+        front = bool(intro) and intro not in [f for _, f, *_ in cuts]                 # 片頭放最前面
+        lead = clen.get(intro, 0.0) if front else 0.0
+        if front and not has_audio(intro):
+            lead = 0.0
+        pu = [(t, (d or clen.get(f, 0))) for t, f, d, _ in cuts] + ([(-1.0, clen[intro])] if front and not lead else [])
+        total = blen + sum(d for _, d in pu) + (clen.get(endcard, 0) if endcard else 0)
+        try:
+            mix, how = dj.ensure(work, music.place(music.segments(studio["bgm_segs"], full_spans, short_at, blen), pu, total), round(total, 2), sfx_root(style),
+                                 lambda m: print("  " + m, flush=True))
+        except (ValueError, RuntimeError, OSError) as e:
+            print(f"  （配樂沒有放上去：{e}）", flush=True)
+    if mix:
+        inputs += ["-i", mix]
         fc.append("[ac]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,asplit[vx1][vx2]")
-        fc += bg_fc
-        fc.append("[bg0][vx2]sidechaincompress=threshold=0.03:ratio=3:attack=30:release=500[bg1]")
+        fc.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={ST.BGM_LUFS[studio['bgm_vol']][1] - dj.LOUD}dB,adelay={int(lead * 1000)}|{int(lead * 1000)},apad=whole_dur={total + lead:.3f}[bg0]")
+        fc.append(f"[bg0][vx2]{DUCK}[bg1]")
         fc.append("[vx1][bg1]amix=inputs=2:duration=first:normalize=0[ac2]")
         fc.append(f"[ac2]loudnorm=I={lufs}:TP=-1.5:LRA=11[ao]")
-        print(f"  分章節配樂：{bg_n} 段（{ST.BGM_LUFS[studio['bgm_vol']][0]}，講話時自動變小）", flush=True)
+        idx += 1
+        print(f"  配樂混音：{sum(1 for x in how if x['p'])} 首歌接成一條（{ST.BGM_LUFS[studio['bgm_vol']][0]}，講話時自動變小）", flush=True)
     elif bgm and os.path.exists(bgm):
         # 人聲先定在 -16，配樂定在固定的小聲，講話時再自動壓低
-        total = sum(e - s for _, s, e in spans) + sum(card_len.values())
+        total = sum(e - s for _, s, e in spans) + sum(clen.values())
         bi, blv = idx, ST.BGM_LUFS[studio["bgm_vol"]][1]
         inputs += ["-stream_loop", "-1", "-t", f"{total:.3f}", "-i", bgm]
         idx += 1
         fc.append("[ac]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,asplit[vx1][vx2]")
         fc.append(f"[{bi}:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-24:TP=-3:LRA=7,aresample=48000,volume={blv + 24}dB,"
                   f"afade=t=in:d=0.8,afade=t=out:st={max(0, total - 2):.3f}:d=2[bg0]")
-        fc.append("[bg0][vx2]sidechaincompress=threshold=0.03:ratio=3:attack=30:release=500[bg1]")
+        fc.append(f"[bg0][vx2]{DUCK}[bg1]")
         fc.append("[vx1][bg1]amix=inputs=2:duration=first:normalize=0[ac2]")
         fc.append(f"[ac2]loudnorm=I={lufs}:TP=-1.5:LRA=11[ao]")
         print(f"  背景音樂：{os.path.basename(bgm)}（{ST.BGM_LUFS[studio['bgm_vol']][0]}，講話時自動變小）", flush=True)
@@ -698,13 +710,13 @@ def main():
                     qs[i_:i_ + 1] = [[c_, s_, x_], [m_["c"], m_["t"], m_["t"] + d_], [c_, x_, e_]]
                     break
                 acc += e_ - s_
-        off, quiet = card_len.get(intro, 0.0) if intro else 0.0, []
+        off, quiet = clen.get(intro, 0.0) if intro else 0.0, []
         if not at_start and off:
             off = 0.0
         for t_, d_, m_ in ins_at:
             quiet.append((off + t_, off + t_ + d_))
             off += d_
-        q = ST.qc(out, body_len + sum(card_len.values()), qs, card_len.get(intro, 0.0) if at_start else 0.0, vertical, quiet)
+        q = ST.qc(out, body_len + sum(clen.values()), qs, clen.get(intro, 0.0) if at_start else 0.0, vertical, quiet)
         if not short:
             ST._write(os.path.join(work, "qc.json"), q)
         for it in q["items"]:

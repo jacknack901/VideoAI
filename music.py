@@ -1,6 +1,7 @@
 """一鍵配樂：依影片章節換配樂。
 1. index()  在本機聽過素材庫每一首（快慢、強弱、明暗、大小調），結果記在 config\\music_index.json，不花用量
 2. plan()   把逐字稿（有時間）和歌單交給 Claude 分章節、選曲；沒登入 Claude 就用 local() 自己配
+3. dj.py    把這些歌混成一條連續的音樂（對拍、對調、低音交接、無縫重播），預覽和輸出都用它
 結果放在 studio.json 的 bgm_segs：[{id, c, t, p, name, mood, alts}]，每段播到下一段開始；p 是空的代表這段刻意不放音樂
 """
 import json
@@ -92,8 +93,12 @@ def title(p):
     return re.sub(r"^\d+[_ ]+", "", os.path.splitext(os.path.basename(p.replace("\\", "/")))[0])
 
 
-def feel(x):
-    return f"{x['bpm']}拍 {'疏鬆 適中 密集'.split()[x['busy3']]} {'低沉 適中 明亮'.split()[x['bright3']]} {'小調' if x['minor'] else '大調'}"
+NOTE = "C C# D Eb E F F# G Ab A Bb B".split()
+
+
+def feel(x, k=None):
+    b = f"{k['bpm']:.0f}拍 {NOTE[k['key']]}{'m' if k['minor'] else ''}" if k else f"{x['bpm']}拍 {'小調' if x['minor'] else '大調'}"
+    return f"{b} {'疏鬆 適中 密集'.split()[x['busy3']]} {'低沉 適中 明亮'.split()[x['bright3']]} {x['d']:.0f}秒"
 
 
 # ------------------------------------------------------------------ 影片
@@ -113,10 +118,11 @@ PROMPT = """你是影片配樂師。下面是剪好的影片逐字稿（編號 �
 - 分 {lo}～{hi} 段，在話題真的轉換的地方換（開場、每個大主題、高潮、結論、結尾）。每段至少 {mins} 秒，太碎會很煩；排行榜這種重複的段落，好幾名合成一段。
 - 第一段一定從第 1 行開始。相鄰兩段的感覺要有變化，但整支聽起來要像同一支影片；喜歡的曲子可以在後面再用一次。
 - 情緒跟著內容：開場抓注意力，介紹時輕鬆不搶話，越貴越稀有就越有張力，搞笑和失敗用逗趣的，結尾收得舒服。要揭曉最重要的答案之前，可以有最多一段 5～20 秒完全不放音樂。
-- 歌名看不出感覺的（例如「第3首」）就看後面的特徵：每分鐘拍數、節奏疏密、音色、大小調。
-- 每段給 3 首候選，最適合的放第一個。
+- 歌名看不出感覺的（例如「第3首」）就看後面的特徵：每分鐘拍數、調性、節奏疏密、音色、長度。
+- 像 DJ 排歌單：這些歌會對拍混成一條，前後段的拍數盡量相差 10% 以內（一首是另一首的兩倍也可以），調性相近更好；情緒真的要大轉彎時才換到差很多的拍速。
+- 每段給 5 首不同的候選，最適合的放第一個，彼此的感覺和拍數要接近。歌比章節短很多時，會照這份候選再接下一首。
 只輸出 ``` 包起來的清單，一行一段：
-開始的行號|章節名稱（8 字內）|想要的感覺（6 字內）|歌的編號,編號,編號
+開始的行號|章節名稱（8 字內）|想要的感覺（6 字內）|歌的編號,編號,編號,編號,編號
 不放音樂的那段最後一欄寫 0
 
 影片：{title}（{total}）
@@ -140,7 +146,7 @@ def parse(text, sents, songs, total):
         ids = [int(x) for x in re.findall(r"\d+", g.group(4))]
         al = [songs[i - 1]["p"] for i in ids if 1 <= i <= len(songs)]
         if al or ids == [0]:
-            got[int(g.group(1)) - 1] = {"name": g.group(2).strip()[:12], "mood": g.group(3).strip()[:10], "p": al[0] if al else "", "alts": list(dict.fromkeys(al))[:4]}
+            got[int(g.group(1)) - 1] = {"name": g.group(2).strip()[:12], "mood": g.group(3).strip()[:10], "p": al[0] if al else "", "alts": list(dict.fromkeys(al))[:6]}
     segs = [{**sents[i], **v} for i, v in sorted(got.items(), key=lambda x: sents[x[0]]["o"])]
     out = []
     for s in segs:
@@ -150,8 +156,12 @@ def parse(text, sents, songs, total):
     if not out or not any(s["p"] for s in out):
         raise ValueError("沒有排出可以用的配樂，請再按一次")
     out[0].update(c=sents[0]["c"], t=sents[0]["t"], o=0)
+    return out
+
+
+def pack(segs):
     k = str(int(time.time()))[-6:]
-    return [{"id": f"bg{k}{i}", "c": s["c"], "t": round(s["t"], 2), "p": s["p"], "name": s["name"], "mood": s["mood"], "alts": s["alts"]} for i, s in enumerate(out)]
+    return [{"id": f"bg{k}{i}", "c": s["c"], "t": round(s["t"], 2), "p": s["p"], "name": s["name"], "mood": s["mood"], "alts": s["alts"]} for i, s in enumerate(segs)]
 
 
 def local(sents, songs, total):
@@ -167,7 +177,7 @@ def local(sents, songs, total):
     wish = lambda i: 2 if i == 0 else 0 if i == len(cut) - 1 and len(cut) > 2 else 2 if i == len(cut) - 2 else 1  # noqa: E731
     used, rows = [], []
     for i, k in enumerate(cut):
-        al = sorted(range(len(songs)), key=lambda j: (abs(songs[j]["busy3"] - wish(i)) + (3 if j in used else 0) + songs[j]["minor"] * .5 + (1 if re.match(r"第\d+首", title(songs[j]["p"])) else 0), j))[:3]
+        al = sorted(range(len(songs)), key=lambda j: (abs(songs[j]["busy3"] - wish(i)) + (3 if j in used else 0) + songs[j]["minor"] * .5 + (1 if re.match(r"第\d+首", title(songs[j]["p"])) else 0), j))[:6]
         used.append(al[0])
         rows.append(f"{k + 1}|第 {i + 1} 段|{'平穩 適中 有活力'.split()[wish(i)]}|{','.join(str(j + 1) for j in al)}")
     return "```\n" + "\n".join(rows) + "\n```"
@@ -176,6 +186,7 @@ def local(sents, songs, total):
 def plan(job_path, sounds, root, say=lambda m: None):
     """→ (bgm_segs, 用量或 None)"""
     import claude_call as CC
+    import dj
     ctx = ST.context(job_path)
     sents = sentences(ctx)
     if not sents:
@@ -183,18 +194,19 @@ def plan(job_path, sounds, root, say=lambda m: None):
     songs = index(sounds, root, say)
     if not songs:
         raise ValueError("素材庫的 BGM 資料夾裡還沒有可以用的配樂（15 秒以上）")
+    info = dj.know([x["p"] for x in songs], root, say)
     total = ctx["total"]
     use = None
     if CC.status().get("ok"):
         say("Claude 分章節、選配樂…")
         pr = PROMPT.format(lo=max(1, min(4, int(total // 60))), hi=max(1, min(12, round(total / 55))), mins=12 if total < 90 else 30, title=ctx["job"].get("title", ""), total=mmss(total),
-                           songs="\n".join(f"{i + 1} {title(x['p'])[:34]}｜{feel(x)}" for i, x in enumerate(songs)),
+                           songs="\n".join(f"{i + 1} {title(x['p'])[:34]}｜{feel(x, info.get(x['p']))}" for i, x in enumerate(songs)),
                            text="\n".join(f"{i + 1} {mmss(s['o'])} {s['text']}" for i, s in enumerate(sents)))
         text, use = CC.call(pr, "一鍵配樂", system="你是資深影片配樂師。只輸出使用者要求的清單，不要解釋。")
     else:
         say("用電腦自己配樂…")
         text = local(sents, songs, total)
-    return parse(text, sents, songs, total), use
+    return pack(dj.arrange(parse(text, sents, songs, total), sents, total, info)), use
 
 
 # ------------------------------------------------------------------ 輸出
@@ -228,25 +240,31 @@ def segments(segs, full, start=0.0, length=None):
     return out
 
 
-def filters(parts, idx, root, total, lufs):
-    """→ (ffmpeg 輸入, 濾鏡, 最後標籤, 檔案數, 找不到的)。parts 的時間是成品時間；前後段重疊 1 秒淡入淡出"""
-    inputs, fc, labs, miss = [], [], [], []
-    for i, (a, b, p) in enumerate(parts):
-        fp = ST.sound_path(root, p) if p else ""
-        if not p:
-            continue
-        if not os.path.exists(fp):
-            miss.append(p)
-            continue
-        nxt = i + 1 < len(parts)
-        fi, fo = (.8 if a < .1 else 1.0), (1.0 if nxt else 2.0)
-        n = min(b + (.5 if nxt and parts[i + 1][2] else 0), total) - a
-        k = len(labs)
-        inputs += ["-stream_loop", "-1", "-t", f"{n:.3f}", "-i", fp]
-        fi, fo = min(fi, n / 3), min(fo, n / 3)
-        fc.append(f"[{idx + k}:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-24:TP=-3:LRA=7,aresample=48000,volume={lufs + 24}dB,"
-                  f"afade=t=in:d={fi:.2f},afade=t=out:st={n - fo:.3f}:d={fo:.2f},adelay={int(a * 1000)}|{int(a * 1000)}[bgs{k}]")
-        labs.append(f"[bgs{k}]")
-    if labs:
-        fc.append(f"{''.join(labs)}amix=inputs={len(labs)}:duration=longest:normalize=0,apad=whole_dur={total:.3f}[bg0]" if len(labs) > 1 else f"[bgs0]apad=whole_dur={total:.3f}[bg0]")
-    return inputs, fc, len(labs), miss
+def pushes(work, spans, body):
+    """插入的片段會把後面往後推 → [(主影片剪後時間, 秒數)]"""
+    al, out = ST._read(os.path.join(work, "assets.json"), {}), []
+    for m in ST._read(os.path.join(work, "marks.json"), []):
+        if m.get("kind") == "insert" and m.get("key") in al:
+            t = ST.mark_time(spans, m["c"], m["t"])
+            out.append((seg_out(spans, m) or body if t is None else t, float(m.get("dur") or 2)))
+    return out
+
+
+def timeline(job_path):
+    """預覽用：→ ([(開始, 結束, 歌)], 總長)，時間軸上看到的時間。音樂會多做結尾卡那幾秒"""
+    import finish
+    ctx = ST.context(job_path)
+    segs = ST.settings(ctx["work"])["bgm_segs"]
+    if not segs or not any(s["p"] for s in segs):
+        return [], 0.0
+    body = sum(b - a for _, a, b in ctx["spans"])
+    pu = pushes(ctx["work"], ctx["spans"], body)
+    cfg, brand, _ = finish.settings(ctx["job"], ctx["kind"])
+    end = finish.asset(ctx["job"].get("brand"), (brand.get("endcard") or {}).get(ctx["kind"]))
+    total = body + sum(d for _, d in pu) + ((finish.card_len(end, (cfg.get("end_card") or {}).get("seconds", 3))) if end else 0)
+    return place(segments(segs, ctx["spans"]), pu, total), round(total, 2)
+
+
+def place(bods, pu, total):
+    push = lambda o, eq: sum(d for t, d in pu if t < o - .05 or eq and t <= o + .05)  # noqa: E731
+    return [(0.0 if i == 0 else a + push(a, True), total if i == len(bods) - 1 else b + push(b, True), p) for i, (a, b, p) in enumerate(bods)]

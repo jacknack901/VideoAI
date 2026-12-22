@@ -745,17 +745,21 @@ const _openTabQ = openTab; openTab = function (t) { if (QZ) qzClose(); return _o
 // ===================================================================
 const mxList = () => clone(ST.set.bgm_segs || []), mxSet = (L, n) => setStudio({ bgm_segs: L }, n || '改章節配樂'), mxNm = p => p ? baseName(p).replace(/^\d+_/, '') : '不放音樂';
 document.head.insertAdjacentHTML('beforeend', `<style>#mxBox .mx { border:1px solid var(--line); border-radius:9px; padding:9px 10px; margin-top:8px; } #mxBox .mx.on { border-color:var(--accent); } #mxBox .mx .h { display:flex; gap:8px; align-items:center; } #mxBox .mx .h input { flex:1; min-width:0; font-weight:600; background:transparent; border-color:transparent; padding:3px 5px; } #mxBox .mx .h input:hover, #mxBox .mx .h input:focus { border-color:var(--line2); } #mxBox .mx .h small { color:var(--dim); white-space:nowrap; } #mxBox .mx .m { display:flex; gap:6px; margin-top:7px; } #mxBox .mx select { flex:1; min-width:0; } #mxBox > .cr { display:flex; gap:7px; flex-wrap:wrap; } #mxBox .tm { font-variant-numeric:tabular-nums; } .tb.bg.off { opacity:.45; } .tb.bg .e.l { background:#ffffff40; }</style>`);
+function mxStat() {                     // 混音的狀態
+  if (!MIX) return ''; if (MIX.running) return `<i class="spn"></i>${esc2(MIX.msg || '等你改完就重新混音')}${MIX.k ? '，現在先播上一版' : ''}`; if (MIX.err) return `<i class="wd"></i>混音沒有完成：${esc2(MIX.err)}`;
+  const R = MIX.rep || [], n = k => R.filter(x => x.how === k).length; return MIX.k ? `✓ 混好了，輸出就是現在聽到的這條${n('beat') ? `。${n('beat')} 個接點對拍` : ''}${n('echo') ? `，${n('echo')} 個用回音收尾` : ''}` : '';
+}
 function mxDraw() {
   const B = $('#mxBox'); if (!B || !ST) return; const L = bgSegs(), cur = L.length ? bgNow(rawToEdit(v.currentTime) || 0).id : null, V = ST.opt.bgm_vols;
   if (B.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName) && B.dataset.n === String(L.length)) return; B.dataset.n = L.length;
-  B.innerHTML = `<h3>一鍵配樂</h3><p>Claude 看完整支影片，分好章節，從你的素材庫挑適合的音樂放上去。換段會自動淡入淡出，講話時會變小聲。</p>
-    <div class="cr"><button class="primary" data-mx="go">${L.length ? '重新配樂' : '一鍵配樂'}</button>${L.length ? '<button data-mx="add">在播放頭換音樂</button><button data-mx="clear">全部拿掉</button>' : ''}</div>
+  B.innerHTML = `<h3>一鍵配樂</h3><p>Claude 看完整支影片，分好章節，從你的素材庫挑適合的歌，像 DJ 一樣對拍接成一整條。講話時會變小聲。</p>
+    <div class="cr"><button class="primary" data-mx="go">${L.length ? '重新配樂' : '一鍵配樂'}</button>${L.length ? '<button data-mx="add">在播放頭換音樂</button><button data-mx="clear">全部拿掉</button>' : ''}</div>${L.length ? `<div id="mxSt">${mxStat()}</div>` : ''}
     ${L.length ? `<div class="strow" style="margin-top:12px"><span>配樂音量</span><div class="opts" data-k="bgm_vol">${Object.entries(V).map(([k, n]) => `<button data-v="${k}" class="${k === ST.set.bgm_vol ? 'on' : ''}">${n}</button>`).join('')}</div></div>` : ''}
     ${L.map((x, i) => { const s = x.s, al = [...new Set([...(s.alts || []), s.p].filter(Boolean))]; return `<div class="mx ${s.id === cur ? 'on' : ''}" data-id="${s.id}"><div class="h"><button data-mx="seek" class="tm" title="跳到這裡播放">▶ ${fmt(e2d(x.et, i > 0))}</button><input type="text" data-mf="name" value="${esc2(s.name || '')}" placeholder="章節名稱"><small>${esc2(s.mood || '')}　${Math.round(x.end - x.et)} 秒</small></div>
       <div class="m"><select data-mf="p"><option value="">不放音樂</option>${al.length ? `<optgroup label="推薦">${al.map(p => `<option value="${esc2(p)}" ${p === s.p ? 'selected' : ''}>${esc2(mxNm(p))}</option>`).join('')}</optgroup>` : ''}<optgroup label="全部">${ST.bgm.filter(b => !al.includes(b.p)).map(b => `<option value="${esc2(b.p)}">${esc2(mxNm(b.p))}</option>`).join('')}</optgroup></select>${al.length > 1 ? '<button data-mx="next" title="換成下一首推薦的">換一首</button>' : ''}${i ? '<button data-mx="del" title="拿掉這段，前一首會接著播">✕</button>' : ''}</div></div>`; }).join('')}`;
 }
 async function mxGot(segs, use) {
-  await setStudio({ bgm_segs: segs }, '一鍵配樂'); openTab('music'); toast(`配好 ${segs.length} 段音樂${use ? `，約 ${((use.in + use.out) / 1000).toFixed(1)}k token` : '（用電腦自己配的，登入 Claude 會更準）'}，Ctrl+Z 可以復原`);
+  await setStudio({ bgm_segs: segs }, '一鍵配樂'); openTab('music'); toast(`配好 ${segs.length} 段音樂${use ? `，約 ${((use.in + use.out) / 1000).toFixed(1)}k token` : '（用電腦自己配的，登入 Claude 會更準）'}，正在混成一條`);
 }
 $('#studioPane').addEventListener('click', async e => {
   const b = e.target.closest('#mxBox [data-mx]'); if (!b) return; e.stopPropagation(); const w = b.dataset.mx, L = mxList(), id = (b.closest('.mx') || {}).dataset?.id, s = L.find(x => x.id === id);
