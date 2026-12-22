@@ -460,7 +460,7 @@ CLJ = {"running": False, "id": 0}
 
 def run_claude(jid, task, say):
     try:
-        text, use = fresh("claude_pack").run(JOB, task, [], say, apply_now=False)
+        text, use = fresh("claude_pack").run(JOB, task, [], say, lambda f, m: CLJ.update(msg=m) if CLJ["id"] == jid else None, apply_now=False)
         res = {"text": text, "use": use}
     except Exception as e:  # noqa: BLE001
         res = {"error": str(e)}
@@ -825,7 +825,7 @@ class H(http.server.BaseHTTPRequestHandler):
             op = os.path.join(d, "out.txt")
             CC = fresh("claude_call")
             rd = lambda n: fresh("studio")._read(os.path.join(WORK, n), None)  # noqa: E731
-            self._json({"st": CC.status(), "models": CC.MODELS, "month": CC.month_use(), "tasks": {k: x[0] for k, x in CP.TASKS.items()},
+            self._json({"st": CC.status(), "models": CC.MODELS, "efforts": CC.EFFORT, "month": CC.month_use(), "tasks": {k: x[0] for k, x in CP.TASKS.items()},
                         "tokens": {k: CP.export(JOB, k)["tokens"] for k in CP.TASKS if k != "ask"}, "applied": rd("claude/applied.json"),
                         "can_restore": CP.can_restore(WORK), "auto": rd("claude_auto.json"),
                         "out": open(op, encoding="utf-8-sig").read() if os.path.exists(op) else ""})

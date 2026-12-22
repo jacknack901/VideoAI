@@ -18,6 +18,61 @@ STY = {"白": "white", "黃": "c_yellow", "綠": "c_yg", "斜": "c_white", "金"
 LOOK = {v[0]: k for k, v in ST.LOOKS.items()}
 FEEL = {"錢": "money", "驚": "surprise", "贏": "win", "輸": "fail", "問": "question", "叮": "point", "咻": "title"}
 
+# 位置、大小、進場動畫、秒數、音效：寫在最後一欄，@ 開頭
+SPOT = {"左上": (0, 0), "上": (.5, 0), "右上": (1, 0), "左": (0, .5), "中": (.5, .5), "右": (1, .5), "左下": (0, 1), "下": (.5, 1), "右下": (1, 1)}
+MOVE = {"淡入": "fade", "彈出": "pop", "放大": "zoom", "左滑入": "slide_l", "右滑入": "slide_r", "下滑入": "slide_u", "上滑入": "slide_d", "不動": "none"}
+LOOP = {"漂浮": "float", "脈動": "pulse", "抖動": "shake"}
+SIZE = {"小": .7, "大": 1.4, "特大": 1.9}
+
+
+def extras(f):
+    """欄位裡 @ 開頭的那一欄 → {spot, in, loop, size, sec, feel, again}，其他欄位照舊"""
+    x = {}
+    for s in [s for s in f if s.startswith("@")]:
+        for w in re.split(r"[\s@、,，]+", s):
+            if w in SPOT:
+                x["spot"] = w
+            elif w in MOVE:
+                x["in"] = MOVE[w]
+            elif w in LOOP:
+                x["loop"] = LOOP[w]
+            elif w in SIZE:
+                x["size"] = SIZE[w]
+            elif w in FEEL:
+                x["feel"] = FEEL[w]
+            elif w == "重找":
+                x["again"] = True
+            elif re.fullmatch(r"\d+(\.\d+)?秒?", w):
+                x["sec"] = max(.5, min(30, float(w.rstrip("秒"))))
+    return [s for s in f if not s.startswith("@")], x
+
+
+def style_of(x, kind, vert, ratio=1.0):
+    """extras → 字卡（cx, cy, s）或素材（x, y, w）的欄位。ratio 是圖的高／寬"""
+    o = {}
+    if x.get("in"):
+        o["anim_in"] = x["in"]
+    if x.get("loop"):
+        o["anim_loop"] = x["loop"]
+    if x.get("sec"):
+        o["dur"] = x["sec"]
+    if kind == "text":
+        if x.get("spot"):
+            a, b = SPOT[x["spot"]]
+            o.update(cx=[.2, .5, .8][int(a * 2)], cy=[.12, .5, .86][int(b * 2)])
+        if x.get("size"):
+            o["s"] = x["size"]
+        return o
+    if x.get("spot") or x.get("size"):
+        a, b = SPOT[x.get("spot") or "右上"]
+        w = (.42 if vert else .24) * x.get("size", 1)
+        h = w * ratio * (9 / 16 if vert else 16 / 9)            # 高占畫面的比例
+        if h > .8:
+            w, h = w * .8 / h, .8
+        o.update(mode="pip", w=round(w, 4), x=round(.04 + a * (.92 - w), 4), y=round(.05 + b * (.9 - h), 4))
+    return o
+
+
 HEAD = """下面是語音辨識的逐字稿（編號|內容），[ ]裡的字、編號後有 x 的行是已經剪掉的。
 只輸出要改的地方，一行一個指令，用 ``` 包起來，不要解釋。沒列到的就是不用改。內容裡不要用 | 符號。
 「原文」要照抄逐字稿裡連續的字，夠長到在那一行只出現一次。所有原文都以下面給的逐字稿為準（改錯字前的樣子）。
@@ -42,6 +97,9 @@ S12|開頭原文|18|結尾原文|標題""",
 L|{looks}|配樂：{moods} 或 無|推近：不要 輕微 明顯""",
     "edit": """改時間軸上已經有的東西（編號看下面的「時間軸」清單）
 X3 刪掉　E3|新文字|樣式|秒數（不改的留空；素材的樣式填 全 或 小）　M3|12|原文 移到第 12 行講這幾個字的時候
+找圖　N12|原文|搜尋關鍵字　軟體會上網找到、去背、放在講到那幾個字的時候（素材清單沒有的 LOGO、作品圖、商品圖都用這個）
+位置和動畫　C、P、N、E 最後可以多一欄 @ 開頭，用空格分開，例如 |@左上 彈出 小 3秒 叮
+　位置：左上 上 右上 左 中 右 左下 下 右下　進場：淡入 彈出 放大 左滑入 右滑入 下滑入 上滑入 不動　持續：漂浮 脈動 抖動　大小：小 大 特大　音效同上
 新增　Z12|原文|音效　I12|原文|素材編號|秒數（主影片停住，插進這段素材再繼續）""",
 }
 # 每個按鈕：名稱, 需要的規則, 允許的指令
@@ -145,8 +203,9 @@ def export(job_path, task="full", say=""):
           "ncard": max(4, min(25, round(mins * (5 if short else 1.8)))), "nmot": max(2, min(10, round(mins * .8))), "looks": " ".join(LOOK), "moods": " ".join(ST.MOODS)}
     rule = HEAD + "\n" + "\n".join(RULE[x].format(**kv) for x in secs)
     if task == "ask":
-        rule += ("\n\n只做使用者要求的這件事，其他都不要動。要做出時間軸上看得到的修改：需要圖、但素材清單沒有時，先用 C 或 A 把那個名稱做成字，"
-                 "再用 N 列出缺的圖（同一張圖用在好幾句時，搜尋關鍵字要寫得一模一樣）。最後在 ``` 外面用一句話說明做了什麼、哪些做不到。\n使用者說：" + say.strip()[:600])
+        rule += ("\n\n只做使用者要求的這件事，其他都不要動。需要圖、但素材清單沒有時用 N，圖會自動找好放上去，不要說你不能上網，也不用另外做字卡代替"
+                 "（同一張圖用在好幾句時，搜尋關鍵字要寫得一模一樣，例如「進擊的巨人 LOGO」）。使用者指定的位置、動畫、音效要用 @ 欄做到。"
+                 "使用者說之前找的圖不對時，用 X 刪掉舊的，再用 N 加 @重找。時間軸上已經做過的不要重複做。最後在 ``` 外面用一句話說明做了什麼。\n使用者說：" + say.strip()[:600])
     al, tl = assets(work), on_timeline(work, ph) if task == "ask" else []
     terms = [t for t in PR.glossary_terms(job, work) if 2 <= len(t) <= 16][:60]
     txt = (rule + f"\n\n影片：{job.get('title', '')}（{job.get('brand') or '未指定品牌'}，{'短影音' if short else '長片'}，{mins:.0f} 分鐘）"
@@ -204,6 +263,7 @@ def parse(job_path, text, task="full"):
                 bad.append((ln, "看不懂"))
             continue
         op, pid, f = g.group(1), g.group(2), [x.strip() for x in (g.group(3) or "").split("|")]
+        f, ex = extras(f) if op in "CPNE" and task == "ask" else (f, {})
         many = [x for x in f if x]
         f += [""] * (6 - len(f))
         ref = None
@@ -224,6 +284,12 @@ def parse(job_path, text, task="full"):
         o = {"op": op, "id": int(pid) if pid else None, "f": f}
         if ref:
             o["ref"] = ref
+        if ex:
+            o["ex"] = ex
+        if op == "N":                                          # N12|關鍵字　或　N12|原文|關鍵字
+            hit = _find(p, f[0]) if f[1] and f[0] else None
+            o["cov"], o["f"] = hit[2] if hit else {0: 1}, [f[1] or f[0]] + [""] * 5
+            f = o["f"]
         if op in "MZIP" and not f[0]:                          # 沒寫原文就用那一行開頭
             o["cov"] = {0: 1}
         elif op in "=CAPSMZI" or (op in "-+" and f[0]):
@@ -278,7 +344,7 @@ def parse(job_path, text, task="full"):
         elif op == "X":
             o["label"] = f"刪掉時間軸第 {pid} 個"
         elif op == "E":
-            if not many:
+            if not many and not ex:
                 bad.append((ln, "沒有寫要改什麼"))
                 continue
             o["label"] = "修改" + (f"成「{f[0]}」" if f[0] else f"時間軸第 {pid} 個")
@@ -365,9 +431,67 @@ def run(job_path, task, sounds, say="", progress=lambda f, m: None, apply_now=Tr
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
     with open(os.path.join(_dir(work), "last_answer.txt"), "w", encoding="utf-8") as f:
         f.write(text)
+    if task == "ask":                                           # 缺的圖上網找；找到的先放在 claude\web.json，套用時才進素材庫
+        ST._write(os.path.join(_dir(work), "web.json"), {})
+        ns = [o for o in parse(job_path, text, task)["ops"] if o["op"] == "N"]
+        if ns:
+            import webimg
+            try:
+                got, uses, note = webimg.find([o["f"][0] for o in ns], ST._read(job_path, {}).get("title", ""), {o["f"][0] for o in ns if (o.get("ex") or {}).get("again")},
+                                              lambda m: progress(.5, m))
+                ST._write(os.path.join(_dir(work), "web.json"), got)
+            except Exception as err:  # noqa: BLE001              找圖失敗，其他修改照樣套用
+                uses, note = [], f"上網找圖沒有成功：{err}"
+            for u in uses:
+                use = {**use, **{k: use[k] + u[k] for k in ("in", "out", "sec")}}
+            use["note"] = note
     if not apply_now:
         return text, use
     return apply(job_path, text, sounds, progress, task), use
+
+
+def _ratio(work, a, AS):
+    """圖的高／寬（去背後會裁掉空白，以去背的為準）"""
+    from PIL import Image
+    for p in (AS.cut_path(work, a.get("key", "")), a.get("path") if a.get("type") == "image" else None):
+        try:
+            with Image.open(p) as im:
+                return im.height / im.width
+        except Exception:  # noqa: BLE001
+            continue
+    return 9 / 16
+
+
+def _take_web(proj, work, ops, web, AS):
+    """上網找到的圖 → 複製到這支影片的素材、去背，N 改成 P。回傳 [{q, src, n}]"""
+    import webimg
+    done, out = {}, []
+    for o in ops:
+        q = o["f"][0] if o["op"] == "N" else None
+        w = web.get(q) if q else None
+        if not w or not os.path.exists(w["path"]):
+            continue
+        if q not in done:
+            name, d = webimg.clean(q), AS.asset_dir(proj)
+            p = os.path.join(d, name + ".png")
+            if not os.path.exists(p) or (o.get("ex") or {}).get("again"):
+                n = 2
+                while os.path.exists(p):
+                    p, n = os.path.join(d, f"{name}_{n}.png"), n + 1
+                shutil.copyfile(w["path"], p)
+            cur = ST._read(os.path.join(work, "assets.json"), {})
+            a = next((x for x in cur.values() if os.path.normcase(x.get("path") or "") == os.path.normcase(p)), None) or AS.add_file(proj, p, name)
+            try:
+                AS.make_cutout(work, dict(a))
+            except Exception:  # noqa: BLE001                      去背失敗就用原圖
+                pass
+            done[q] = a["key"]
+            out.append({"q": q, "src": w["src"], "n": 0})
+        next(x for x in out if x["q"] == q)["n"] += 1
+        o.update(op="P", key=done[q], label=f"放上「{q}」", f=["", "", "小", ""] + [""] * 2)
+        if webimg.is_logo(q) and not (o.get("ex") or {}).get("spot"):
+            o["ex"] = {**(o.get("ex") or {}), "spot": "左上"}       # LOGO 預設左上角，不擋商品
+    return out
 
 
 def hf_params(kind, f):
@@ -395,6 +519,10 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
     backup(work)
     byid = {p["id"]: p for p in ph}
     first = lambda cov: min(cov)  # noqa: E731
+    clips = ST._read(os.path.join(work, "clips.json"), [])
+    vert = (clips[0].get("h") or 0) > (clips[0].get("w") or 0)
+    web = ST._read(os.path.join(_dir(work), "web.json"), {}) if task == "ask" else {}
+    found = _take_web(proj, work, ops, web, AS)                   # 找到圖的 N 變成放素材
     # 1) 剪輯：先救回、再刪除
     for o in sorted((x for x in ops if x["op"] in "-+"), key=lambda x: x["op"] == "-"):
         p, cov = byid[o["id"]], o.get("cov")
@@ -462,13 +590,17 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
         w0, w1 = byid[o["id"]]["words"][min(o["cov"])], byid[o["id"]]["words"][max(o["cov"])]
         hide = {"hide_sub": {"c": w0["c"], "s": w0["s"], "e": w1["e"]}} if ST.grounded(o["f"][1], o["f"][0]) else {}
         marks.append({"id": f"cl{seq}{i}a", "kind": "text", "c": w0["c"], "t": round(w0["s"], 2), "dur": round(min(3.5, max(1.5, w1["e"] - w0["s"] + .5)), 1),
-                      "text": o["f"][1], "style": o["style"], **hide})
-        sfx = ST.find_sfx(sounds, o["feel"]) if o["feel"] else None
+                      "text": o["f"][1], "style": o["style"], **hide, **style_of(o.get("ex") or {}, "text", vert)})
+        sfx = ST.find_sfx(sounds, o["feel"] or o["ex"]["feel"]) if o["feel"] or (o.get("ex") or {}).get("feel") else None
         if sfx:
             marks.append({"id": f"cl{seq}{i}b", "kind": "sfx", "c": w0["c"], "t": round(w0["s"], 2), "p": sfx, "vol": .6})
     cache = ST._read(os.path.join(work, "assets.json"), {})
     at = lambda o: byid[o["id"]]["words"][first(o["cov"])]  # noqa: E731
     num = lambda x: float(re.sub(r"[^\d.]", "", x) or 0)  # noqa: E731
+    for i, o in enumerate(x for x in ops if x["op"] == "P" and (x.get("ex") or {}).get("feel")):
+        sfx = ST.find_sfx(sounds, o["ex"]["feel"])
+        if sfx:
+            marks.append({"id": f"cl{seq}{i}p", "kind": "sfx", "c": at(o)["c"], "t": round(at(o)["s"], 2), "p": sfx, "vol": .6})
     for i, o in enumerate(x for x in ops if x["op"] in "ZI"):
         w0 = at(o)
         base = {"id": f"cl{seq}{i}{o['op'].lower()}", "c": w0["c"], "t": round(w0["s"], 2)}
@@ -508,6 +640,8 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
                 m["style"] = STY[o["f"][1]]
             if num(o["f"][2]) and m["kind"] != "sfx":
                 m["dur"] = round(max(.3, min(60, num(o["f"][2]))), 1)
+            if m["kind"] == "text":
+                m.update(style_of(o.get("ex") or {}, "text", vert))
         if m.get("auto"):
             m["edited"] = True
     marks.sort(key=lambda m: (m["c"], m["t"]))
@@ -517,8 +651,6 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
     if gone:                                                    # 上一次 Claude 做的動畫換掉
         ST._write(os.path.join(work, "assets.json"), {k: a for k, a in cache.items() if k not in gone})
     pls = [p for p in ST._read(os.path.join(work, "placements.json"), []) if p["key"] not in gone and (p.get("source") != "claude" or "P" not in can or task == "ask")]
-    clips = ST._read(os.path.join(work, "clips.json"), [])
-    vert = (clips[0].get("h") or 0) > (clips[0].get("w") or 0)
     for o in ops:                                                # 改時間軸上原本就有的素材、動畫
         k = (o.get("ref") or {}).get("pl")
         q = next((x for x in pls if x["key"] == k and x.get("source") != "removed"), None) if k else None
@@ -533,6 +665,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
                 q["mode"] = "full" if o["f"][1][0] == "全" else "pip"
             if num(o["f"][2]):
                 q["dur"] = round(max(.5, min(60, num(o["f"][2]))), 1)
+            q.update(style_of(o.get("ex") or {}, "pl", vert, _ratio(work, cache.get(k) or {}, AS)))
             q["source"] = "manual"
     mine = set()                                                 # 這次已經放過的：同一張圖放第二個地方要另外記一份
     acts = [o for o in ops if o["op"] in "PA"]
@@ -547,7 +680,8 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
                 o["key"] = AS.duplicate(proj, o["key"])["key"]
             mine.add(o["key"])
             pls = [p for p in pls if p["key"] != o["key"]] + [{**pos, "key": o["key"], "mode": "full" if "全" in o["f"][2] else "pip",
-                                                               "dur": min(12, max(1, min(sec, a.get("dur") or 99)))}]
+                                                               "dur": min(12, max(1, min(sec, a.get("dur") or 99))),
+                                                               **style_of(o.get("ex") or {}, "pl", vert, _ratio(work, a, AS))}]
             continue
         try:
             if AT.hyper_cmd():
@@ -617,7 +751,9 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
     for n in need:
         grp.setdefault(n["need"], []).append(n["id"])
     see = [o for o in ops if o["op"] in "CAPMZI"]
-    res = {"count": cnt, "bad": bad, "time": time.strftime("%m-%d %H:%M"), "task": TASKS[task][0], "changed": any(o["op"] != "N" for o in ops),
+    if found:
+        cnt["找到的圖"] = len(found)
+    res = {"found": found, "count": cnt, "bad": bad, "time": time.strftime("%m-%d %H:%M"), "task": TASKS[task][0], "changed": any(o["op"] != "N" for o in ops),
            "needs": [{"q": q, "ids": ids} for q, ids in grp.items()], "say": re.sub(r"```.*?```", "", text, flags=re.S).strip()[:300] if task == "ask" else "",
            "go": ({"c": at(see[0])["c"], "t": at(see[0])["s"]} if see else None)}
     ST._write(os.path.join(_dir(work), "applied.json"), res)

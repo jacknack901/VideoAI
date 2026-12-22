@@ -1,5 +1,5 @@
 """從軟體裡直接呼叫 Claude：在背景執行你電腦上的 Claude Code（claude -p），用你自己的帳號登入，算在你的方案額度裡。
-只傳文字，不給 Claude 任何工具（不能讀寫檔案、不能執行程式），所以又省又安全。
+平常只傳文字，不給 Claude 任何工具。只有「照你說的改」缺圖時（webimg.py）才開搜尋、開網頁，和讀那張候選總覽圖。
 """
 import json
 import os
@@ -13,7 +13,10 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 CONF = os.path.join(BASE, "config", "claude.json")
 LOG = os.path.join(BASE, "config", "claude_usage.json")
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-MODELS = {"haiku": "Haiku（最省）", "sonnet": "Sonnet（建議）", "opus": "Opus（最細，較耗用量）"}
+MODELS = {"haiku": "Haiku（最省）", "sonnet": "Sonnet（建議）", "opus": "Opus 5.6（最聰明，較耗用量）"}
+IDS = {"opus": "claude-opus-5-6"}                               # 其他用官方的簡稱，會自動是最新版
+EFFORT = {"low": "少（最省）", "medium": "中等", "high": "多（最慢、最耗）"}
+HOME = os.path.join(os.path.expanduser("~"), ".videoai_claude")
 SYSTEM = "你是資深中文影片剪輯師。只輸出使用者要求的指令，不要解釋，不要使用工具。"
 
 
@@ -22,11 +25,12 @@ def conf():
         c = json.load(open(CONF, encoding="utf-8"))
     except (OSError, ValueError):
         c = {}
-    return {"model": c.get("model") if c.get("model") in MODELS else "sonnet", "account": 2 if c.get("account") == 2 else 1}
+    return {"model": c.get("model") if c.get("model") in MODELS else "sonnet", "account": 2 if c.get("account") == 2 else 1,
+            "effort": c.get("effort") if c.get("effort") in EFFORT else "low"}
 
 
 def set_conf(patch):
-    c = {**conf(), **{k: v for k, v in patch.items() if k in ("model", "account")}}
+    c = {**conf(), **{k: v for k, v in patch.items() if k in ("model", "account", "effort")}}
     os.makedirs(os.path.dirname(CONF), exist_ok=True)
     json.dump(c, open(CONF, "w", encoding="utf-8"))
     return conf()
@@ -101,18 +105,23 @@ def _friendly(t):
         return "這個帳號的 Claude 用量到上限了：" + t.strip()[:160]
     if "overloaded" in s or "529" in s:
         return "Claude 現在很忙，等一下再按一次"
+    if "model" in s and ("not exist" in s or "not found" in s or "may not have access" in s or "invalid" in s):
+        return "這個帳號或這個版本的 Claude Code 不能用選的模型，請到「AI」分頁按「更新」，或換一個模型"
     return "Claude 沒有成功：" + (t.strip()[:240] or "沒有回應")
 
 
-def call(prompt, what="", model=None):
+def call(prompt, what="", model=None, tools=(), system=None, cwd=None):
     x = exe()
     if not x:
         raise RuntimeError("還沒安裝 Claude Code，請到「AI」分頁按「安裝」")
     c = conf()
-    cwd = os.path.join(os.path.expanduser("~"), ".videoai_claude")          # 空資料夾：不會讀到任何專案檔案
+    cwd = cwd or HOME          # 空資料夾：不會讀到任何專案檔案
     os.makedirs(cwd, exist_ok=True)
-    cmd = [x, "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--model", model or c["model"], "--effort", "low",
-           "--output-format", "json", "--system-prompt", SYSTEM]
+    cmd = [x, "-p", "--safe-mode", "--tools", ",".join(tools), "--strict-mcp-config", "--no-session-persistence", "--model", IDS.get(model or c["model"], model or c["model"]),
+           "--effort", c["effort"],
+           "--output-format", "json", "--system-prompt", system or SYSTEM]
+    if tools:
+        cmd += ["--permission-mode", "dontAsk", "--allowedTools", ",".join("Read(./**)" if t == "Read" else t for t in tools)]        # 只能讀這次的資料夾
     t0 = time.time()
     try:
         r = subprocess.run(cmd, input=prompt.encode("utf-8"), capture_output=True, timeout=900, cwd=cwd, env=env(), creationflags=NOWIN)

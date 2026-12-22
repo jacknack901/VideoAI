@@ -29,7 +29,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | finish.py | 輸出成品，--short <id> 輸出精華短片 |
 | studio.py | 風格、配樂、精華、檢查 |
 | claude_pack.py | 「交給 Claude」的匯出、解析、套用、還原 |
-| claude_call.py | 從軟體呼叫 Claude：背景執行 claude -p（不給工具、只傳文字、拿掉 API 金鑰），帳號 2 用 ~/.claude-videoai-2 |
+| claude_call.py | 從軟體呼叫 Claude：背景執行 claude -p（平常不給工具、只傳文字、拿掉 API 金鑰；找圖時才開搜尋和讀圖），帳號 2 用 ~/.claude-videoai-2 |
 | motion.py | B 畫面動畫：num、rank、bars、list |
 | cover.py | 封面與封面風格字卡。版型在 TPLS、render_tpl（spec.tpl），主標的空格是換行，spec.num 是天價數字，spec.more 是其他商品 |
 | automarks.py、brand_id.py、learn.py | 品牌標籤、品牌判斷、學習 |
@@ -75,6 +75,9 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - config\ai_tools.json：工具裝在哪個磁碟（dir）、各品牌用的聲音。安裝紀錄是該資料夾的 install.log，ComfyUI 紀錄是 comfy.log。
 - ai_music：AI 配樂，路徑以「AI配樂\」開頭，用 studio.sound_path 換成真正位置。
 - claude_pack.TASKS 定義每個按鈕（rough、fix、first、card、short、full、ask）要送的規則和允許的指令。新增指令要同時改 RULE、parse、apply。ask 另外會送「時間軸」清單（on_timeline，順序存在 claude\items_order.json），X、E、M 用那個編號刪、改、移；Z 是音效、I 是插入。N（缺圖）在 ask 會併進 needs.json，結果框（clResult、needBox2）補一張圖就放到每一處。
+- webimg.py：ask 裡的 N 會上網找圖。Claude 開 WebSearch、WebFetch 列候選網址，這裡下載（另外免費查 Wikimedia Commons），拼成總覽圖讓 Claude 用 Read 挑，存進素材庫\網路圖片（同名不再找，@重找 例外）。結果在 claude\web.json，套用時 _take_web 把 N 變成 P。真人照片不找。
+- ask 的 C、P、N、E 最後一欄可以寫 @位置 動畫 大小 秒數 音效（extras、style_of）。
+- config\claude.json 多了 effort（思考程度）。opus 固定用 claude-opus-5-6，在 claude_call.IDS。
 
 ## 注意
 - 位置以畫面比例記錄。預覽（index.html）和輸出（finish.py）的預設位置、動畫公式要一起改，兩邊才會一致。
