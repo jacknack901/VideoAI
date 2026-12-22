@@ -195,6 +195,7 @@
       tl.from('#r', { y: -160, opacity: 0, duration: .3, ease: 'back.out(1.6)' }, 0).from('#t', { scale: .4, opacity: 0, duration: .28, ease: 'back.out(1.8)' }, .15); for (let t = .45; t < D - .5; t += .56) tl.to('#r', { y: 34, duration: .28, yoyo: true, repeat: 1, ease: 'sine.inOut' }, t);
     },
   };
+  window.vaiT = T; window.vaiH = { esc, units, fit, rng, num, show, split };      // anim_pro.js 會再加更多動畫進來
   window.vaiBuild = function (kind, p, D, size, k) {
     const root = document.getElementById('root'), f = document.getElementById('fit');
     f.style.width = size[0] + 'px'; f.style.height = size[1] + 'px'; f.style.transform = `scale(${k})`;
@@ -202,7 +203,7 @@
     ['text', 'sub', 'label', 'value', 'note', 'rank', 'rows', 'left', 'right', 'lnote', 'rnote', 'btn', 'name'].forEach(x => { if (q[x] === undefined) q[x] = ''; });
     const tl = gsap.timeline({ paused: true });
     T[kind](h => { f.innerHTML = h; }, q, tl, D, COL[p.color] || COL.yellow);
-    if (kind !== 'count') tl.to(f, { opacity: 0, duration: .28, ease: 'power1.in' }, Math.max(.4, D - .28));      // 收尾
+    if (!['count', 'push', 'swipe'].includes(kind)) tl.to(f, { opacity: 0, duration: .28, ease: 'power1.in' }, Math.max(.4, D - .28));      // 收尾
     tl.set({}, {}, D);
     return tl;
   };

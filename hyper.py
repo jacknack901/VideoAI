@@ -40,11 +40,39 @@ T = {
     "news": ("快訊跑馬燈", (1800, 270), 5.0, [("sub", "左邊標籤", "快訊"), ("text", "標題", "一番賞再漲價"), ("note", "跑馬燈", "一抽突破千元大關")], (.03, .74, .94), (.02, .6, .96)),
     "progress": ("進度條", (1300, 280), 3.5, [("text", "名稱", "剩餘籤數"), ("value", "百分比", "35%")], (.2, .64, .6), (.05, .3, .9)),
     "arrow": ("箭頭指著", (800, 530), 3.0, [("text", "文字", "就是這個")], (.36, .12, .28), (.24, .2, .52)),
+    # ---- 專業風（hf_templates/anim_pro.js）
+    "slab": ("色塊標題", (1400, 440), 3.0, [("text", "主標題", "最貴一番賞"), ("sub", "副標題", "2026 年度排行")], (.05, .56, .56), (.04, .56, .9)),
+    "rise": ("文字升起", (1500, 420), 3.0, [("text", "主標題", "第一次見到"), ("sub", "副標題", "市價完全不一樣")], (.17, .3, .66), (.03, .32, .94)),
+    "film": ("電影片名", (1500, 440), 4.0, [("text", "片名", "一番賞之夜"), ("sub", "小字", "二〇二六")], (.15, .3, .7), (.02, .32, .96)),
+    "halves": ("切開文字", (1400, 380), 2.6, [("text", "文字", "差一點點")], (.17, .32, .66), (.03, .34, .94)),
+    "swipe": ("轉場大字", (1920, 1080), 2.2, [("text", "大字", "開抽"), ("sub", "小字", "第一回合")], (0, 0, 1), (0, .34, 1)),
+    "chap": ("章節卡", (1400, 420), 3.0, [("rank", "編號", "01"), ("text", "章節名稱", "先看賞品"), ("sub", "小字", "哪一隻最值錢")], (.05, .32, .62), (.02, .34, .96)),
+    "topn": ("名次大字", (900, 780), 3.0, [("rank", "第幾名（數字）", "3"), ("text", "名稱", "鎧之巨人"), ("note", "補充", "A賞")], (.05, .16, .38), (.06, .2, .7)),
+    "hang": ("價格吊牌", (900, 560), 3.5, [("label", "上方小字", "二手行情"), ("value", "價格", "日幣36,500元"), ("note", "下方小字", "約台幣7,500元")], (.58, .06, .38), (.18, .12, .74)),
+    "sale": ("劃掉換新價", (1100, 600), 3.5, [("left", "原本", "一抽750元"), ("right", "現在", "2,200元"), ("note", "補充", "漲了快三倍")], (.52, .12, .42), (.06, .16, .86)),
+    "slot": ("拉霸數字", (1100, 420), 3.5, [("label", "上方小字", "總共花了"), ("value", "數字", "36,500元")], (.3, .28, .4), (.05, .3, .9)),
+    "trend": ("漲跌走勢", (1400, 760), 4.5, [("text", "標題", "一抽價格"), ("rows", "數字（分號隔開，至少兩個）", "750;900;1,300;2,200元"), ("note", "小字", "這三年")], (.45, .1, .5), (.04, .16, .92)),
+    "donut": ("圓環比例", (700, 700), 3.5, [("text", "名稱", "中獎率"), ("value", "百分比", "12%")], (.68, .1, .26), (.22, .18, .56)),
+    "poll": ("兩邊比例", (1400, 460), 4.0, [("left", "選項一", "會繼續抽"), ("lnote", "百分比", "68%"), ("right", "選項二", "直接買單品"), ("rnote", "百分比", "32%")], (.24, .5, .52), (.04, .3, .92)),
+    "stars": ("星級評分", (1200, 440), 3.0, [("text", "名稱", "推薦程度"), ("value", "幾顆星（0到5）", "4.5")], (.28, .26, .44), (.05, .3, .9)),
+    "steps": ("步驟流程", (1700, 360), 5.0, [("rows", "步驟（分號隔開，最多五個）", "看店家;看剩幾抽;看賞別")], (.1, .56, .8), (.01, .34, .98)),
+    "check": ("勾選清單", (1200, 820), 5.0, [("text", "標題", "抽之前先確認"), ("rows", "項目（分號隔開）", "剩幾抽;大賞還在不在;有沒有最後賞")], (.52, .1, .44), (.05, .16, .9)),
+    "quote": ("引言", (1400, 560), 4.0, [("text", "那句話", "便宜的時候沒買"), ("name", "誰說的", "過來人")], (.1, .28, .7), (.03, .3, .94)),
+    "memo": ("便利貼", (640, 640), 3.5, [("text", "大字", "先別急著買"), ("sub", "小字", "看完再說")], (.7, .08, .26), (.44, .14, .5)),
+    "find": ("搜尋框打字", (1400, 240), 3.5, [("text", "搜尋的字", "最貴的一番賞是哪個")], (.18, .62, .64), (.03, .3, .94)),
+    "push": ("手機通知", (1200, 260), 3.5, [("name", "誰傳的", "銀行"), ("text", "內容", "您的餘額不足")], (.28, .04, .44), (.04, .06, .92)),
+    "spec": ("規格標示", (1100, 320), 3.5, [("text", "說明", "全高 26 公分"), ("sub", "小字", "比一般賞大一號")], (.5, .3, .42), (.1, .3, .84)),
+    "pin": ("地點標示", (1000, 260), 3.5, [("text", "地點", "台北西門町"), ("sub", "小字", "捷運站走路三分鐘")], (.04, .68, .4), (.04, .62, .8)),
+    "focus": ("對焦框", (900, 640), 2.8, [("text", "文字", "注意這裡")], (.34, .18, .32), (.2, .28, .6)),
+    "tape": ("封鎖線", (1920, 440), 3.0, [("text", "文字", "注意盜版")], (0, .3, 1), (0, .36, 1)),
 }
+PRO = ("slab", "rise", "film", "halves", "swipe", "chap", "topn", "hang", "sale", "slot", "trend", "donut", "poll", "stars", "steps", "check", "quote", "memo", "find", "push", "spec", "pin", "focus", "tape")
+SRC = ("anim.css", "anim.js", "anim_pro.js", "gsap.min.js")
+FONTS = ("MantouSans-Regular.ttf", "NotoSansTC-Black.otf", "NotoSerifTC-Black.ttf", "Iansui-Regular.ttf", "Anton-Regular.ttf")
 
 
 def catalog():
-    return {"colors": COLORS, "items": [{"kind": k, "name": n, "size": s, "dur": d, "fields": [{"k": a, "label": b, "eg": c} for a, b, c in f],
+    return {"colors": COLORS, "items": [{"kind": k, "name": n, "pro": k in PRO, "size": s, "dur": d, "fields": [{"k": a, "label": b, "eg": c} for a, b, c in f],
                                          "box": h, "vbox": v} for k, (n, s, d, f, h, v) in T.items()]}
 
 
@@ -68,7 +96,7 @@ def page(kind, p, sec, k=1.0, live=False, base="", still=False):
             + ("const rest=()=>{tl.pause();tl.time(Math.max(.6,Math.min(A.D-.35,A.D*.72)));};document.fonts.ready.then(rest);addEventListener('message',e=>{if(e.data==='play')tl.repeat(-1).repeatDelay(.4).play(0);else rest();});" if still else "tl.repeat(-1).repeatDelay(.5).play(0);")
             if live else "window.__timelines=window.__timelines||{};window.__timelines['vai']=tl;")
     return f"""<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>{html.escape(T[kind][0])}</title>
-<link rel="stylesheet" href="{base}anim.css"><script src="{base}gsap.min.js"></script><script src="{base}anim.js"></script></head>
+<link rel="stylesheet" href="{base}anim.css"><script src="{base}gsap.min.js"></script><script src="{base}anim.js"></script><script src="{base}anim_pro.js"></script></head>
 <body style="width:{W}px;height:{H}px"><div id="root" data-composition-id="vai" data-start="0" data-duration="{sec}" data-width="{W}" data-height="{H}" style="width:{W}px;height:{H}px">
 <div id="fit" class="clip" data-start="0" data-duration="{sec}" data-track-index="1"></div></div>
 <script>const A={data};const tl=vaiBuild(A.kind,A.p,A.D,A.size,A.k);{tail}</script></body></html>"""
@@ -80,9 +108,11 @@ def render(cmd, kind, p, sec, out, k=1.0, fps=30, log=None):
     sec = max(1.0, min(20.0, float(sec)))
     d = tempfile.mkdtemp(prefix="vai_hf_")
     try:
-        for f in ("anim.css", "anim.js", "gsap.min.js"):
+        for f in SRC:
             shutil.copy(os.path.join(TDIR, f), d)
-        shutil.copy(os.path.join(BASE, "fonts", "MantouSans-Regular.ttf"), d)
+        for f in FONTS if kind in PRO else FONTS[:1]:
+            if os.path.exists(os.path.join(BASE, "fonts", f)):
+                shutil.copy(os.path.join(BASE, "fonts", f), d)
         with open(os.path.join(d, "index.html"), "w", encoding="utf-8") as f:
             f.write(page(kind, p, sec, k))
         tmp = os.path.join(d, "out.webm")

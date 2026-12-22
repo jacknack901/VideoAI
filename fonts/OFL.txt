@@ -1,3 +1,7 @@
+Copyright 2017-2024 Adobe (http://www.adobe.com/). NotoSerifTC-Black.ttf is a static instance of Noto Serif TC.
+Copyright 2025 The Iansui Project Authors (https://github.com/ButTaiwan/iansui)
+Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
+
 Copyright 2023, Mant0u (https://github.com/mant0u0/MantouSans),
 with Reserved Font Name "Mantou Sans" & "饅頭黑體".
 

@@ -8,3 +8,11 @@ html,body{background:transparent;overflow:hidden}
 .c{left:0;right:0;text-align:center}
 .box{position:absolute;border-radius:22px}
 .dark{background:rgba(10,13,24,.88)}
+@font-face{font-family:"VSANS";src:url("NotoSansTC-Black.otf");font-display:block}
+@font-face{font-family:"VSERIF";src:url("NotoSerifTC-Black.ttf");font-display:block}
+@font-face{font-family:"VHAND";src:url("Iansui-Regular.ttf");font-display:block}
+@font-face{font-family:"VNUM";src:url("Anton-Regular.ttf");font-display:block}
+.p{position:absolute;white-space:nowrap;line-height:1.2;font-family:"VSANS","VAI",sans-serif}
+.sf{font-family:"VSERIF","VAI",serif}.hd{font-family:"VHAND","VAI",cursive}.nu{font-family:"VNUM","VSANS","VAI",sans-serif;line-height:1.15}
+.sh{filter:drop-shadow(0 4px 10px rgba(0,0,0,.45))}
+.r{position:absolute}

@@ -106,7 +106,7 @@ const prevUrl = (k, p, s) => `/hfprev?kind=${k}&sec=${s}&p=${encodeURIComponent(
 function drawAnim() {
   const P_ = $('#animPane'); if (!AI) { P_.innerHTML = '<p class="phint">這個功能需要新版剪輯器，請按上方的「立即更新剪輯器」。</p>'; return; }
   AN = AN || { kind: 'price', p: {}, color: 'yellow', sec: anT('price').dur }; const t = anT(AN.kind), ok = AI.tools.tools.hyper.ok;
-  P_.innerHTML = `<div class="opts antabs">${AI.anim.items.map(x => `<button data-ak="${x.kind}" class="${x.kind === AN.kind ? 'on' : ''}">${x.name}</button>`).join('')}</div>
+  P_.innerHTML = `<div class="opts antabs">${[['專業', 1], ['綜藝', 0]].map(([n, p]) => `<small class="angr">${n}</small>` + AI.anim.items.filter(x => !!x.pro === !!p).map(x => `<button data-ak="${x.kind}" class="${x.kind === AN.kind ? 'on' : ''}">${x.name}</button>`).join('')).join('')}</div>
     <div class="anprev" style="aspect-ratio:${t.size[0]}/${t.size[1]}"><iframe id="anF" src="${prevUrl(AN.kind, anP(), AN.sec)}"></iframe></div>
     <div class="anf">${t.fields.map(f => `<label><span>${esc2(f.label)}</span><input type="text" data-af="${f.k}" value="${esc2(AN.p[f.k] || '')}" placeholder="${esc2(f.eg)}"></label>`).join('')}
     <label><span>顏色</span><div class="cols">${Object.entries(AI.anim.colors).map(([c, n]) => `<button data-ac="${c}" title="${n}" class="c_${c} ${c === AN.color ? 'on' : ''}"></button>`).join('')}</div></label><label><span>秒數</span><input type="number" id="anS" min="1" max="20" step="0.5" value="${AN.sec}"></label></div>
@@ -526,6 +526,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 let CD = null; const S_KEYS = Object.keys(STY_ZH), S_BASE = S_KEYS.filter(k => !k.startsWith('s_')), S_SPEC = S_KEYS.filter(k => k.startsWith('s_'));
 document.body.insertAdjacentHTML('beforeend', '<div id="cdDlg"><div class="box"><div class="cdl"></div><div class="cdr"></div></div></div><div id="aiPill"></div>');
 const RX_NUM = /(?:日幣|台幣|美金|NT\$?|¥|\$)?\s*\d[\d,]*(?:\.\d+)?\s*(?:萬|千|億)?\s*(?:元|塊|日圓|日幣|台幣|%|％|抽|個|張|套|隻|倍|年|天)*/, RX_AWARD = /(?:[A-Za-z]|最後)賞/, RX_RANK = /第[一二三四五六七八九十\d]+名/;
+const zhNum = s => { const d = /\d+/.exec(s); if (d) return +d[0]; const z = '一二三四五六七八九', m = /第([一二三四五六七八九十]+)/.exec(s); if (!m) return 1; const x = m[1], i = x.indexOf('十'); return i < 0 ? z.indexOf(x[0]) + 1 : (i ? z.indexOf(x[0]) + 1 : 1) * 10 + (x[i + 1] ? z.indexOf(x[i + 1]) + 1 : 0); };
 const cut2 = (t, rx) => { const m = rx.exec(t); return m ? [t.slice(0, m.index).trim(), m[0].trim(), t.slice(m.index + m[0].length).trim()] : null; };
 function cdFill(kind, text) {      // 把一句話放進動畫的各個欄位
   const t = text.trim(), T_ = anT(kind), p = {}, first = T_.fields.find(f => f.k === 'text') || T_.fields[0]; let m;
@@ -535,16 +536,24 @@ function cdFill(kind, text) {      // 把一句話放進動畫的各個欄位
   if (kind === 'progress') { m = cut2(t, /\d+(?:\.\d+)?\s*[%％]/); return m ? { text: (m[0] + m[2]).trim(), value: m[1] } : { text: t, value: '100%' }; }
   if (kind === 'vs' || kind === 'chat') { const a = t.split(/\s*(?:vs\.?|還是|對上|，|,|\s)\s*/i).filter(Boolean); return { left: a[0] || t, right: a.slice(1).join(' ') || (kind === 'vs' ? '？' : '真的假的'), lnote: '', rnote: '' }; }
   if (/^(badge|flip|ticket)$/.test(kind) && (m = cut2(t, RX_AWARD))) return { text: m[1], sub: (m[0] + m[2]).trim() };
+  if (kind === 'hang' || kind === 'slot') { m = cut2(t, RX_NUM); return m && /\d/.test(m[1]) ? { label: m[0], value: m[1], note: m[2] } : { label: '', value: t, note: '' }; }
+  if (kind === 'sale') { const a = t.match(new RegExp(RX_NUM.source, 'g')).filter(x => /\d/.test(x)); return a.length > 1 ? { left: a[0].trim(), right: a[1].trim(), note: '' } : { left: '', right: a[0] || t, note: '' }; }
+  if (kind === 'topn') return (m = cut2(t, RX_RANK)) ? { rank: String(zhNum(m[1])), text: (m[0] + m[2]).trim() || t, note: '' } : { rank: '1', text: t, note: '' };
+  if (kind === 'donut') { m = cut2(t, /\d+(?:\.\d+)?\s*[%％]/); return m ? { text: (m[0] + m[2]).trim(), value: m[1] } : { text: t, value: '50%' }; }
+  if (kind === 'trend') { const a = t.match(/\d[\d,.]*[萬千]?[元塊]?/g) || []; return { text: t.replace(/\d.*/, '').trim() || t.slice(0, 8), rows: a.join(';'), note: '' }; }
+  if (kind === 'poll') { const a = t.split(/\s*(?:vs\.?|還是|，|,|\s)\s*/i).filter(Boolean); return { left: a[0] || t, lnote: '50%', right: a[1] || '', rnote: '50%' }; }
+  if (kind === 'steps' || kind === 'check') { const a = t.split(/[，,、;；\s]+/).filter(Boolean); return kind === 'steps' ? { rows: a.join(';') } : { text: a.length > 1 ? a[0] : '清單', rows: (a.length > 1 ? a.slice(1) : a).join(';') }; }
+  if (kind === 'chap') return { rank: '01', text: t, sub: '' }; if (kind === 'stars') return { text: t, value: (/\d(?:\.\d)?/.exec(t) || ['5'])[0] }; if (kind === 'push') return { name: '通知', text: t };
   if (kind === 'list' || kind === 'bars') { const a = t.split(/[，,、;；\s]+/).filter(Boolean); return { text: a.length > 1 ? a[0] : '重點', rows: (a.length > 1 ? a.slice(1) : a).join(';') }; }
   if (kind === 'count') return { from: (/\d+/.exec(t) || ['3'])[0] }; if (kind === 'news') return { sub: '快訊', text: t, note: t }; if (kind === 'bubble') return { name: '網友', text: t }; if (kind === 'cta') return { text: t, btn: '訂閱' };
   p[first.k] = t; return p;
 }
 function cdFit(t) {                // 依內容把最適合的排前面
   const o = [], add = (...x) => x.forEach(y => o.includes(y) || o.push(y));
-  if (/\d+\s*[%％]/.test(t)) add('a:progress'); if (/\d{2,}|元|塊/.test(t)) add('a:price', 's:s_price'); if (RX_RANK.test(t)) add('a:rank'); if (RX_AWARD.test(t)) add('a:flip', 'a:ticket', 'a:badge', 's:s_ticket');
+  if (/\d+\s*[%％]/.test(t)) add('a:progress'); if (/\d{2,}|元|塊/.test(t)) add('a:hang', 'a:price', 's:s_price', 'a:slot'); if (RX_RANK.test(t)) add('a:topn', 'a:rank'); if (RX_AWARD.test(t)) add('a:flip', 'a:ticket', 'a:badge', 's:s_ticket');
   if (/vs|還是|比較/i.test(t)) add('a:vs'); if (/[?？嗎呢]|什麼|怎麼|為什麼|哪/.test(t)) add('a:what', 's:s_think'); if (/中獎|恭喜|抽中|抽到|成功|贏/.test(t)) add('a:confetti', 'a:wave'); if (/扯|傻眼|誇張|竟然|居然|天啊|哇|靠|瘋/.test(t)) add('a:shake', 's:s_burst', 's:s_manga');
   if (/絕版|完售|賣完|限定|認證/.test(t)) add('a:stamp', 's:s_stamp'); if (/漲價|消息|宣布|公告|快訊/.test(t)) add('a:news', 's:s_news'); if (/小心|注意|不要|千萬/.test(t)) add('s:s_warn', 'a:glitch'); if (/訂閱|按讚|追蹤/.test(t)) add('a:cta');
-  add('a:shake', 'a:type', 's:c_yg', 's:s_redline', 'a:marker', 's:s_bubble'); return o.slice(0, 6);
+  if (/漲|跌/.test(t)) add('a:trend', 'a:sale'); add('a:slab', 'a:rise', 'a:type', 's:c_yg', 's:s_redline', 'a:marker', 's:s_bubble'); return o.slice(0, 8);
 }
 async function openCard(o) {
   v.pause(); T_blur(); const n = nowPos(); CD = { text: '', c: n.c, t: n.t, pid: n.pid, dur: 2, pick: 's:white', color: 'yellow', p: null, hide: true, ...o }; CD.kind0 = CD.pick; $('#cdDlg').style.display = 'flex'; if (!AI) await loadAI(); if (!CD) return;
@@ -555,7 +564,7 @@ const cdImg = (k, t, vv) => `/cardpng?style=${k}&v=${vv}&text=${encodeURICompone
 const cdBtn = id => { const [ty, k] = [id[0], id.slice(2)], an = ty === 'a'; return `<button data-pick="${id}" class="${CD.pick === id ? 'on' : ''}"><img src="${an ? `/hf/t_${k}.webp` : cdImg(k, CD.shown, 0)}" loading="lazy"><span>${an ? `<i>動</i>${anT(k).name}` : STY_ZH[k]}</span></button>`; };
 function drawCdList() {
   const R = $('#cdDlg .cdr'), top = R.scrollTop; CD.shown = CD.text.trim(); const sec = (n, ids) => `<h4>${n}</h4><div class="cdg">${ids.map(cdBtn).join('')}</div>`;
-  R.innerHTML = (AI && CD.shown ? sec('適合這句', cdFit(CD.shown).filter(x => x[0] === 's' || anT(x.slice(2)))) : '') + sec('一般字卡', S_BASE.map(k => 's:' + k)) + sec('特殊字卡', S_SPEC.map(k => 's:' + k)) + (AI ? sec('動畫', AI.anim.items.map(x => 'a:' + x.kind)) : ''); R.scrollTop = top;
+  R.innerHTML = (AI && CD.shown ? sec('適合這句', cdFit(CD.shown).filter(x => x[0] === 's' || anT(x.slice(2)))) : '') + sec('一般字卡', S_BASE.map(k => 's:' + k)) + sec('特殊字卡', S_SPEC.map(k => 's:' + k)) + (AI ? sec('專業動畫', AI.anim.items.filter(x => x.pro).map(x => 'a:' + x.kind)) + sec('綜藝動畫', AI.anim.items.filter(x => !x.pro).map(x => 'a:' + x.kind)) : ''); R.scrollTop = top;
 }
 function drawCd(all) {
   const L = $('#cdDlg .cdl'), an = CD.pick[0] === 'a', k = CD.pick.slice(2), T_ = an ? anT(k) : null; if (an && (!CD.p || CD.pk !== k)) { CD.p = cdFill(k, CD.text); CD.pk = k; CD.sec = Math.max(T_.dur, CD.hide_sub ? Math.min(6, CD.dur) : 0); }
@@ -624,7 +633,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #cdDlg { position:fixed; inset:0; background:#000b; display:none; align-items:center; justify-content:center; z-index:57; } #cdDlg .box { width:min(1120px,96vw); height:min(760px,94vh); background:var(--panel); border:1px solid var(--line2); border-radius:12px; display:grid; grid-template-columns:400px minmax(0,1fr); overflow:hidden; } .cdl { padding:16px 18px; overflow:auto; border-right:1px solid var(--line2); } .cdl h3 { display:flex; gap:8px; align-items:center; margin:0 0 10px; font-size:17px; } .cdr { padding:4px 18px 18px; overflow:auto; } .cdr h4 { margin:16px 0 8px; } .cdl .rw { display:flex; gap:8px; align-items:center; margin-top:10px; }
 .cdp { position:relative; overflow:hidden; border-radius:8px; background:#000; max-height:42vh; margin:0 auto 12px; max-width:100%; } .cdp canvas { width:100%; height:100%; display:block; opacity:.8; } #cdS > * { position:absolute; border:0; pointer-events:none; } #cdT { width:100%; font-size:17px; height:42px; }
 .cdg { display:grid; grid-template-columns:repeat(auto-fill,minmax(122px,1fr)); gap:8px; } .cdg button { height:92px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; padding:8px 6px 6px; gap:4px; background:#39473f; border:2px solid transparent; min-width:0; } .cdg button:hover { background:#435449; } .cdg button.on { border-color:var(--accent); } .cdg img { flex:1; min-height:0; max-width:100%; object-fit:contain; } .cdg span { font-size:12px; color:#e6e9ee; white-space:nowrap; } .cdg i { font-style:normal; font-size:10.5px; background:var(--accent); color:#111; border-radius:3px; padding:0 4px; margin-right:4px; }
-#ovl .ed video { background:none !important; } button.primary { justify-content:center; text-align:center; } #insp .anf label { grid-template-columns:64px minmax(0,1fr); } #insp .cols { flex-wrap:wrap; } .antabs { max-height:132px; overflow:auto; }
+#ovl .ed video { background:none !important; } button.primary { justify-content:center; text-align:center; } #insp .anf label { grid-template-columns:64px minmax(0,1fr); } #insp .cols { flex-wrap:wrap; } .antabs { max-height:34vh; overflow:auto; }
 #aiPill { display:none; position:fixed; left:84px; bottom:14px; z-index:40; background:#1d1b10; border:1px solid #5a5220; border-radius:20px; padding:6px 14px; font-size:13px; }
 </style>`);
 
@@ -650,3 +659,81 @@ document.head.insertAdjacentHTML('beforeend', `<style>
   addEventListener('pagehide', () => navigator.sendBeacon('/api/presence', JSON.stringify({ id, leave: true })));
   ping(); setInterval(() => ping(), 4000);
 }
+
+// ===================================================================
+//  推薦選擇題：Claude 出題，使用者選；選完一次套用
+// ===================================================================
+let QZ = null;
+const QSPOT = { 左上: [0, 0], 上: [.5, 0], 右上: [1, 0], 左: [0, .5], 中: [.5, .5], 右: [1, .5], 左下: [0, 1], 下: [.5, 1], 右下: [1, 1] }, QSIZE = { 小: .7, 大: 1.4, 特大: 1.9 };
+const QMOVE = { 淡入: 'fade', 彈出: 'pop', 放大: 'zoom', 左滑入: 'slide_l', 右滑入: 'slide_r', 下滑入: 'slide_u', 上滑入: 'slide_d' }, QOP = { C: '字卡', A: '動畫', P: '素材', N: '上網找圖', I: '插播影片' };
+$('#panel').insertAdjacentHTML('beforeend', '<div id="qzBox"></div>'); $('#v').parentElement.insertAdjacentHTML('beforeend', '<div id="qzL"></div>');
+document.head.insertAdjacentHTML('beforeend', `<style>#panel { position:relative; } #qzBox { position:absolute; inset:0; background:var(--panel); z-index:20; display:none; flex-direction:column; } #qzBox .qh { display:flex; align-items:center; gap:8px; padding:12px 14px 8px; } #qzBox .qh b { font-size:15px; } #qzBox .qb { height:3px; background:var(--line2); } #qzBox .qb i { display:block; height:3px; background:var(--accent); }
+#qzBox .qm { flex:1; overflow:auto; padding:12px 14px; min-height:0; } #qzBox .qs { font-size:17px; line-height:1.55; margin:0 0 4px; } #qzBox .qs mark { background:var(--accent); color:#111; border-radius:3px; padding:0 2px; } #qzBox .qw { color:var(--dim); margin:0 0 12px; }
+#qzBox .qo { display:grid; grid-template-columns:1fr 1fr; gap:8px; } #qzBox .qo button { text-align:left; padding:0; height:auto; align-items:stretch; justify-content:flex-start; overflow:hidden; display:flex; flex-direction:column; white-space:normal; border-radius:9px; } #qzBox .qo button.on { outline:2px solid var(--accent); outline-offset:-1px; } #qzBox .qo .im { height:76px; flex:none; background:#3b414d; display:flex; align-items:center; justify-content:center; overflow:hidden; position:relative; } #qzBox .qo .im img { max-width:92%; max-height:88%; object-fit:contain; } #qzBox .qo .im em { font-style:normal; color:#dfe3ea; font-size:13px; padding:0 8px; text-align:center; } #qzBox .qo .im small { position:absolute; left:5px; top:4px; background:#000b; color:#fff; border-radius:4px; padding:0 5px; font-size:11px; } #qzBox .qo span { padding:7px 9px 8px; line-height:1.4; font-size:13px; } #qzBox .qo span small { display:block; color:var(--dim); }
+#qzBox .qx { margin-top:14px; border-top:1px solid var(--line); padding-top:12px; display:grid; grid-template-columns:58px 1fr; gap:9px; align-items:center; } #qzBox .qx > span { color:var(--dim); } #qzBox .qc { display:flex; flex-wrap:wrap; gap:5px; } #qzBox .qc button { padding:4px 9px; } #qzBox .qc button.on { background:var(--accent); color:#111; } #qzBox .q9 { display:grid; grid-template-columns:repeat(3,34px); gap:3px; } #qzBox .q9 button { height:20px; padding:0; } #qzBox .q9 button.on { background:var(--accent); } #qzBox .qf { display:flex; gap:8px; padding:10px 14px; border-top:1px solid var(--line); } #qzBox .qf .g { flex:1; }
+#qzBox .ql div { display:flex; gap:9px; padding:7px 0; border-bottom:1px solid var(--line); cursor:pointer; align-items:baseline; } #qzBox .ql div span { flex:1; } #qzBox .ql small { color:var(--dim); } .angr { width:100%; color:var(--dim); margin:4px 0 0; }
+#qzL { position:absolute; inset:0; pointer-events:none; overflow:hidden; display:none; z-index:6; } #qzL > * { position:absolute; } #qzL iframe { border:0; background:transparent; } #qzL .ph { border:2px dashed #fff; background:#0008; color:#fff; display:flex; align-items:center; justify-content:center; text-align:center; font-size:13px; padding:6px; aspect-ratio:16/9; } body.qz .stage #ovlT, body.qz .stage #ovl .ed { outline:none; }</style>`);
+const qzAns = (i = QZ.i) => QZ.ans[i], qzOpt = (i = QZ.i) => { const a = qzAns(i); return a && a.o >= 0 ? { ...QZ.items[i].opts[a.o], ...a } : null; };
+const qzT = q => offsets[q.c] + q.t, qzDur = o => { const s = o.w.find(x => /秒$/.test(x)); return s ? parseFloat(s) : o.op === 'A' ? Math.max(o.f[0] === 'swipe' ? 2.2 : 3, (anT(qzKind(o)) || { dur: 3 }).dur) : o.op === 'C' ? 2 : o.op === 'I' ? +(/\d+(\.\d+)?/.exec(o.f[1] || '') || [3])[0] : 4; };
+const qzKind = o => o.f[0] === 'num' ? 'price' : o.f[0], qzP = o => { const t = anT(qzKind(o)), p = { color: 'yellow' }; if (t) t.fields.forEach((f, i) => p[f.k] = o.f[i + 1] || ''); return p; };
+const qzKey = o => aByKey[(o.f[0] || '').slice(1)], qzPic = a => a ? (a.cut ? `/afile?key=${a.key}&cut=1&th=1` : a.thumb ? '/athumb/' + encodeURI(a.thumb.replace(/^asset_thumbs\//, '')) : '') : '';
+const qzName = o => o.op === 'C' ? o.f[0] : o.op === 'A' ? (anT(qzKind(o)) || {}).name + '：' + o.f.slice(1).filter(Boolean).join('／') : o.op === 'N' ? o.f[0] : (qzKey(o) || {}).user_title || (qzKey(o) || {}).title || '素材';
+async function qzOpen(use) {
+  if (!AI) await loadAI(); const q = await jget('/api/quiz').catch(() => null); if (!q || !q.items) return toast('請先按「立即更新剪輯器」'); if (!q.items.length) return toast('還沒有題目，按「推薦給我選」');
+  QZ = { ...q, ans: q.done ? {} : q.ans || {}, i: 0, use, play: 0 }; QZ.i = Math.max(0, q.items.findIndex((_, i) => !QZ.ans[i])); v.pause(); stopIns(); if (typeof SEL !== 'undefined' && SEL) { SEL = null; renderInsp(); } document.body.classList.add('qz'); $('#qzBox').style.display = 'flex'; qzGo(QZ.i);
+}
+function qzClose() { if (!QZ) return; qzSave(); QZ = null; document.body.classList.remove('qz'); $('#qzBox').style.display = 'none'; $('#qzL').style.display = 'none'; $('#qzL').innerHTML = ''; }
+const qzSave = done => post2('/api/quiz_save', { ans: QZ.ans, done: !!done });
+function qzGo(i) { QZ.i = i; QZ.play = 0; v.pause(); if (i < QZ.items.length) { seekRaw(qzT(QZ.items[i]) + .02); const x = rawToEdit(qzT(QZ.items[i])); if (x !== null && !isNaN(x)) tls.scrollLeft = Math.max(0, e2d(x) * PPS - tls.clientWidth * .4); } qzDraw(); qzLay(true); }
+function qzDraw() {
+  const B = $('#qzBox'), n = QZ.items.length; if (QZ.i >= n) return qzEnd(); const q = QZ.items[QZ.i], a = qzAns(), o = qzOpt(), hi = esc2(q.say).replace(esc2(q.quote) || '\u0000', m => `<mark>${m}</mark>`);
+  const im = x => x.op === 'C' ? `<img src="${cdImg(QZ.sty[x.f[1]] || 'white', x.f[0], 0)}">` : x.op === 'A' ? `<img src="/hf/t_${qzKind(x)}.webp">` : x.op === 'N' ? '<em>選了才上網找</em>' : `<img src="${qzPic(qzKey(x))}" onerror="this.remove()">`, top = B.querySelector('.qm') ? B.querySelector('.qm').scrollTop : 0;
+  B.innerHTML = `<div class="qh"><b>第 ${QZ.i + 1} 題</b><span class="dimt">共 ${n} 題　${fmt(rawToEdit(qzT(q)) || 0)}</span><span style="flex:1"></span><button data-qz="end">看選好的</button><button data-qz="close">先離開</button></div><div class="qb"><i style="width:${(QZ.i + 1) / n * 100}%"></i></div>
+    <div class="qm"><p class="qs">${hi}</p><p class="qw">${esc2(q.why)}</p><div class="qo">${q.opts.map((x, k) => `<button data-qo="${k}" class="${a && a.o === k ? 'on' : ''}"><div class="im">${im(x)}<small>${k + 1}　${QOP[x.op]}</small></div><span>${esc2(qzName(x))}${k ? '' : '<small>最推薦</small>'}</span></button>`).join('')}</div>
+    ${o ? `<div class="qx">${o.op === 'C' ? `<span>文字</span><input type="text" data-qf="0" value="${esc2(o.f[0])}"><span>樣式</span><div class="qc">${Object.keys(QZ.sty).map(k => `<button data-qy="${k}" class="${o.f[1] === k ? 'on' : ''}">${k}</button>`).join('')}</div>` : ''}${o.op === 'A' && anT(qzKind(o)) ? anT(qzKind(o)).fields.map((f, i) => `<span title="${esc2(f.label)}">${esc2(f.label.replace(/（.*/, '').slice(0, 4))}</span><input type="text" data-qf="${i + 1}" value="${esc2(o.f[i + 1] || '')}">`).join('') : ''}
+      ${o.op !== 'I' ? `<span>位置</span><div class="q9">${Object.keys(QSPOT).map(k => `<button data-qp="${k}" title="${k}" class="${o.w.includes(k) ? 'on' : ''}"></button>`).join('')}</div><span>音效</span><div class="qc"><button data-qs="" class="${o.feel ? '' : 'on'}">不要</button>${Object.keys(QZ.sfx).filter(k => QZ.sfx[k]).map(k => `<button data-qs="${k}" class="${o.feel === k ? 'on' : ''}">${k}</button>`).join('')}</div>` : ''}</div>` : ''}</div>
+    <div class="qf"><button data-qz="prev" ${QZ.i ? '' : 'disabled'}>上一題</button><button data-qz="play" ${o && o.op !== 'I' ? '' : 'disabled'}>播放看看</button><span class="g"></span><button data-qz="skip">這裡不放</button><button class="primary" data-qz="next" ${o ? '' : 'disabled'}>下一題</button></div>`; B.querySelector('.qm').scrollTop = top;
+}
+function qzEnd() {
+  $('#qzL').style.display = 'none'; const B = $('#qzBox'), got = QZ.items.map((_, i) => [i, qzOpt(i)]).filter(x => x[1]), web = new Set(got.filter(x => x[1].op === 'N').map(x => x[1].f[0])).size, left = QZ.items.filter((_, i) => !QZ.ans[i]).length;
+  B.innerHTML = `<div class="qh"><b>選了 ${got.length} 個</b><span class="dimt">${left ? `還有 ${left} 題沒看` : '全部看完了'}</span><span style="flex:1"></span><button data-qz="close">先離開</button></div><div class="qm"><div class="ql">${got.map(([i, o]) => `<div data-qg="${i}"><small>${fmt(rawToEdit(qzT(QZ.items[i])) || 0)}</small><span>${esc2(qzName(o))}</span><small>${QOP[o.op]}${o.feel ? '＋' + o.feel : ''}</small></div>`).join('') || '<p class="qw">還沒有選任何東西。</p>'}</div></div>
+    <div class="qf"><button data-qz="back">回去選</button><span class="g"></span><button class="primary" data-qz="apply" ${got.length ? '' : 'disabled'}>套用這 ${got.length} 個${web ? `（要上網找 ${web} 張圖）` : ''}</button></div>`;
+}
+function qzBox(o) {                    // 和 claude_pack.style_of 同一個算法
+  const vert = v.videoHeight > v.videoWidth, sp = o.w.find(x => QSPOT[x]), k = o.w.reduce((s, x) => QSIZE[x] || s, 1);
+  if (o.op === 'C') { const b = { cx: .5, cy: (QZ.sty[o.f[1]] || 'white') === 'card' ? .17 : .26, s: 1 }; if (sp) { b.cx = [.2, .5, .8][QSPOT[sp][0] * 2]; b.cy = [.12, .5, .86][QSPOT[sp][1] * 2]; } b.s = k; return b; }
+  const t = o.op === 'A' && anT(qzKind(o)), base = t ? (vert ? t.vbox : t.box) : null, a = qzKey(o), logo = o.op === 'N' && /logo|標誌|標題/i.test(o.f[0]); let r = t ? t.size[1] / t.size[0] : o.op === 'N' ? 9 / 16 : (o.r || 1);
+  if (!sp && k === 1 && !logo) return base ? { x: base[0], y: base[1], w: base[2] } : vert ? { x: .15, y: .16, w: .7 } : { x: .59, y: .1, w: .38 };
+  const [A_, B_] = QSPOT[sp || (logo ? '左上' : '右上')]; let w = Math.min(.96, (base ? base[2] : vert ? .42 : .24) * k), h = w * r * (vert ? 9 / 16 : 16 / 9); if (h > .8) { w = w * .8 / h; h = .8; } const m = Math.min(.04, (1 - w) / 2); return { x: m + A_ * (1 - w - 2 * m), y: .05 + B_ * (.9 - h), w };
+}
+function qzLay(fresh) {                 // 把選到的東西畫在影片上
+  const L = $('#qzL'), o = QZ && QZ.i < QZ.items.length && qzOpt(); if (!o) { L.style.display = 'none'; L.innerHTML = ''; return; } L.style.display = 'block'; const b = qzBox(o), S = L.clientWidth, vert = v.videoHeight > v.videoWidth, pos = `left:${b.x * 100}%;top:${b.y * 100}%;width:${b.w * 100}%`;
+  if (o.op === 'C') { L.innerHTML = '<img>'; const i = L.firstChild; i.style.cssText = `left:${b.cx * 100}%;top:${b.cy * 100}%;transform:translate(-50%,-50%);visibility:hidden`; i.onload = () => { i.style.width = i.naturalWidth * S / (vert ? 1080 : 1920) * b.s + 'px'; i.style.visibility = ''; }; i.src = cdImg(QZ.sty[o.f[1]] || 'white', o.f[0], vert ? 1 : 0); }
+  else if (o.op === 'A') { const t = anT(qzKind(o)); if (!t) return; L.innerHTML = `<iframe src="${prevUrl(qzKind(o), qzP(o), qzDur(o))}" allowtransparency="true" style="${pos};aspect-ratio:${t.size[0]}/${t.size[1]}"></iframe>`; }
+  else if (o.op === 'N') L.innerHTML = `<div class="ph" style="${pos}">${esc2(o.f[0])}<br>套用時上網找圖</div>`;
+  else if (o.op === 'P') { L.innerHTML = `<img style="${pos}">`; const i = L.firstChild; i.onload = () => { const a = qzAns(), r = i.naturalHeight / i.naturalWidth; if (a && Math.abs((a.r || 1) - r) > .02) { a.r = r; const c = qzBox(qzOpt()); i.style.left = c.x * 100 + '%'; i.style.top = c.y * 100 + '%'; i.style.width = c.w * 100 + '%'; } }; i.src = qzPic(qzKey(o)); }
+  else L.innerHTML = `<div class="ph" style="left:25%;top:30%;width:50%">影片停住，插播「${esc2(qzName(o))}」${qzDur(o)} 秒</div>`;
+}
+const qzFx = new Audio(); const qzSfx = k => { if (k && QZ.sfx[k]) { qzFx.src = '/asset?p=' + encodeURIComponent(QZ.sfx[k]); qzFx.volume = .6; qzFx.play().catch(() => { }); } };
+function qzPlay() { const q = QZ.items[QZ.i]; $('#qzL').style.display = 'none'; QZ.play = 1; seekRaw(Math.max(offsets[q.c], qzT(q) - 1.2)); v.play().catch(() => { }); }
+setInterval(() => { if (!QZ || !QZ.play) return; const q = QZ.items[QZ.i], o = q && qzOpt(); if (!o) { QZ.play = 0; return; } const t = v.currentTime - qzT(q); if (QZ.play === 1 && t >= 0 && t < 3) { QZ.play = 2; qzLay(true); qzSfx(o.feel); } else if (QZ.play === 2 && (t > qzDur(o) || v.paused)) { QZ.play = 0; v.pause(); seekRaw(qzT(q) + .02); } }, 40);
+const qzClean = s => s.replace(/[|\n@`]/g, ' ').trim(), qzLine = i => { const q = QZ.items[i], o = qzOpt(i), x = [...o.w, o.op === 'I' ? '' : o.feel].filter(Boolean).join(' '); return [`${o.op}${q.id}`, q.quote, ...o.f.map(qzClean), ...(x ? ['@' + x] : [])].join('|'); };
+function qzPick(k) { const q = QZ.items[QZ.i]; if (!q || !q.opts[k]) return; const x = q.opts[k]; QZ.ans[QZ.i] = { o: k, f: [...x.f], w: [...x.w], feel: x.feel }; QZ.play = 0; v.pause(); seekRaw(qzT(q) + .02); qzDraw(); qzLay(true); qzSfx(x.feel); qzSave(); }
+async function qzApply() { const lines = QZ.items.map((_, i) => qzOpt(i) ? qzLine(i) : '').filter(Boolean).join('\n'); await qzSave(true); qzClose_(); return runClaude('picked', lines); }
+const qzClose_ = () => { QZ = null; document.body.classList.remove('qz'); $('#qzBox').style.display = 'none'; $('#qzL').style.display = 'none'; $('#qzL').innerHTML = ''; };
+$('#qzBox').addEventListener('click', e => {
+  if (!QZ) return; let b; const a = qzAns();
+  if (b = e.target.closest('[data-qo]')) return qzPick(+b.dataset.qo); if (b = e.target.closest('[data-qg]')) return qzGo(+b.dataset.qg);
+  if (b = e.target.closest('[data-qs]')) { a.feel = b.dataset.qs; qzSfx(a.feel); qzDraw(); return qzSave(); }
+  if (b = e.target.closest('[data-qy]')) { a.f[1] = b.dataset.qy; qzDraw(); qzLay(true); return qzSave(); }
+  if (b = e.target.closest('[data-qp]')) { const was = a.w.includes(b.dataset.qp); a.w = a.w.filter(x => !QSPOT[x]); if (!was) a.w.push(b.dataset.qp); qzDraw(); qzLay(true); return qzSave(); }
+  if (!(b = e.target.closest('[data-qz]')) || b.disabled) return; const w = b.dataset.qz;
+  if (w === 'close') qzClose(); else if (w === 'next') qzGo(QZ.i + 1); else if (w === 'prev') qzGo(QZ.i - 1); else if (w === 'skip') { QZ.ans[QZ.i] = { o: -1 }; qzSave(); qzGo(QZ.i + 1); } else if (w === 'end') qzGo(QZ.items.length); else if (w === 'back') { const i = QZ.items.findIndex((_, k) => !QZ.ans[k]); qzGo(i < 0 ? 0 : i); } else if (w === 'play') qzPlay(); else if (w === 'apply') qzApply();
+});
+let qzTm; $('#qzBox').addEventListener('input', e => { const k = e.target.dataset.qf; if (k === undefined || !qzAns()) return; qzAns().f[+k] = e.target.value; clearTimeout(qzTm); qzTm = setTimeout(() => { if (!QZ) return; qzLay(true); qzSave(); const s = $('#qzBox .qo button.on span'); if (s) s.textContent = qzName(qzOpt()); }, 400); });
+window.addEventListener('keydown', e => {
+  if (!QZ || $('#clWait').style.display === 'flex') return; if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) { e.stopImmediatePropagation(); if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) e.target.blur(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return; e.stopImmediatePropagation(); const go = s => { const b = $(`#qzBox [data-qz=${s}]`); if (b && !b.disabled) b.click(); };
+  if (/^[1-4]$/.test(e.key)) qzPick(+e.key - 1); else if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); go(QZ.i < QZ.items.length ? 'next' : 'none'); } else if (e.key === 'ArrowLeft') { e.preventDefault(); if (QZ.i) qzGo(QZ.i - 1); } else if (e.key === ' ') { e.preventDefault(); go('play'); } else if (e.key === '0') go('skip'); else if (e.key === 'Escape') qzClose();
+}, true);
+const _openTabQ = openTab; openTab = function (t) { if (QZ) qzClose(); return _openTabQ(t); };

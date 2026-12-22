@@ -10,6 +10,7 @@ import shutil
 import time
 
 import ai_tools as AT
+import hyper as HY
 import motion
 import studio as ST
 
@@ -47,7 +48,7 @@ def extras(f):
     return [s for s in f if not s.startswith("@")], x
 
 
-def style_of(x, kind, vert, ratio=1.0):
+def style_of(x, kind, vert, ratio=1.0, base=None):
     """extras → 字卡（cx, cy, s）或素材（x, y, w）的欄位。ratio 是圖的高／寬"""
     o = {}
     if x.get("in"):
@@ -65,11 +66,11 @@ def style_of(x, kind, vert, ratio=1.0):
         return o
     if x.get("spot") or x.get("size"):
         a, b = SPOT[x.get("spot") or "右上"]
-        w = (.42 if vert else .24) * x.get("size", 1)
+        w = min(.96, (base or (.42 if vert else .24)) * x.get("size", 1))
         h = w * ratio * (9 / 16 if vert else 16 / 9)            # 高占畫面的比例
         if h > .8:
             w, h = w * .8 / h, .8
-        o.update(mode="pip", w=round(w, 4), x=round(.04 + a * (.92 - w), 4), y=round(.05 + b * (.9 - h), 4))
+        o.update(mode="pip", w=round(w, 4), x=round(min(.04, (1 - w) / 2) + a * (1 - w - 2 * min(.04, (1 - w) / 2)), 4), y=round(.05 + b * (.9 - h), 4))
     return o
 
 
@@ -101,6 +102,17 @@ X3 刪掉　E3|新文字|樣式|秒數（不改的留空；素材的樣式填 �
 位置和動畫　C、P、N、E 最後可以多一欄 @ 開頭，用空格分開，例如 |@左上 彈出 小 3秒 叮
 　位置：左上 上 右上 左 中 右 左下 下 右下　進場：淡入 彈出 放大 左滑入 右滑入 下滑入 上滑入 不動　持續：漂浮 脈動 抖動　大小：小 大 特大　音效同上
 新增　Z12|原文|音效　I12|原文|素材編號|秒數（主影片停住，插進這段素材再繼續）""",
+    "pick": """你要替剪輯師出「選擇題」：挑出 {nq} 個最值得加東西的地方（平均分散在整支影片，開頭 30 秒要有 1～2 個，時間軸已經有東西的地方不要），每個地方給 2～4 個不同做法讓他選。
+每題第一行：Q12|原文|這裡適合放什麼、為什麼（18 字內，講具體）
+接著每行一個選項，第一個是你最推薦的，種類盡量不同（字卡、動畫、圖、音效混著給）：
+C|字卡文字（10 字內）|樣式|@位置 動畫 音效　　樣式：白 黃 綠 斜 金 藍 紅標 紅刷 黑底
+A|動畫代號|欄位|欄位|@音效
+P|素材編號|小|@位置 動畫 音效　（素材清單裡真的對得上這句話的才用）
+N|搜尋關鍵字|@位置 動畫 音效　（上網找圖：作品 LOGO、角色、商品；不要真人照片）
+I|素材編號|秒數　（主影片停住插播這段素材影片，只用在需要笑點或示範的地方）
+@ 後面用空格分開。位置：左上 上 右上 左 中 右 左下 下 右下（臉通常在中間，盡量放兩側）。動畫：淡入 彈出 放大 左滑入 右滑入 下滑入 上滑入　音效：錢 驚 贏 輸 問 叮 咻（沒有必要就不寫）
+數字一定要是影片裡講過的。原文要照抄逐字稿裡連續的字。
+動畫代號（括號是欄位，照順序）：{anims}""",
 }
 # 每個按鈕：名稱, 需要的規則, 允許的指令
 TASKS = {
@@ -111,7 +123,15 @@ TASKS = {
     "short": ("挑精華短片", ("short",), "S"),
     "full": ("全部一次做", ("cut", "fix", "card", "short", "look"), "-+=G/CAPNSL"),
     "ask": ("照你說的改", ("cut", "fix", "card", "edit", "short", "look"), "-+=G/CAPNSLXEMZI"),
+    "pick": ("推薦選擇題", ("pick",), ""),
 }
+
+
+def anim_list():
+    """所有動畫的代號和欄位，給 Claude 挑"""
+    if not AT.hyper_cmd():
+        return "num 數字(標題,數字,補充)；rank 排名(名次,名稱,補充)；bars 長條(標題,名稱:數值;名稱:數值)；list 條列(標題,重點;重點)"
+    return "；".join(f"{k} {v[0]}({','.join(re.sub('（.*?）', '', f[1]) for f in v[3])})" for k, v in HY.T.items()) + "。有「分號隔開」的欄位用 ; 分開多個項目，長條比較寫成 名稱:數值"
 
 
 def _dir(work):
@@ -143,7 +163,7 @@ def load(job_path):
 def assets(work):
     out = []
     for a in ST._read(os.path.join(work, "assets.json"), {}).values():
-        if a.get("motion") or re.search(r"不要用|別用", a.get("user_note") or ""):
+        if a.get("motion") or a.get("dup_of") or re.search(r"不要用|別用", a.get("user_note") or ""):
             continue
         out.append(a)
     return out
@@ -200,19 +220,20 @@ def export(job_path, task="full", say=""):
     hf = AT.hyper_cmd()
     kv = {"cover": "疊在畫面上的透明動畫" if hf else "會蓋住整個畫面", "more": "\nA12|原文|vs|左邊|左邊補充|右邊|右邊補充　　A12|原文|title|段落大標|副標" if hf else "",
           "cut": "：這支已經剪好，不要用 - 和 +" if nocut else "（刪口誤重講只留最好的一次、贅詞、卡住、離題、拍攝對話；語意和語氣要完整，寧可少刪）",
-          "ncard": max(4, min(25, round(mins * (5 if short else 1.8)))), "nmot": max(2, min(10, round(mins * .8))), "looks": " ".join(LOOK), "moods": " ".join(ST.MOODS)}
+          "ncard": max(4, min(25, round(mins * (5 if short else 1.8)))), "nmot": max(2, min(10, round(mins * .8))), "nq": max(4, min(24, round(mins * (6 if short else 1.4)))), "anims": anim_list() if "pick" in secs else "", "looks": " ".join(LOOK), "moods": " ".join(ST.MOODS)}
     rule = HEAD + "\n" + "\n".join(RULE[x].format(**kv) for x in secs)
     if task == "ask":
+        rule += "\n所有動畫（A 的第三欄可以用這些代號，欄位照順序，最後可加 @位置 秒數 音效）：" + anim_list()
         rule += ("\n\n只做使用者要求的這件事，其他都不要動。需要圖、但素材清單沒有時用 N，圖會自動找好放上去，不要說你不能上網，也不用另外做字卡代替"
                  "（同一張圖用在好幾句時，搜尋關鍵字要寫得一模一樣，例如「進擊的巨人 LOGO」）。使用者指定的位置、動畫、音效要用 @ 欄做到。"
                  "使用者說之前找的圖不對時，用 X 刪掉舊的，再用 N 加 @重找。時間軸上已經做過的不要重複做。最後在 ``` 外面用一句話說明做了什麼。\n使用者說：" + say.strip()[:600])
-    al, tl = assets(work), on_timeline(work, ph) if task == "ask" else []
+    al, tl = [a for a in assets(work) if not re.match(r"[0-9a-f]{8}-[0-9a-f]{4}-", a.get("user_title") or a.get("title") or a["file"])], on_timeline(work, ph) if task in ("ask", "pick") else []
     terms = [t for t in PR.glossary_terms(job, work) if 2 <= len(t) <= 16][:60]
     txt = (rule + f"\n\n影片：{job.get('title', '')}（{job.get('brand') or '未指定品牌'}，{'短影音' if short else '長片'}，{mins:.0f} 分鐘）"
            + "\n專有名詞：" + "、".join(terms)
-           + ("" if "card" not in secs else "\n素材清單：" + ("；".join(f"{i + 1} {a.get('user_title') or a.get('title') or a['file']}" + (f"（{a['user_note']}）" if a.get("user_note") else "")
+           + ("" if not {"card", "pick"} & set(secs) else "\n素材清單：" + ("；".join(f"{i + 1} {a.get('user_title') or a.get('title') or a['file']}" + (f"（{a['user_note']}）" if a.get("user_note") else "")
                                     for i, a in enumerate(al)) or "無"))
-           + (("\n時間軸（編號|類型|第幾行|內容）\n" + ("\n".join(f"{i + 1}|{k}|{pid}|{str(x).replace('|', ' ')[:24]}" for i, (_, k, pid, x) in enumerate(tl)) or "還沒有放東西")) if task == "ask" else "")
+           + (("\n時間軸（編號|類型|第幾行|內容）\n" + ("\n".join(f"{i + 1}|{k}|{pid}|{str(x).replace('|', ' ')[:24]}" for i, (_, k, pid, x) in enumerate(tl)) or "還沒有放東西")) if task in ("ask", "pick") else "")
            + "\n\n逐字稿\n" + "\n".join(lines) + "\n")
     d = _dir(work)
     if task == "ask":
@@ -263,7 +284,7 @@ def parse(job_path, text, task="full"):
                 bad.append((ln, "看不懂"))
             continue
         op, pid, f = g.group(1), g.group(2), [x.strip() for x in (g.group(3) or "").split("|")]
-        f, ex = extras(f) if op in "CPNE" and task == "ask" else (f, {})
+        f, ex = extras(f) if op in "CAPNEI" and task == "ask" else (f, {})
         many = [x for x in f if x]
         f += [""] * (6 - len(f))
         ref = None
@@ -290,7 +311,7 @@ def parse(job_path, text, task="full"):
             hit = _find(p, f[0]) if f[1] and f[0] else None
             o["cov"], o["f"] = hit[2] if hit else {0: 1}, [f[1] or f[0]] + [""] * 5
             f = o["f"]
-        if op in "MZIP" and not f[0]:                          # 沒寫原文就用那一行開頭
+        if op in "CAMZIP" and not f[0]:                          # 沒寫原文就用那一行開頭
             o["cov"] = {0: 1}
         elif op in "=CAPSMZI" or (op in "-+" and f[0]):
             hit = _find(p, f[0])
@@ -330,12 +351,19 @@ def parse(job_path, text, task="full"):
             o["label"] = f"字卡「{f[1]}」"
         elif op == "A":
             kinds = {**motion.KINDS, **({"vs": "左右對決", "title": "大標題"} if AT.hyper_cmd() else {})}
-            if f[1] not in kinds or not (f[2] if f[1] == "title" else f[4] if f[1] == "vs" else f[3]):
+            if AT.hyper_cmd() and f[1] in HY.T and f[1] not in kinds:
+                nums = re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d)", "", " ".join(f[2:])))
+                if not any(f[2:]) or f[1] in ("price", "hang", "sale", "slot", "trend", "poll", "progress", "donut") and any(n not in said for n in nums):
+                    bad.append((ln, "動畫沒有內容，或數字影片裡沒講"))
+                    continue
+                o["label"] = f"{HY.T[f[1]][0]}：{f[2]} {f[3]}"[:40]
+            elif f[1] not in kinds or not (f[2] if f[1] == "title" else f[4] if f[1] == "vs" else f[3]):
                 bad.append((ln, "動畫格式不對"))
                 continue
-            o["label"] = f"{kinds[f[1]]}：{f[2]} {f[3]}"[:40]
+            else:
+                o["label"] = f"{kinds[f[1]]}：{f[2]} {f[3]}"[:40]
         elif op == "P":
-            i = int(f[1]) - 1 if f[1].isdigit() else -1
+            i = int(f[1]) - 1 if f[1].isdigit() else keys.index(f[1][1:]) if f[1][1:] in keys else -1      # 編號，或 #素材代號
             if not 0 <= i < len(keys) or keys[i] not in al:
                 bad.append((ln, "沒有這個素材編號"))
                 continue
@@ -356,7 +384,7 @@ def parse(job_path, text, task="full"):
                 continue
             o["feel"], o["label"] = FEEL[f[1]], f"音效「{f[1]}」"
         elif op == "I":
-            i = int(f[1]) - 1 if f[1].isdigit() else -1
+            i = int(f[1]) - 1 if f[1].isdigit() else keys.index(f[1][1:]) if f[1][1:] in keys else -1      # 編號，或 #素材代號
             if not 0 <= i < len(keys) or keys[i] not in al:
                 bad.append((ln, "沒有這個素材編號"))
                 continue
@@ -425,12 +453,20 @@ def restore(job_path):
 def run(job_path, task, sounds, say="", progress=lambda f, m: None, apply_now=True):
     """一次做完：整理文字 → 問 Claude → 套用。apply_now=False 只拿回答（剪輯器開著時用）"""
     import claude_call as CC
-    e = export(job_path, task, say)
-    progress(0.1, "Claude 處理中…")
-    text, use = CC.call(e["text"], TASKS[task][0])
+    if task == "picked":                                         # 選擇題選好的答案：不用再問 Claude，只有要上網找圖時才會用到
+        text, use, task = "```\n" + say + "\n```", {"in": 0, "out": 0, "sec": 0, "model": CC.conf()["model"]}, "ask"
+        al = [a["key"] for a in assets(os.path.join(os.path.dirname(os.path.abspath(job_path)), "work"))]
+        ST._write(os.path.join(_dir(os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")), "assets_order.json"), al)
+    else:
+        e = export(job_path, task, say)
+        progress(0.1, "Claude 處理中…")
+        text, use = CC.call(e["text"], TASKS[task][0])
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
     with open(os.path.join(_dir(work), "last_answer.txt"), "w", encoding="utf-8") as f:
         f.write(text)
+    if task == "pick":
+        save_quiz(job_path, text)
+        return text, use
     if task == "ask":                                           # 缺的圖上網找；找到的先放在 claude\web.json，套用時才進素材庫
         ST._write(os.path.join(_dir(work), "web.json"), {})
         ns = [o for o in parse(job_path, text, task)["ops"] if o["op"] == "N"]
@@ -448,6 +484,55 @@ def run(job_path, task, sounds, say="", progress=lambda f, m: None, apply_now=Tr
     if not apply_now:
         return text, use
     return apply(job_path, text, sounds, progress, task), use
+
+
+def save_quiz(job_path, text):
+    """推薦選擇題的回答 → claude\\quiz.json。每個選項先用 parse 檢查過，不能用的直接拿掉"""
+    work, _, ph, _, _ = load(job_path)
+    byid = {p["id"]: p for p in ph}
+    order = ST._read(os.path.join(_dir(work), "assets_order.json"), [])
+    al = {a["key"]: a for a in assets(work)}
+    m = re.findall(r"```[^\n]*\n(.*?)```", text, re.S)
+    qs, cur = [], None
+    for raw in ("\n".join(m) if m else text).splitlines():
+        ln = raw.strip()
+        g = re.match(r"^Q\s*(\d+)\s*\|([^|]*)\|(.*)$", ln)
+        if g:
+            p = byid.get(int(g.group(1)))
+            hit = _find(p, g.group(2)) if p and g.group(2).strip() else None
+            cur = None
+            if p and p["words"]:
+                cov = hit[2] if hit else {0: 1}
+                a, b = p["words"][min(cov)], p["words"][max(cov)]
+                cur = {"id": p["id"], "quote": g.group(2).strip() if hit else "", "say": "".join(w["x"] for w, k in zip(p["words"], p["wkeep"]) if k), "why": g.group(3).strip()[:60],
+                       "c": a["c"], "t": round(a["s"], 2), "e": round(b["e"], 2), "opts": []}
+                qs.append(cur)
+            continue
+        g = re.match(r"^(?:\d+[.、)]\s*)?([CAPNI])\s*\|(.+)$", ln)
+        if not g or cur is None or len(cur["opts"]) >= 4:
+            continue
+        op, f = g.group(1), [x.strip() for x in g.group(2).split("|")]
+        words = [w for s in f if s.startswith("@") for w in re.split(r"[\s@、,，]+", s) if w]
+        f = [s for s in f if not s.startswith("@")]
+        if op in "PI":
+            i = int(f[0]) - 1 if f[0].isdigit() else -1
+            if not 0 <= i < len(order) or order[i] not in al or op == "I" and al[order[i]].get("type") != "video":
+                continue
+            f[0] = "#" + order[i]
+        if op == "C" and len(f) > 2:                            # 音效寫成第四欄也收
+            words += f[2:]
+            f = f[:2]
+        feel = next((w for w in words if w in FEEL), "")
+        keep = [w for w in words if w in SPOT or w in MOVE or w in LOOP or w in SIZE or re.fullmatch(r"\d+(\.\d+)?秒", w)]
+        cur["opts"].append({"op": op, "f": f, "w": keep, "feel": feel, "line": "|".join([f"{op}{cur['id']}", cur["quote"], *f])})
+    no = {b["line"] for b in parse(job_path, "```\n" + "\n".join(o["line"] for q in qs for o in q["opts"]) + "\n```", "ask")["bad"]}
+    for q in qs:
+        q["opts"] = [o for o in q["opts"] if o.pop("line") not in no]
+    qs = sorted((q for q in qs if q["opts"]), key=lambda q: (q["c"], q["t"]))
+    if not qs:
+        raise ValueError("Claude 這次沒有給出可以用的題目，請再按一次")
+    ST._write(os.path.join(_dir(work), "quiz.json"), {"time": time.strftime("%m-%d %H:%M"), "items": qs, "ans": {}})
+    return len(qs)
 
 
 def _ratio(work, a, AS):
@@ -499,7 +584,7 @@ def hf_params(kind, f):
     f = f + [""] * 4
     return {"num": ("price", {"label": f[0], "value": f[1], "note": f[2]}), "rank": ("rank", {"rank": f[0], "text": f[1], "note": f[2]}),
             "bars": ("bars", {"text": f[0], "rows": f[1]}), "list": ("list", {"text": f[0], "rows": f[1]}),
-            "vs": ("vs", {"left": f[0], "lnote": f[1], "right": f[2], "rnote": f[3]}), "title": ("title", {"text": f[0], "sub": f[1]})}[kind]
+            "vs": ("vs", {"left": f[0], "lnote": f[1], "right": f[2], "rnote": f[3]}), "title": ("title", {"text": f[0], "sub": f[1]})}.get(kind) or (kind, {a[0]: v for a, v in zip(HY.T[kind][3], f)})
 
 
 def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
@@ -597,7 +682,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
     cache = ST._read(os.path.join(work, "assets.json"), {})
     at = lambda o: byid[o["id"]]["words"][first(o["cov"])]  # noqa: E731
     num = lambda x: float(re.sub(r"[^\d.]", "", x) or 0)  # noqa: E731
-    for i, o in enumerate(x for x in ops if x["op"] == "P" and (x.get("ex") or {}).get("feel")):
+    for i, o in enumerate(x for x in ops if x["op"] in "PA" and (x.get("ex") or {}).get("feel")):
         sfx = ST.find_sfx(sounds, o["ex"]["feel"])
         if sfx:
             marks.append({"id": f"cl{seq}{i}p", "kind": "sfx", "c": at(o)["c"], "t": round(at(o)["s"], 2), "p": sfx, "vol": .6})
@@ -688,11 +773,14 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
                 import aigen
                 aigen.setup(proj, job_path)
                 k, q = hf_params(o["f"][1], o["f"][2:])
-                sec = 5.0 if k in ("bars", "list") else 3.6
+                ex = o.get("ex") or {}
+                sec = ex.get("sec") or max(3.0 if k != "swipe" else 2.2, HY.T[k][2])
                 key = aigen.hf_make(k, q, sec)
                 aigen.patch_asset(key, claude=True)
                 x, y, w = aigen.hyper.T[k][5 if vert else 4]
-                pls.append({**pos, "key": key, "mode": "pip", "dur": sec, "x": x, "y": y, "w": w})
+                sz, w1 = HY.T[k][1], byid[o["id"]]["words"][max(o["cov"])]
+                hide = {"hide_sub": {"c": w0["c"], "s": w0["s"], "e": w1["e"]}} if ST.grounded(" ".join(str(v) for a, v in q.items() if a != "color"), o["f"][0]) else {}
+                pls.append({**pos, "key": key, "x": x, "y": y, "w": w, **hide, **style_of({a: v for a, v in ex.items() if a in ("spot", "size")}, "pl", vert, sz[1] / sz[0], w), "mode": "pip", "dur": sec})
                 continue
             d = os.path.join(work, "motion")
             os.makedirs(d, exist_ok=True)

@@ -826,9 +826,15 @@ class H(http.server.BaseHTTPRequestHandler):
             CC = fresh("claude_call")
             rd = lambda n: fresh("studio")._read(os.path.join(WORK, n), None)  # noqa: E731
             self._json({"st": CC.status(), "models": CC.MODELS, "efforts": CC.EFFORT, "month": CC.month_use(), "tasks": {k: x[0] for k, x in CP.TASKS.items()},
-                        "tokens": {k: CP.export(JOB, k)["tokens"] for k in CP.TASKS if k != "ask"}, "applied": rd("claude/applied.json"),
+                        "tokens": {k: CP.export(JOB, k)["tokens"] for k in CP.TASKS if k != "ask"}, "quiz": len((rd("claude/quiz.json") or {}).get("items") or []), "applied": rd("claude/applied.json"),
                         "can_restore": CP.can_restore(WORK), "auto": rd("claude_auto.json"),
                         "out": open(op, encoding="utf-8-sig").read() if os.path.exists(op) else ""})
+        elif path == "/api/quiz":
+            CP, ST = fresh("claude_pack"), fresh("studio")
+            q = ST._read(os.path.join(WORK, "claude", "quiz.json"), None) or {"items": [], "ans": {}}
+            q["sfx"] = {zh: ST.find_sfx(sound_library(), k) for zh, k in CP.FEEL.items()}
+            q["sty"] = CP.STY
+            self._json(q)
         elif path == "/api/claude_status":
             self._json(fresh("claude_call").status(fresh=True))
         elif path == "/api/claude_job":
@@ -919,10 +925,10 @@ class H(http.server.BaseHTTPRequestHandler):
             self._file(fp, "audio/wav")
         elif path.startswith("/hf/"):
             f_ = os.path.basename(path)
-            fp = os.path.join(BASE, "fonts", f_) if f_.endswith(".ttf") else os.path.join(HY.TDIR, f_)
+            fp = os.path.join(BASE, "fonts", f_) if f_.endswith((".ttf", ".otf")) else os.path.join(HY.TDIR, f_)
             if not os.path.isfile(fp):
                 return self.send_error(404)
-            self._file(fp, {".js": "text/javascript", ".css": "text/css", ".ttf": "font/ttf", ".webp": "image/webp"}.get(os.path.splitext(f_)[1], "application/octet-stream"))
+            self._file(fp, {".js": "text/javascript", ".css": "text/css", ".ttf": "font/ttf", ".otf": "font/otf", ".webp": "image/webp"}.get(os.path.splitext(f_)[1], "application/octet-stream"))
         elif path == "/hfprev":
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             try:
@@ -1255,6 +1261,12 @@ class H(http.server.BaseHTTPRequestHandler):
             CLJ.clear()
             CLJ.update(running=True, id=int(time.time() * 1000), t0=time.time())
             threading.Thread(target=run_claude, args=(CLJ["id"], body["task"], str(body.get("say") or "")), daemon=True).start()
+            return self._json({"ok": True})
+        if path == "/api/quiz_save":                             # 選到一半也記得，下次接著選
+            ST, qp = fresh("studio"), os.path.join(WORK, "claude", "quiz.json")
+            q = ST._read(qp, None)
+            if q and isinstance(body.get("ans"), dict):
+                ST._write(qp, {**q, "ans": body["ans"], "done": bool(body.get("done"))})
             return self._json({"ok": True})
         if path == "/api/claude_cancel":
             CLJ.update(running=False, id=0)

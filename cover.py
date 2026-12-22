@@ -16,13 +16,14 @@ import time
 BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
 import assets as AS  # noqa: E402
+import cover_pro as CP  # noqa: E402
 
 FF = shutil.which("ffmpeg") or "ffmpeg"
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 FONT_CANDIDATES = [os.path.join(BASE, "fonts", "NotoSansTC-Black.otf"),
                    r"C:\Windows\Fonts\msjhbd.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Black.ttc"]
 STYLES = {"yg": "黃綠漸層", "yellow": "亮黃", "white": "白字", "red": "紅白"}
-TPLS = {"burst": "爆炸大臉", "drama": "暗色故事", "price": "天價數字", "rank": "排行榜", "versus": "二選一對決", "circle": "紅圈箭頭", "variety": "綜藝色塊", "classic": "原本的版型"}
+TPLS = {**CP.NAMES, "burst": "爆炸大臉", "drama": "暗色故事", "price": "天價數字", "rank": "排行榜", "versus": "二選一對決", "circle": "紅圈箭頭", "variety": "綜藝色塊", "classic": "原本的版型"}
 SIZES = {"long": (1920, 1080), "short": (1080, 1920)}
 EXPORT = {"long": (1280, 720), "short": (1080, 1920)}
 
@@ -886,6 +887,20 @@ def render(proj, spec, out_path):
     spec = {**spec, "frame": spec["frame"].replace("\\", "/")}
     frame = Image.open(os.path.join(work, spec["frame"])).convert("RGB")
     key = os.path.splitext(os.path.basename(spec["frame"]))[0]
+    if spec.get("tpl") in CP.NAMES:                          # 平面設計風的版型（cover_pro.py）
+        person_crop(frame, work, key, layout)                # 先把去背存好
+        cf = os.path.join(work, "covers", "cut", key + ".png")
+        cuts = []
+        for p in [spec.get("product")] + list(spec.get("more") or []):
+            if p and len(cuts) < CP.MANY.get(spec["tpl"], 1) and os.path.exists(p):
+                try:
+                    cuts.append(product_cut(p, work))
+                except Exception:  # noqa: BLE001
+                    pass
+        os.makedirs(os.path.dirname(out_path), exist_ok=True)
+        cut = Image.open(cf).convert("RGBA") if os.path.exists(cf) else None
+        CP.render(spec["tpl"], W, H, frame, cut, [c for c in cuts if c is not None], spec).convert("RGB").save(out_path, quality=93)
+        return out_path
     person = person_crop(frame, work, key, layout)
     if person is not None:
         frame = without_person(frame, work, key)
@@ -1004,7 +1019,8 @@ def state_path(proj):
 def load_state(proj):
     p = state_path(proj)
     st = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {"frames": [], "titles": [], "variants": []}
-    st["tpls"] = TPLS
+    st["tpls"], st["pro"], st["pals"], st["pal_def"] = TPLS, list(CP.NAMES), {k: [v[0], "#%02x%02x%02x" % v[1]] for k, v in CP.PAL.items()}, CP.DEF
+    st["need_num"], st["need_prod"] = ["price", *CP.NEED_NUM], ["rank", "versus", "circle", *CP.NEED_PROD]
     return st
 
 
@@ -1022,7 +1038,7 @@ def products(proj):
     cache = json.load(open(ca, encoding="utf-8"))
     pl = os.path.join(work, "placements.json")
     placed = {p["key"] for p in (json.load(open(pl, encoding="utf-8")) if os.path.exists(pl) else []) if p.get("source") != "removed"}
-    out = [a for a in cache.values() if a.get("type") == "image" and a.get("kind") in ("product", "art") and os.path.exists(a["path"])]
+    out = [a for a in cache.values() if a.get("type") == "image" and not a.get("dup_of") and a.get("kind") in ("product", "art") and os.path.exists(a["path"])]
     out.sort(key=lambda a: (a["key"] not in placed, a["file"]))
     return [{"key": a["key"], "path": a["path"], "title": a.get("title") or a["file"], "thumb": a.get("thumb")} for a in out]
 
@@ -1049,16 +1065,17 @@ def run(job_path, progress=None):
     prods = products(proj)
     num = find_number(sents)                                 # 影片裡提到的最高金額，封面上可以改
     st.update(frames=frames, titles=titles, layout=layout, products=prods, num=num, time=time.strftime("%Y-%m-%d %H:%M"))
-    order = (["rank"] if len(prods) >= 3 else []) + (["price"] if num else []) + ["burst", "drama"] + (["versus"] if len(prods) >= 2 else []) + (["circle"] if prods else []) + ["variety", "classic"]
-    order = order[:6]
+    order = (["depth", "split"] + (["poster"] if prods else []) + (["bignum"] if num else []) + (["tagp"] if num and prods else []) + (["shelf"] if len(prods) >= 3 else [])
+             + ["headline", "doc"] + (["prints"] if prods else []) + ["search", "cinema", "note"] + (["inspect"] if prods else [])
+             + (["price"] if num else []) + ["burst", "variety"])
     styles = {"burst": "yg", "drama": "red", "price": "yellow", "rank": "yg", "versus": "yellow", "circle": "yg", "variety": "yg", "classic": "yg"}
     variants = []
     combos = [(k % max(len(frames), 1), k % len(titles)) for k in range(len(order))] if frames else []
     for k, (fi, ti) in enumerate(combos):
         prog(0.55 + 0.42 * k / max(len(combos), 1), f"排版封面 {k + 1}/{len(combos)}（第一次去背會比較久）")
-        spec = {"layout": layout, "frame": frames[fi]["file"], **titles[ti], "tpl": order[k], "style": styles[order[k]], "num": num,
+        spec = {"layout": layout, "frame": frames[fi]["file"], **titles[ti], "tpl": order[k], "style": styles.get(order[k], "yg"), "num": num,
                 "product": prods[k % len(prods)]["path"] if prods else None,
-                "more": [prods[(k + j) % len(prods)]["path"] for j in range(1, min(3, len(prods)))]}
+                "more": [prods[(k + j) % len(prods)]["path"] for j in range(1, min(6, len(prods)))]}
         f = os.path.join(work, "covers", f"v{k + 1}.jpg")
         try:
             render(proj, spec, f)
