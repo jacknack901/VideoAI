@@ -527,7 +527,7 @@ JUNK = re.compile(r"^(未命名|image|img|dsc|vid|video|download|下載|螢幕�
 
 
 def import_file(proj, path):
-    """直接拖進素材庫的檔案：馬上能用，之後按「更新素材」AI 才會看"""
+    """直接拖進素材庫的檔案：馬上能用，之後按「AI 辨識」AI 才會看"""
     stem = os.path.splitext(os.path.basename(path))[0]
     a = add_file(proj, path, stem, "other")
     cp = os.path.join(proj, "work", "assets.json")

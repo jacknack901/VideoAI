@@ -4,119 +4,72 @@
 <meta charset="utf-8">
 <title>VideoAI 工作台</title>
 <style>
-  :root { --bg:#0e1014; --panel:#15181e; --raised:#1c2028; --hover:#252a34; --line:#262b35; --line2:#323845;
-          --text:#e9ebf0; --dim:#8a90a0; --faint:#5d6372; --accent:#ffd400; --blue:#4c8dff; --ok:#3ecf8e; --err:#ff6b6b; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:14.5px/1.6 "Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; }
-  * { scrollbar-color:#2c313c transparent; scrollbar-width:thin; }
-  button { background:var(--raised); color:var(--text); border:1px solid var(--line2); border-radius:8px; padding:0 14px; height:34px; font:inherit; font-size:13.5px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
-  button:hover { background:var(--hover); border-color:#414857; }
-  button.primary { background:var(--accent); color:#16130a; border-color:var(--accent); font-weight:700; }
-  button.primary:hover { filter:brightness(1.07); background:var(--accent); }
-  button.ghost { background:transparent; border-color:transparent; color:var(--dim); }
-  button.ghost:hover { background:var(--raised); color:var(--text); }
+  :root { --bg:#0b0c0e; --panel:#141518; --card:#1a1c20; --raised:#22242a; --hover:#2c2f36; --well:#0e0f12; --line:#212328; --line2:#30333b;
+          --text:#ebecef; --dim:#a3a6af; --faint:#747883; --accent:#ffcc1a; --blue:#7fb0ff; --ok:#4cc38a; --err:#f2696b; --warn:#e9a94b; }
+  * { box-sizing:border-box; scrollbar-color:#2c2f36 transparent; scrollbar-width:thin; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13.5px/1.6 "Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; }
+  a { color:var(--blue); }
+  button { background:var(--raised); color:var(--text); border:1px solid transparent; border-radius:6px; padding:0 14px; height:34px; font:inherit; cursor:pointer; display:inline-flex; align-items:center; gap:7px; white-space:nowrap; }
+  button:hover { background:var(--hover); }
+  button.primary { background:var(--accent); color:#1a1500; font-weight:600; } button.primary:hover { background:#ffd640; }
+  button.ghost { background:transparent; color:var(--dim); } button.ghost:hover { background:var(--raised); color:var(--text); }
   button.icon { width:34px; padding:0; justify-content:center; }
-  button:disabled { opacity:.4; cursor:default; }
-  input, select { background:#0b0d11; color:var(--text); border:1px solid var(--line2); border-radius:8px; height:36px; padding:0 12px; font:inherit; outline:none; }
-  input:focus, select:focus { border-color:var(--blue); }
-  header { display:flex; align-items:center; gap:12px; padding:0 24px; height:60px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:5; }
-  .logo { display:flex; align-items:center; gap:10px; font-weight:800; font-size:17px; letter-spacing:.3px; }
-  .logo .m { width:30px; height:30px; border-radius:8px; background:var(--accent); color:#16130a; display:flex; align-items:center; justify-content:center; font-size:16px; }
-  .logo small { font-weight:400; color:var(--dim); font-size:13px; }
+  button:disabled { opacity:.4; cursor:default; } button:focus-visible, a:focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
+  svg { width:17px; height:17px; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  input, select { background:var(--well); color:var(--text); border:1px solid var(--line2); border-radius:6px; height:36px; padding:0 12px; font:inherit; outline:none; } input:focus, select:focus { border-color:#5a5f6b; }
+  header { display:flex; align-items:center; gap:4px; padding:0 24px; height:56px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:5; }
+  .logo { display:flex; align-items:center; gap:10px; font-weight:700; font-size:16px; } .logo .m { width:26px; height:26px; border-radius:6px; background:var(--accent); display:flex; align-items:center; justify-content:center; } .logo .m::after { content:""; border-left:9px solid #1a1500; border-top:6px solid transparent; border-bottom:6px solid transparent; margin-left:2px; }
   .sp { flex:1; }
-  .sys { display:flex; gap:6px; font-size:12px; }
-  .badge { display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; background:var(--raised); border:1px solid var(--line); color:var(--dim); }
-  .badge.ok { color:var(--ok); border-color:#1f4a37; background:#10201a; }
-  .badge.no { color:#ffb84d; border-color:#4a3a1a; background:#211a0e; cursor:help; }
-  main { max-width:1240px; margin:0 auto; padding:24px 24px 80px; }
-  .hero { display:flex; gap:16px; align-items:stretch; margin-bottom:26px; }
-  .new { flex:1; border:2px dashed var(--line2); border-radius:16px; padding:22px 26px; display:flex; align-items:center; gap:22px; background:linear-gradient(120deg,#16181e,#191710); }
-  .new .big { width:58px; height:58px; border-radius:14px; background:var(--accent); color:#16130a; font-size:30px; font-weight:700; display:flex; align-items:center; justify-content:center; flex:none; }
-  .new h2 { margin:0; font-size:19px; }
-  .new p { margin:3px 0 0; color:var(--dim); font-size:13px; }
-  .new .btns { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
-  .new .btns button { height:40px; padding:0 18px; font-size:14.5px; }
-  .kpis { display:flex; gap:12px; }
-  .kpi { width:130px; background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:14px 16px; display:flex; flex-direction:column; justify-content:center; }
-  .kpi .v { font-size:26px; font-weight:800; line-height:1.1; }
-  .kpi .k { font-size:12px; color:var(--faint); }
-  .bar0 { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
-  .bar0 h3 { margin:0; font-size:15px; }
-  .seg { display:inline-flex; background:#0b0d11; border:1px solid var(--line2); border-radius:9px; padding:2px; }
-  .seg button { border:0; height:30px; background:transparent; color:var(--dim); border-radius:7px; }
-  .seg button.on { background:var(--raised); color:var(--text); font-weight:700; }
-  #q { width:220px; height:34px; }
-  #list { display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:14px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; overflow:hidden; display:flex; flex-direction:column; transition:border-color .15s, transform .15s; }
-  .card:hover { border-color:#3a4150; }
-  .cov { position:relative; height:150px; background:#0b0d11 center/cover no-repeat; display:flex; align-items:center; justify-content:center; color:var(--faint); font-size:34px; cursor:pointer; }
-  .cov::after { content:""; position:absolute; inset:0; background:linear-gradient(180deg,transparent 45%,#000a); }
-  .cov .tl { position:absolute; left:12px; bottom:9px; right:12px; z-index:1; display:flex; gap:6px; align-items:center; }
-  .cov .st { position:absolute; top:10px; right:10px; z-index:1; font-size:12px; padding:2px 9px; border-radius:999px; background:#000b; border:1px solid #ffffff22; }
-  .chip { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11.5px; background:#000a; border:1px solid #ffffff22; color:#ddd; }
-  .chip.b { background:#3a3108; border-color:#6a5a10; color:#ffe27a; }
-  .chip.q { background:#3a1717; border-color:#6a2a2a; color:#ffb3b3; }
-  .body { padding:12px 14px 14px; display:flex; flex-direction:column; gap:8px; flex:1; }
-  .t { font-size:16px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .meta { color:var(--faint); font-size:12px; display:flex; gap:10px; flex-wrap:wrap; }
-  .pipe { display:flex; align-items:center; gap:0; font-size:12px; color:var(--faint); }
-  .pipe .s { display:flex; align-items:center; gap:5px; }
-  .pipe .d { width:9px; height:9px; border-radius:50%; background:#2c313c; }
-  .pipe .s.ok { color:var(--dim); } .pipe .s.ok .d { background:var(--ok); }
-  .pipe .s.on { color:var(--accent); } .pipe .s.on .d { background:var(--accent); box-shadow:0 0 0 3px #ffd40033; }
-  .pipe .s.warn { color:#ffb84d; } .pipe .s.warn .d { background:#ffb84d; }
-  .pipe .ln { flex:1; height:1px; background:var(--line2); margin:0 6px; min-width:10px; }
-  .state { font-size:12.5px; min-height:20px; }
-  .bar { height:5px; background:#262b35; border-radius:3px; overflow:hidden; }
-  .bar div { height:5px; background:var(--accent); border-radius:3px; transition:width .4s; }
-  .acts { display:flex; gap:6px; margin-top:auto; padding-top:4px; }
-  .acts .primary { flex:1; justify-content:center; }
-  .empty { color:var(--dim); text-align:center; padding:60px 20px; grid-column:1/-1; border:1px dashed var(--line2); border-radius:14px; }
-  #modal { position:fixed; inset:0; background:rgba(0,0,0,.72); display:none; align-items:center; justify-content:center; z-index:20; backdrop-filter:blur(3px); }
-  #box { background:var(--panel); border:1px solid var(--line2); border-radius:16px; padding:24px 26px; width:min(720px,94vw); max-height:92vh; overflow:auto; box-shadow:0 24px 70px #000c; }
-  #box h2 { margin:0 0 14px; font-size:19px; }
-  .files { background:#0b0d11; border:1px solid var(--line); border-radius:10px; padding:8px 12px; max-height:180px; overflow:auto; font-size:13px; }
-  .files div { display:flex; gap:12px; padding:3px 0; border-bottom:1px solid #1a1d24; }
-  .files span:first-child { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .row { display:flex; gap:12px; margin-top:14px; align-items:center; flex-wrap:wrap; }
-  .row label { width:56px; color:var(--dim); font-size:13.5px; }
-  .row input, .row select { flex:1; }
-  .pills { display:flex; gap:6px; flex-wrap:wrap; flex:1; }
-  .pills button { height:32px; border-radius:999px; }
-  .pills button.on { background:var(--accent); color:#16130a; border-color:var(--accent); font-weight:700; }
-  .ask { margin-top:22px; padding:16px; background:#1d1a0e; border:1px solid #4a4317; border-radius:12px; font-size:16px; }
-  .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:var(--raised); border:1px solid var(--line2); padding:10px 20px; border-radius:10px; opacity:0; transition:opacity .25s; pointer-events:none; z-index:30; box-shadow:0 10px 30px #0009; }
-  .toast.show { opacity:1; }
+  .sys { display:flex; gap:14px; font-size:12px; margin-right:12px; } .badge { display:inline-flex; align-items:center; gap:6px; color:var(--faint); } .badge::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--ok); } .badge.no { cursor:help; } .badge.no::before { background:var(--warn); }
+  main { max-width:1240px; margin:0 auto; padding:32px 24px 80px; }
+  .new { display:flex; align-items:center; gap:24px; background:var(--panel); border-radius:12px; padding:22px 24px; margin-bottom:36px; }
+  .new h2 { margin:0; font-size:18px; font-weight:600; } .new p { margin:4px 0 0; color:var(--dim); font-size:13px; }
+  .new .btns { margin-left:auto; display:flex; gap:8px; flex:none; } .new .btns button { height:38px; padding:0 18px; }
+  .bar0 { display:flex; align-items:center; gap:18px; margin-bottom:16px; border-bottom:1px solid var(--line); }
+  #flt { display:flex; gap:22px; } #flt button { background:none; border-radius:0; height:42px; padding:0; color:var(--faint); font-size:14px; position:relative; } #flt button:hover { color:var(--text); } #flt button.on { color:var(--text); font-weight:600; } #flt button.on::after { content:""; position:absolute; left:0; right:0; bottom:-1px; height:2px; background:var(--accent); } #flt small { color:var(--faint); font-weight:400; font-size:12px; }
+  #q { width:230px; height:32px; font-size:13px; margin-bottom:8px; }
+  #list { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:20px 16px; }
+  .card { background:var(--panel); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  .cov { position:relative; aspect-ratio:16/9; background:#17181c center/cover no-repeat; display:flex; align-items:center; justify-content:center; color:#3a3d46; cursor:pointer; } .cov > svg { width:34px; height:34px; }
+  .cov .st { position:absolute; top:10px; left:10px; font-size:12px; padding:1px 9px; border-radius:5px; background:#0b0c0ecc; color:#fff; } .cov .st.run { background:var(--accent); color:#1a1500; } .cov .st.done { background:#1f7a50; }
+  .cov .len { position:absolute; right:10px; bottom:10px; font-size:12px; padding:1px 7px; border-radius:5px; background:#0b0c0ecc; color:#fff; }
+  .body { padding:14px 16px 16px; display:flex; flex-direction:column; gap:4px; flex:1; }
+  .t { font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .meta { color:var(--faint); font-size:12px; display:flex; gap:10px; flex-wrap:wrap; } .meta .q { color:var(--warn); }
+  .state { font-size:12.5px; min-height:20px; margin-top:4px; }
+  .bar { height:3px; background:var(--raised); border-radius:2px; overflow:hidden; margin-top:6px; } .bar div { height:3px; background:var(--accent); transition:width .4s; }
+  .acts { display:flex; gap:4px; margin-top:auto; padding-top:12px; } .acts .main { flex:1; justify-content:center; margin-right:4px; } .acts .icon { background:none; color:var(--dim); } .acts .icon:hover { background:var(--raised); color:var(--text); }
+  .empty { color:var(--dim); text-align:center; padding:72px 20px; grid-column:1/-1; }
+  #modal { position:fixed; inset:0; background:#000b; display:none; align-items:center; justify-content:center; z-index:20; }
+  #box { background:var(--panel); border:1px solid var(--line2); border-radius:12px; padding:22px 24px; width:min(680px,94vw); max-height:92vh; overflow:auto; box-shadow:0 24px 64px #000a; }
+  #box h2, #dlg2 h2 { margin:0 0 14px; font-size:17px; font-weight:600; } #dlg2 > div { background:var(--panel) !important; border-color:var(--line2) !important; }
+  .files { background:var(--well); border-radius:8px; padding:6px 12px; max-height:180px; overflow:auto; font-size:13px; } .files div { display:flex; gap:12px; padding:5px 0; border-bottom:1px solid var(--line); } .files div:last-child { border:0; } .files span:first-child { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .files span { color:var(--dim); } .files span:first-child { color:var(--text); }
+  .row { display:flex; gap:12px; margin-top:14px; align-items:center; flex-wrap:wrap; } .row label { width:44px; color:var(--faint); font-size:13px; } .row input, .row select { flex:1; }
+  .pills { display:flex; gap:6px; flex-wrap:wrap; flex:1; } .pills button { height:32px; } .pills button.on { background:#ffcc1a1c; color:var(--accent); border-color:#ffcc1a55; font-weight:600; }
+  .ask { margin-top:22px; padding-top:18px; border-top:1px solid var(--line); font-size:14px; }
+  .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:#2c2f36; padding:9px 18px; border-radius:8px; opacity:0; transition:opacity .25s; pointer-events:none; z-index:99; box-shadow:0 8px 24px #0008; } .toast.show { opacity:1; }
+  @media (max-width:820px) { .new { flex-direction:column; align-items:flex-start; } .new .btns { margin-left:0; } .sys { display:none; } }
 </style>
 </head>
 <body>
 <header>
-  <div class="logo"><span class="m">▶</span>VideoAI <small>工作台</small></div>
+  <div class="logo"><span class="m"></span>VideoAI</div>
   <span class="sp"></span>
   <div class="sys" id="sys"></div>
-  <button class="ghost" id="bReport" title="系統從你的修改學到了什麼">🧠 學習報告</button>
+  <button class="ghost" id="bReport" title="系統從你的修改學到了什麼">學習報告</button>
   <button class="ghost" id="bRem" title="讓其他電腦用瀏覽器連進來剪">遠端連線</button>
   <button class="ghost" id="bLib" title="音效、背景音樂、迷因放在哪個資料夾">素材庫</button>
-  <button class="ghost" id="bShortcut" title="在桌面建立工作台圖示">🖥 桌面捷徑</button>
+  <button class="ghost" id="bShortcut" title="在桌面建立工作台圖示">桌面捷徑</button>
 </header>
 <main>
-  <div class="hero">
-    <div class="new" id="drop">
-      <div class="big">＋</div>
-      <div><h2>開始新影片</h2>
-        <p>選影片檔或整個資料夾，系統會自動辨識語音、剪掉停頓／重複／口誤、校對字幕。<br>也可以把影片直接拖到桌面的「VideoAI 工作台」圖示。DJI 的 .LRF 放同資料夾會更快。</p></div>
-      <div class="btns"><button class="primary" id="bFiles">選影片檔</button><button id="bFolder">選資料夾</button></div>
-    </div>
-    <div class="kpis">
-      <div class="kpi"><div class="v" id="kAll">–</div><div class="k">專案</div></div>
-      <div class="kpi"><div class="v" id="kDone">–</div><div class="k">已輸出成品</div></div>
-    </div>
+  <div class="new" id="drop">
+    <div><h2>開始新影片</h2><p>自動辨識語音、剪掉停頓和口誤、上好字幕。也可以把影片拖到桌面的「VideoAI 工作台」圖示。</p></div>
+    <div class="btns"><button id="bFolder" title="整個資料夾一起選。DJI 的 .LRF 放同一個資料夾會更快">選資料夾</button><button class="primary" id="bFiles">選影片檔</button></div>
   </div>
   <div class="bar0">
-    <h3>我的專案</h3>
-    <span class="seg" id="flt"><button class="on" data-f="all">全部</button><button data-f="run">處理中</button><button data-f="edit">待剪輯</button><button data-f="done">已完成</button></span>
+    <div id="flt"><button class="on" data-f="all">全部</button><button data-f="run">處理中</button><button data-f="edit">待剪輯</button><button data-f="done">已完成</button></div>
     <span class="sp"></span>
-    <input id="q" placeholder="🔍 搜尋標題、品牌">
+    <input id="q" placeholder="搜尋標題、品牌">
   </div>
   <div id="list"><div class="empty">載入中…</div></div>
 </main>
@@ -163,7 +116,7 @@ async function newVideo(paths) {
   $('#mType').value = ''; $('#mBrand').value = '';
   pills('#mBrandP', '#mBrand', [['', '自動判斷']].concat(BRANDS.map(b => [b, b])));
   $('#mMode').value = '';
-  pills('#mModeP', '#mMode', [['', '✂ 自動粗剪（刪停頓、重複、口誤）'], ['nocut', '✅ 已經剪好了（不剪，只加字幕、字卡、音效、素材）']]);
+  pills('#mModeP', '#mMode', [['', '自動粗剪（刪停頓、重複、口誤）'], ['nocut', '已經剪好了（不剪，只加字幕、字卡、音效、素材）']]);
   pills('#mTypeP', '#mType', [['', '自動（直式＝短影音）'], ['short', '短影音'], ['long', '長片']]);
   $('#modal').style.display = 'flex'; clPills(); $('#mModeP').addEventListener('click', () => setTimeout(clPills, 0));
   fetch('/api/claude').then(x => x.json()).then(s => { CLS = s; clPills(); }).catch(() => {});
@@ -241,52 +194,35 @@ let ALL = [], FLT = 'all';
 function bucket(p) { return p.state === 'running' || p.finishing ? 'run' : p.final && !p.final_old ? 'done' : p.state === 'ready' ? 'edit' : 'new'; }
 function stateHtml(p) {
   const st = p.status || {};
-  if (p.finishing) return `<div class="state" style="color:var(--accent)">🎬 輸出成品中…</div><div class="bar"><div style="width:100%;opacity:.5"></div></div>`;
+  if (p.finishing) return `<div class="state" style="color:var(--accent)">輸出成品中…</div><div class="bar"><div style="width:100%;opacity:.5"></div></div>`;
   if (p.state === 'running') {
     let pct = (st.stage === 'asr' || st.stage === 'proof') ? st.pct || 0 : st.stage === 'proxy' ? st.proxy_pct || 0 : st.stage === 'edit' ? 100 : 0;
     const label = st.stage === 'proxy' ? `準備剪輯器影片 ${st.proxy_pct || 0}%` : st.stage === 'proof' ? `${st.msg || 'AI 校對字幕'} ${pct}%` : (st.msg || '處理中…') + (st.stage === 'asr' ? ` ${pct}%` : '');
-    return `<div class="state" style="color:var(--accent)">⏳ ${esc(label)}</div><div class="bar"><div style="width:${pct}%"></div></div>`;
+    return `<div class="state" style="color:var(--accent)">${esc(label)}</div><div class="bar"><div style="width:${pct}%"></div></div>`;
   }
-  if (p.state === 'error') return `<div class="state" style="color:var(--err)">⚠ 出錯了：${esc(st.error || '')}</div>`;
+  if (p.state === 'error') return `<div class="state" style="color:var(--err)">出錯了：${esc(st.error || '')}</div>`;
   if (p.state === 'ready') {
     if (p.final && !p.final_old) return `<div class="state" style="color:var(--ok)">✓ 成品已完成</div>`;
-    if (p.final_old) return `<div class="state" style="color:#ffb84d">成品是舊版本，剪輯後還沒重新輸出</div>`;
-    return `<div class="state" style="color:var(--dim)">準備好了，打開剪輯器檢查${p.missing ? `　·　<span style="color:#ffb84d">缺 ${p.missing} 項素材</span>` : ''}</div>`;
+    if (p.final_old) return `<div class="state" style="color:var(--warn)">成品是舊版本，剪輯後還沒重新輸出</div>`;
+    return `<div class="state" style="color:var(--dim)">準備好了，打開剪輯器檢查${p.missing ? `　·　<span style="color:var(--warn)">缺 ${p.missing} 項素材</span>` : ''}</div>`;
   }
   return `<div class="state" style="color:var(--dim)">還沒開始粗剪</div>`;
 }
-function pipe(p) {
-  const run = p.state === 'running', ready = p.state === 'ready';
-  const s = [
-    ['粗剪', run ? 'on' : ready ? 'ok' : p.state === 'error' ? 'warn' : ''],
-    ['剪輯', ready && !p.final ? 'on' : ready ? 'ok' : ''],
-    ['素材', !ready ? '' : p.missing ? 'warn' : p.assets ? 'ok' : ''],
-    ['成品', p.finishing ? 'on' : p.final_old ? 'warn' : p.final ? 'ok' : ''],
-  ];
-  return '<div class="pipe">' + s.map(([n, c], i) => `${i ? '<span class="ln"></span>' : ''}<span class="s ${c}"><span class="d"></span>${n}</span>`).join('') + '</div>';
-}
+const HI = { film: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14M3 9.7h5M3 14.3h5M16 9.7h5M16 14.3h5"/>', out: '<path d="M12 15V4M8 8l4-4 4 4M5 14v5h14v-5"/>', img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-5 4 4 3-3 4 4"/>', done: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z"/>', dir: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>' }, hi = k => `<svg viewBox="0 0 24 24">${HI[k]}</svg>`;
 function card(p) {
-  const brand = p.brand ? `<span class="chip b">${esc(p.brand)}</span>` :
-    (p.guess && p.guess.brand ? `<span class="chip q">猜：${esc(p.guess.brand)}？</span>` : `<span class="chip q">品牌未定</span>`);
-  const type = p.type === 'short' ? '短影音' : p.type === 'long' ? '長片' : '';
-  let main;
-  if (p.state === 'ready') main = `<button class="primary" data-a="editor">✂ 開啟剪輯器</button>`;
-  else if (p.state === 'new' || p.state === 'error') main = `<button class="primary" data-a="start">${p.state === 'error' ? '↻ 重試' : '▶ 開始粗剪'}</button>`;
-  else main = `<button class="primary" disabled>處理中…</button>`;
+  const brand = p.brand ? `<span>${esc(p.brand)}</span>` : p.guess && p.guess.brand ? `<span class="q">可能是${esc(p.guess.brand)}</span>` : '<span class="q">還沒選品牌</span>';
+  const type = p.type === 'short' ? '短影音' : p.type === 'long' ? '長片' : '', k = bucket(p);
+  const main = p.state === 'ready' ? `<button class="main ${k === 'edit' ? 'primary' : ''}" data-a="editor">開啟剪輯器</button>` : p.state === 'new' || p.state === 'error' ? `<button class="main primary" data-a="start">${p.state === 'error' ? '重試' : '開始粗剪'}</button>` : '<button class="main" disabled>處理中…</button>';
   const acts = [main];
-  if (p.state === 'ready') acts.push(`<button class="icon" data-a="finish" title="直接輸出成品（原始解析度）" ${p.finishing ? 'disabled' : ''}>🎬</button>`);
-  acts.push(`<button class="icon" data-a="assets" title="素材資料夾：商品圖、海報、B 畫面都丟這裡${p.assets ? `（目前 ${p.assets} 個）` : ''}">🖼</button>`);
-  if (p.outputs.length) acts.push(`<button class="icon" data-a="output" title="成品資料夾">📤</button>`);
-  acts.push(`<button class="icon" data-a="folder" title="打開專案資料夾">📁</button>`);
+  if (p.state === 'ready') acts.push(`<button class="icon" data-a="finish" title="直接輸出成品（原始解析度）" ${p.finishing ? 'disabled' : ''}>${hi('out')}</button>`);
+  if (p.outputs.length) acts.push(`<button class="icon" data-a="output" title="成品資料夾，${p.outputs.length} 個檔案">${hi('done')}</button>`);
+  acts.push(`<button class="icon" data-a="assets" title="素材資料夾：商品圖、海報、B 畫面都放這裡${p.assets ? `（目前 ${p.assets} 個）` : ''}">${hi('img')}</button>`, `<button class="icon" data-a="folder" title="專案資料夾">${hi('dir')}</button>`);
   const cov = p.thumb ? `style="background-image:url('/thumb?name=${encodeURIComponent(p.name)}&m=${Math.round(p.mtime)}')"` : '';
-  const stl = { run: '處理中', edit: '待剪輯', done: '已完成', new: '未開始' }[bucket(p)];
   return `<div class="card" data-name="${esc(p.name)}">
-    <div class="cov" ${cov} data-a="${p.state === 'ready' ? 'editor' : ''}">${p.thumb ? '' : '🎞'}
-      <span class="st">${stl}</span><div class="tl">${brand}${type ? `<span class="chip">${type}</span>` : ''}${p.raw_min ? `<span class="chip">原始 ${p.raw_min} 分</span>` : ''}</div></div>
+    <div class="cov" ${cov} data-a="${p.state === 'ready' ? 'editor' : ''}">${p.thumb ? '' : hi('film')}<span class="st ${k}">${{ run: '處理中', edit: '待剪輯', done: '已完成', new: '未開始' }[k]}</span>${p.raw_min ? `<span class="len">${p.raw_min} 分</span>` : ''}</div>
     <div class="body"><div class="t" title="${esc(p.title)}">${esc(p.title)}</div>
-      <div class="meta"><span>${esc(p.created || '')}</span>${p.outputs.length ? `<span>已輸出 ${p.outputs.length} 個檔案</span>` : ''}</div>
-      ${pipe(p)}${stateHtml(p)}
-      <div class="acts">${acts.join('')}</div></div></div>`;
+      <div class="meta">${brand}${type ? `<span>${type}</span>` : ''}<span>${esc((p.created || '').slice(0, 10))}</span></div>
+      ${stateHtml(p)}<div class="acts">${acts.join('')}</div></div></div>`;
 }
 function draw() {
   const q = $('#q').value.trim().toLowerCase();
@@ -294,7 +230,7 @@ function draw() {
     && (!q || (p.title + ' ' + (p.brand || '')).toLowerCase().includes(q)));
   $('#list').innerHTML = list.length ? list.map(card).join('') :
     `<div class="empty">${ALL.length ? '沒有符合的專案' : '還沒有專案。按上方「選影片檔」開始第一支影片。'}</div>`;
-  $('#kAll').textContent = ALL.length; $('#kDone').textContent = ALL.filter(p => p.final).length;
+  const n = f => ALL.filter(p => f === 'all' || bucket(p) === f || (f === 'edit' && bucket(p) === 'new')).length; document.querySelectorAll('#flt button').forEach(b => { const x = b.querySelector('small') || b.appendChild(document.createElement('small')), k = n(b.dataset.f); x.textContent = k ? ' ' + k : ''; });
 }
 let lastJson = '';
 async function refresh() {
@@ -329,7 +265,7 @@ $('#list').addEventListener('click', async e => {
   else if (a === 'start') { await post('/api/start', { name }); toast('已開始粗剪'); refresh(); }
   else if (a === 'folder') post('/api/open_folder', { name });
   else if (a === 'output') post('/api/open_folder', { name, sub: 'output' });
-  else if (a === 'assets') { post('/api/open_folder', { name, sub: '素材' }); toast('素材丟進去後，到剪輯器的「素材」分頁按「分析素材」'); }
+  else if (a === 'assets') { post('/api/open_folder', { name, sub: '素材' }); toast('素材丟進去後，到剪輯器的「素材」分頁按「AI 辨識」'); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#modal').style.display = 'none'; });
 async function pollIncoming() {

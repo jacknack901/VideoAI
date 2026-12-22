@@ -42,6 +42,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | cards.py | 特殊字卡（s_ 開頭）的畫法。新增樣式要同時改 cards.STYLES 和 index.html 的 STY_ZH |
 | pick.py | 長影片選片段：縮圖、鏡頭、波形、辨識說話內容、切片段 |
 | quick.py | 讓剪輯器順的部分：狀態快取（cached）、去背圖小圖、超過 760p 影片的預覽小影片（work\asset_pv，網址加 pv=1）。輸出一律用原檔。每個請求都會跑到的地方不要直接查硬碟或 AI 狀態 |
+| editor/ui.css、ui.js | 介面的統一樣式和骨架，最後載入。顏色、按鈕、間距的規則寫在 ui.css 開頭，新功能要照著用，不要另外寫顏色。左邊 7 組和每組的切換在 ui.js 的 GROUPS，新分頁加進適合的組，不要再加到最外層 |
 | editor/ai.js | 上面這些功能的介面（素材的 AI 產生、動畫、配音、AI 作曲），在 index.html 之後載入 |
 
 ## 遠端連線（remote.py、editor/remote.js）
@@ -85,6 +86,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - config\claude.json 多了 effort（思考程度）。opus 固定用 claude-opus-5-6，在 claude_call.IDS。
 
 ## 注意
+- 介面不要用表情符號，圖示用 IC 的線條圖。黃色只給主要按鈕、選到的東西和播放頭。動畫清單的分類在 ai.js 的 ANC，新動畫要加進去。
 - 位置以畫面比例記錄。預覽（index.html）和輸出（finish.py）的預設位置、動畫公式要一起改，兩邊才會一致。
 - 改了 editor_server.py，使用者要按「立即更新剪輯器」才生效；其他多數檔案會自動重新載入。
 - 存 JSON 一律用 dump_json 或 studio._write（寫完才換檔），避免剪輯器讀到一半的檔案。

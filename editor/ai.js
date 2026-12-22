@@ -28,7 +28,7 @@ async function jobDone(x) {
   if (x.state === 'err') return toast(`${x.name}沒有做成：${x.msg}`); if (x.state !== 'done') return;
   if (f) await f(x.result); else if (x.kind === 'image' || x.kind === 'video') toast(`${x.name}做好了，在素材的「AI 產生」裡`);
 }
-const jobRow = ks => AIJ.filter(j => ks.includes(j.kind) && j.state !== 'done' && j.state !== 'cancel').map(j => `<div class="aij ${j.state}"><span>${j.state === 'err' ? '⚠ ' : ''}${esc2(j.name)}：${esc2(j.msg)}</span>${j.state === 'err' ? '<button data-ai="dismiss">知道了</button>' : `<button data-ai="stop" data-id="${j.id}">取消</button>`}</div>`).join('');
+const jobRow = ks => AIJ.filter(j => ks.includes(j.kind) && j.state !== 'done' && j.state !== 'cancel').map(j => `<div class="aij ${j.state}"><span>${j.state === 'err' ? '' : ''}${esc2(j.name)}：${esc2(j.msg)}</span>${j.state === 'err' ? '<button data-ai="dismiss">知道了</button>' : `<button data-ai="stop" data-id="${j.id}">取消</button>`}</div>`).join('');
 const NEED = { hyper: '會動的標題、價格、排名、比較圖。透明背景，直接疊在影片上。', image: '打字產生圖片，適合背景、情境圖、示意圖。', music: '選氣氛就能作曲，長度跟影片一樣。模型是 MIT 授權，可以商用。', video: '讓一張圖片動起來，做成 2 到 8 秒的 B 畫面。' };
 function needBox(k) {
   const T_ = AI.tools, t = T_.tools[k], j = T_.job, mine = j.running && j.what === k, D = T_.drives, cur = D.find(d => d.dir.toLowerCase() === T_.dir.toLowerCase()), free = cur ? cur.free : null;
@@ -89,7 +89,6 @@ function drawGen() {
 }
 
 // ================= 動畫 =================
-RAIL.splice(3, 0, ['anim', '動畫']); RAIL.splice(5, 0, ['voice', '配音']);
 IC.anim = '<path d="M4 17c4 0 4-10 8-10s4 10 8 10"/><circle cx="4" cy="17" r="1.6"/><circle cx="12" cy="7" r="1.6"/><circle cx="20" cy="17" r="1.6"/>'; IC.voice = '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>';
 $('#rail').innerHTML = RAIL.map(([k, n], i) => `<button data-t="${k}" title="${n}${i < 10 ? `（${(i + 1) % 10}）` : ''}">${ic(k)}${n}</button>`).join('');
 $('#rail').querySelector(`[data-t="${CUR}"]`)?.classList.add('on');
@@ -103,21 +102,24 @@ openTab = function (t) {
 showTab = x => openTab({ doc: 'caps', studio: 'ai' }[x] || x);
 const anT = k => AI.anim.items.find(x => x.kind === k), anP = () => { const t = anT(AN.kind), empty = !t.fields.some(f => (AN.p[f.k] || '').trim()), o = { color: AN.color }; t.fields.forEach(f => o[f.k] = empty ? f.eg : AN.p[f.k] || ''); return o; };
 const prevUrl = (k, p, s) => `/hfprev?kind=${k}&sec=${s}&p=${encodeURIComponent(JSON.stringify(p))}`;
+const ANC = { 標題: 'slab rise film halves swipe chap title lower type wave marker shake', 數字和價格: 'hang slot sale trend donut poll progress stars price count', 排名和清單: 'topn rank steps check list bars vs', 揭曉和氣氛: 'flip ticket stamp badge confetti neon glitch what', 對話和通知: 'quote memo find push chat bubble news cta', 指出重點: 'spec pin focus tape circle arrow' };
+const anCats = () => { const have = AI.anim.items.map(x => x.kind), used = new Set(), L = Object.entries(ANC).map(([n, k]) => [n, k.split(' ').filter(x => have.includes(x) && used.add(x))]), rest = have.filter(k => !used.has(k)); return [...L, ...(rest.length ? [['其他', rest]] : [])].filter(x => x[1].length); };
 function drawAnim() {
   const P_ = $('#animPane'); if (!AI) { P_.innerHTML = '<p class="phint">這個功能需要新版剪輯器，請按上方的「立即更新剪輯器」。</p>'; return; }
   AN = AN || { kind: 'price', p: {}, color: 'yellow', sec: anT('price').dur }; const t = anT(AN.kind), ok = AI.tools.tools.hyper.ok;
-  P_.innerHTML = `<div class="opts antabs">${[['專業', 1], ['綜藝', 0]].map(([n, p]) => `<small class="angr">${n}</small>` + AI.anim.items.filter(x => !!x.pro === !!p).map(x => `<button data-ak="${x.kind}" class="${x.kind === AN.kind ? 'on' : ''}">${x.name}</button>`).join('')).join('')}</div>
+  if (!AN.open) { P_.innerHTML = `<div class="ang">${anCats().map(([n, ks]) => `<h4>${n}</h4><div class="cdg">${ks.map(k => `<button data-ak="${k}"><img src="/hf/t_${k}.webp" loading="lazy" alt=""><span>${anT(k).name}</span></button>`).join('')}</div>`).join('')}</div><div id="anMsg"></div>${ok ? '' : needBox('hyper')}`; P_.scrollTop = AN.top || 0; drawAnimMsg(); return; }
+  P_.innerHTML = `<div class="anb"><button data-ab>‹ 全部動畫</button><b>${t.name}</b></div>
     <div class="anprev" style="aspect-ratio:${t.size[0]}/${t.size[1]}"><iframe id="anF" src="${prevUrl(AN.kind, anP(), AN.sec)}"></iframe></div>
     <div class="anf">${t.fields.map(f => `<label><span>${esc2(f.label)}</span><input type="text" data-af="${f.k}" value="${esc2(AN.p[f.k] || '')}" placeholder="${esc2(f.eg)}"></label>`).join('')}
     <label><span>顏色</span><div class="cols">${Object.entries(AI.anim.colors).map(([c, n]) => `<button data-ac="${c}" title="${n}" class="c_${c} ${c === AN.color ? 'on' : ''}"></button>`).join('')}</div></label><label><span>秒數</span><input type="number" id="anS" min="1" max="20" step="0.5" value="${AN.sec}"></label></div>
     ${ok ? '<button class="primary" id="anGo">放到播放頭</button>' : ''}<div id="anMsg"></div>${ok ? '' : needBox('hyper')}`;
-  drawAnimMsg();
+  P_.scrollTop = 0; drawAnimMsg();
 }
-function drawAnimMsg() { const m = $('#anMsg'); if (!m) return; if (AI && !AI.tools.tools.hyper.ok) { const n = $('#animPane .need'); if (n) n.outerHTML = needBox('hyper'); } else if (AI && !$('#anGo')) return drawAnim(); m.innerHTML = jobRow(['anim', 'anim_edit']); }
+function drawAnimMsg() { const m = $('#anMsg'); if (!m) return; if (AI && !AI.tools.tools.hyper.ok) { const n = $('#animPane .need'); if (n) n.outerHTML = needBox('hyper'); } else if (AI && AN && AN.open && !$('#anGo')) return drawAnim(); m.innerHTML = jobRow(['anim', 'anim_edit']); }
 let anTm; const anRe = () => { clearTimeout(anTm); anTm = setTimeout(() => { const f = $('#anF'); if (f) f.src = prevUrl(AN.kind, anP(), AN.sec); }, 350); };
 $('#animPane').addEventListener('input', e => { if (e.target.dataset.af) { AN.p[e.target.dataset.af] = e.target.value; anRe(); } else if (e.target.id === 'anS') { AN.sec = Math.max(1, Math.min(20, +e.target.value || 3)); anRe(); } });
 $('#animPane').addEventListener('click', async e => {
-  let b; if (b = e.target.closest('[data-ak]')) { const o = AN.p; AN = { ...AN, kind: b.dataset.ak, p: { ...o }, sec: anT(b.dataset.ak).dur }; drawAnim(); }
+  let b; if (e.target.closest('[data-ab]')) { AN.open = false; drawAnim(); } else if (b = e.target.closest('[data-ak]')) { const o = AN.p; AN = { ...AN, open: true, top: $('#animPane').scrollTop, kind: b.dataset.ak, p: { ...o }, sec: anT(b.dataset.ak).dur }; drawAnim(); }
   else if (b = e.target.closest('[data-ac]')) { AN.color = b.dataset.ac; drawAnim(); }
   else if (e.target.closest('#anGo')) {
     if (!anT(AN.kind).fields.some(f => (AN.p[f.k] || '').trim())) return toast('先把文字填進去'); v.pause();
@@ -564,7 +566,7 @@ const cdImg = (k, t, vv) => `/cardpng?style=${k}&v=${vv}&text=${encodeURICompone
 const cdBtn = id => { const [ty, k] = [id[0], id.slice(2)], an = ty === 'a'; return `<button data-pick="${id}" class="${CD.pick === id ? 'on' : ''}"><img src="${an ? `/hf/t_${k}.webp` : cdImg(k, CD.shown, 0)}" loading="lazy"><span>${an ? `<i>動</i>${anT(k).name}` : STY_ZH[k]}</span></button>`; };
 function drawCdList() {
   const R = $('#cdDlg .cdr'), top = R.scrollTop; CD.shown = CD.text.trim(); const sec = (n, ids) => `<h4>${n}</h4><div class="cdg">${ids.map(cdBtn).join('')}</div>`;
-  R.innerHTML = (AI && CD.shown ? sec('適合這句', cdFit(CD.shown).filter(x => x[0] === 's' || anT(x.slice(2)))) : '') + sec('一般字卡', S_BASE.map(k => 's:' + k)) + sec('特殊字卡', S_SPEC.map(k => 's:' + k)) + (AI ? sec('專業動畫', AI.anim.items.filter(x => x.pro).map(x => 'a:' + x.kind)) + sec('綜藝動畫', AI.anim.items.filter(x => !x.pro).map(x => 'a:' + x.kind)) : ''); R.scrollTop = top;
+  R.innerHTML = (AI && CD.shown ? sec('適合這句', cdFit(CD.shown).filter(x => x[0] === 's' || anT(x.slice(2)))) : '') + sec('一般字卡', S_BASE.map(k => 's:' + k)) + sec('特殊字卡', S_SPEC.map(k => 's:' + k)) + (AI ? anCats().map(([n, ks]) => sec('動畫：' + n, ks.map(k => 'a:' + k))).join('') : ''); R.scrollTop = top;
 }
 function drawCd(all) {
   const L = $('#cdDlg .cdl'), an = CD.pick[0] === 'a', k = CD.pick.slice(2), T_ = an ? anT(k) : null; if (an && (!CD.p || CD.pk !== k)) { CD.p = cdFill(k, CD.text); CD.pk = k; CD.sec = Math.max(T_.dur, CD.hide_sub ? Math.min(6, CD.dur) : 0); }
@@ -614,7 +616,7 @@ async function cdOk() {
 addCard = async function (style, o) { openCard({ pick: 's:' + (style || 'white'), ...(o ? { text: o.text || '', c: o.c, t: o.t, dur: Math.round(o.dur * 10) / 10, hide_sub: o.hide_sub } : {}) }); };
 renderTextPane = async function () {
   if (!AI) await loadAI(); const g = (n, ids) => `<h4 style="margin:14px 0 6px">${n}</h4><div class="cdg">${ids.map(id => { const k = id.slice(2), an = id[0] === 'a'; return `<button data-add="${id}"><img src="${an ? `/hf/t_${k}.webp` : cdImg(k, '字卡樣式', 0)}" loading="lazy"><span>${an ? anT(k).name : STY_ZH[k]}</span></button>`; }).join('')}</div>`;
-  $('#textPane').innerHTML = `<button class="primary" data-add="s:white" style="width:100%;height:36px">加字卡</button><p class="phint" style="padding:8px 0 0">也可以直接點一個樣式，打字後就放在播放頭。</p>` + g('一般字卡', S_BASE.map(k => 's:' + k)) + g('特殊字卡', S_SPEC.map(k => 's:' + k)) + (AI ? g('動畫', AI.anim.items.map(x => 'a:' + x.kind)) : '');
+  $('#textPane').innerHTML = `<button class="primary" data-add="s:white" title="快捷鍵 T">在播放頭加字卡</button>` + g('一般字卡', S_BASE.map(k => 's:' + k)) + g('特殊字卡', S_SPEC.map(k => 's:' + k));
   $('#textPane').onclick = e => { const b = e.target.closest('[data-add]'); if (b) openCard({ pick: b.dataset.add }); };
 };
 const _renderInsp3 = renderInsp;
