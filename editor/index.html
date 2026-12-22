@@ -3158,6 +3158,7 @@ function insStops() {                                // 句子和句子中間、
   insEd = { k: SUBS.lines, s: spans, v: v_.sort((a, b) => a - b).filter((x, i, z) => !i || x - z[i - 1] > .06) }; return insEd.v;
 }
 function insTarget(t, L, free) {                     // t：片段左邊想放的位置（L 不含自己）→ {et, o}
+  if (t <= 0 || !free && t * PPS < 14) return { et: 0, o: -.5 };      // 靠近開頭就放最前面
   for (const x of L) if (t >= x.a && t < x.b) { const bf = t < (x.a + x.b) / 2; return { et: x.et, o: x.o + (bf ? -.5 : .5) }; }
   let et = d2e(t, L).et; if (!free) { const lim = Math.max(.4, 14 / PPS); let b = null; insStops().forEach(s => { const d = Math.abs(s - et); if (d < lim && (!b || d < b.d)) b = { d, s }; }); if (b) et = b.s; }
   const s = L.filter(x => Math.abs(x.et - et) <= .02); if (!s.length) return { et, o: 0 }; return { et: s[0].et, o: t < s[0].a + .001 ? s[0].o - .5 : s[s.length - 1].o + .5 };
@@ -3300,6 +3301,7 @@ tls.addEventListener('dblclick', e => { const b = e.target.closest('.tb'); if (!
 // ===================================================================
 //  從電腦拖檔案進來、從素材庫拖到時間軸
 // ===================================================================
+const tlm = document.querySelector('.tlmain'), overHead = e => e.clientX < tls.getBoundingClientRect().left;      // 整個時間軸都接得住，包括左邊的軌道名稱
 let DRAGK = null, IMP = null, dropL = null, INPAGE = false;                     // INPAGE：從這個網頁裡拖起來的，不是外面的檔案
 document.addEventListener('dragstart', () => { INPAGE = true; }, true); document.addEventListener('dragend', () => { INPAGE = false; }, true);
 const isImg = t => /^image\//.test(t), osDrag = e => { const t = [...e.dataTransfer.types]; return !INPAGE && t.includes('Files') && !t.some(x => /^text\/va-/.test(x)); };
@@ -3308,7 +3310,7 @@ function dropHide() { $('#tldrop').style.display = 'none'; $('#tlsnap').style.di
 // 放在哪一軌：影片軌＝插進去，其他＝蓋在畫面上，聲音＝音效軌
 function dropAim(e) {
   const aud = [...e.dataTransfer.types].includes('text/va-sfx') || !DRAGK && [...e.dataTransfer.items].length && [...e.dataTransfer.items].every(i => /^audio\//.test(i.type));
-  const r = $('#tlv').getBoundingClientRect(), t = evT(e), a = DRAGK && aByKey[DRAGK], len = aud ? 1 : a ? (a.type === 'video' && a.dur || 4) : 4;
+  const r = $('#tlv').getBoundingClientRect(), t = overHead(e) && tls.scrollLeft < 2 || evT(e) * PPS < 14 ? 0 : evT(e), a = DRAGK && aByKey[DRAGK], len = aud ? 1 : a ? (a.type === 'video' && a.dur || 4) : 4;
   if (aud) return { how: 'sfx', t: snapT(t), len };
   if (e.clientY >= r.top && e.clientY <= r.bottom) { const L = dropL || (dropL = insList()), tg = insTarget(t, L, e.altKey), s = L.filter(x => Math.abs(x.et - tg.et) <= .02 && x.o < tg.o); return { how: 'insert', tg, t: s.length ? s[s.length - 1].b : e2d(tg.et, false, L), len: a && a.type !== 'video' ? 3 : len }; }
   return { how: 'cover', t: snapT(t), len };
@@ -3317,12 +3319,12 @@ function dropShow(e) {
   const d = dropAim(e), el = $('#tldrop'), ln = d.how === 'insert' ? $('#tlv') : tlc.querySelector(`.tln[data-lane="${d.how === 'sfx' ? 'sfx' : 'img'}"]`);
   el.className = d.how; el.style.cssText = `display:block;left:${d.t * PPS}px;width:${Math.max(18, d.len * PPS)}px;top:${ln.offsetTop}px;height:${ln.offsetHeight - 2}px`; el.textContent = { insert: '插進影片', cover: '蓋在畫面上', sfx: '音效' }[d.how];
   $('#tlHint').dataset.d = 1; $('#tlHint').textContent = `${fmt(d.t)}　${{ insert: '插進影片，後面會往後推', cover: '蓋在畫面上，聲音繼續', sfx: '放音效' }[d.how]}`;
-  const b = tls.getBoundingClientRect(); if (e.clientX > b.right - 40) tls.scrollLeft += 12; else if (e.clientX < b.left + 40) tls.scrollLeft -= 12; return d;
+  const b = tls.getBoundingClientRect(); if (e.clientX > b.right - 40) tls.scrollLeft += 12; else if (e.clientX < b.left + 40) tls.scrollLeft -= overHead(e) ? Math.max(60, tls.scrollLeft * .15) : 12; return d;
 }
-tls.addEventListener('dragover', e => { if (![...e.dataTransfer.types].some(t => /va-asset|va-sfx/.test(t)) && !webDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('#libDrop').style.display = 'none'; if (spans.length) dropShow(e); });
-tls.addEventListener('dragleave', e => { if (!tls.contains(e.relatedTarget)) dropHide(); });
-tls.addEventListener('drop', async e => {
-  e.preventDefault(); const d = dropAim(e), k = e.dataTransfer.getData('text/va-asset'), s = e.dataTransfer.getData('text/va-sfx'), got = !k && !s ? grab(e.dataTransfer) : null; dropHide(); DRAGK = null;
+tlm.addEventListener('dragover', e => { if (![...e.dataTransfer.types].some(t => /va-asset|va-sfx/.test(t)) && !webDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('#libDrop').style.display = 'none'; if (spans.length) dropShow(e); });
+tlm.addEventListener('dragleave', e => { if (!tlm.contains(e.relatedTarget)) dropHide(); });
+tlm.addEventListener('drop', async e => {
+  if (!spans.length) return; e.preventDefault(); const d = dropAim(e), k = e.dataTransfer.getData('text/va-asset'), s = e.dataTransfer.getData('text/va-sfx'), got = !k && !s ? grab(e.dataTransfer) : null; dropHide(); DRAGK = null;
   v.pause(); if (typeof stopIns === 'function') stopIns();
   if (s) { v.currentTime = editToRaw(d2e(d.t).et); return addSfx(s); }
   if (k) return dropPut([k], d); const r = await importAll(await got); if (r.length) await dropPut(r, d);
@@ -3390,7 +3392,7 @@ $('#aImpF').onchange = async e => { const f = [...e.target.files]; e.target.valu
 $('#impBar button').onclick = () => { if (IMP && IMP.x) IMP.x.abort(); };
 // 視窗任何地方都能丟檔案（沒有被其他地方接走的）→ 進素材庫。也避免瀏覽器把檔案打開、離開剪輯器
 let ldT = null;
-window.addEventListener('dragover', e => { if (e.defaultPrevented) { if (!tls.contains(e.target)) $('#libDrop').style.display = 'none'; return; } if (!webDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (osDrag(e)) $('#libDrop').style.display = 'flex'; clearTimeout(ldT); ldT = setTimeout(() => $('#libDrop').style.display = 'none', 400); });
+window.addEventListener('dragover', e => { if (e.defaultPrevented) { if (!tlm.contains(e.target)) $('#libDrop').style.display = 'none'; return; } if (!webDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (osDrag(e)) $('#libDrop').style.display = 'flex'; clearTimeout(ldT); ldT = setTimeout(() => $('#libDrop').style.display = 'none', 400); });
 window.addEventListener('drop', async e => { $('#libDrop').style.display = 'none'; if (e.defaultPrevented || !webDrag(e)) return; e.preventDefault(); const g = grab(e.dataTransfer); const r = await importAll(await g); if (r.some(x => !x.sound)) openTab('assets'); else if (r.length) openTab(r.every(x => x.bgm) ? 'music' : 'sfx'); });
 
 // ===================================================================
