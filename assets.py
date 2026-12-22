@@ -129,8 +129,9 @@ kind 的意思：product＝公仔/商品實物照片；art＝官方圖/角色插
 
 def recognise(path, work, key, cache):
     """what is this asset? (cached per file)"""
-    if key in cache:
-        return cache[key]
+    old = cache.get(key)
+    if old and not old.get("raw"):                             # raw：直接拖進來、還沒讓 AI 看過的
+        return old
     ext = os.path.splitext(path)[1].lower()
     is_video = ext in VID
     thumbs = frames(path, work, key, is_video)
@@ -164,6 +165,8 @@ def recognise(path, work, key, cache):
     except Exception:  # noqa: BLE001
         pass
     info.update(guess)
+    if old:
+        info = {**{k: v for k, v in old.items() if k != "raw"}, **info}
     cache[key] = info
     return info
 
@@ -520,6 +523,50 @@ def add_file(proj, path, title, kind="product"):
     return cache[key]
 
 
+JUNK = re.compile(r"^(未命名|image|img|dsc|vid|video|download|下載|螢幕擷取|截圖|screenshot|messageimage|line_|\d|[0-9a-f]{8}-)|^[\w\-. ()]*$", re.I)
+
+
+def import_file(proj, path):
+    """直接拖進素材庫的檔案：馬上能用，之後按「更新素材」AI 才會看"""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    a = add_file(proj, path, stem, "other")
+    cp = os.path.join(proj, "work", "assets.json")
+    cache = json.load(open(cp, encoding="utf-8"))
+    x = cache[a["key"]]
+    x["raw"] = True
+    x.pop("user_title", None)
+    if JUNK.search(stem):                                       # 檔名看不出是什麼，不要拿去改字幕的錯字
+        x["names"] = []
+    json.dump(cache, open(cp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return x
+
+
+def duplicate(proj, key):
+    """同一個素材要在影片裡放第二次：另外記一份（檔案用硬連結，不多占空間）"""
+    import shutil
+    work = os.path.join(proj, "work")
+    cp = os.path.join(work, "assets.json")
+    cache = json.load(open(cp, encoding="utf-8"))
+    a = cache[key]
+    d = os.path.join(work, "asset_dup")
+    os.makedirs(d, exist_ok=True)
+    root, ext = a.get("dup_of") or key, os.path.splitext(a["path"])[1]
+    n = 2
+    while os.path.exists(os.path.join(d, f"{root}_{n}{ext}")):
+        n += 1
+    p = os.path.join(d, f"{root}_{n}{ext}")
+    try:
+        os.link(a["path"], p)
+    except OSError:
+        shutil.copy2(a["path"], p)
+    k = file_key(p)
+    if os.path.exists(cut_path(work, key)):
+        shutil.copy2(cut_path(work, key), cut_path(work, k))
+    cache[k] = {**a, "key": k, "path": p, "dup_of": root}
+    json.dump(cache, open(cp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return cache[k]
+
+
 # ------------------------------------------------------------------ background removal (去背)
 def cut_path(work, key):
     return os.path.join(work, "asset_cut", key + ".png")
@@ -617,7 +664,7 @@ def run(job_path, progress=None):
     prog(0.65, "把素材配到對應的句子…")
     pl_path = os.path.join(work, "placements.json")
     old = json.load(open(pl_path, encoding="utf-8")) if os.path.exists(pl_path) else []
-    ok_keys = {a["key"] for a in assets} | {k for k, a in cache.items() if a.get("motion")}
+    ok_keys = {a["key"] for a in assets} | {k for k, a in cache.items() if a.get("motion") or a.get("dup_of")}
     manual = [p for p in old if p.get("source") in ("manual", "claude") and p["key"] in ok_keys]
     todo = [a for a in assets if a["key"] not in {p["key"] for p in manual}]
     removed = {p["key"] for p in old if p.get("source") == "removed"}

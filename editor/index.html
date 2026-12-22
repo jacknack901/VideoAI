@@ -177,6 +177,12 @@
   .cv:hover .x { display:inline-flex; }
   .ced { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:16px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
   .ced > div { min-width:0; }
+  #tldrop { position:absolute; display:none; z-index:6; pointer-events:none; border-radius:4px; font-size:11.5px; color:#fff; padding:3px 6px; box-sizing:border-box; overflow:hidden; white-space:nowrap; border:2px dashed #ffd400; background:#b8860b88; }
+  #tldrop.cover { border-color:#6fc3ff; background:#1f6fa888; } #tldrop.sfx { border-color:#7be0a0; background:#1f7a4588; }
+  #libDrop { position:fixed; inset:0; z-index:90; display:none; align-items:center; justify-content:center; background:#0a0c10cc; pointer-events:none; }
+  #libDrop > div { border:2px dashed var(--accent); border-radius:14px; padding:34px 54px; font-size:20px; font-weight:700; text-align:center; background:#15171c; } #libDrop small { display:block; font-size:13px; font-weight:400; color:var(--dim); margin-top:8px; }
+  #impBar { position:fixed; left:50%; transform:translateX(-50%); bottom:24px; z-index:91; display:none; align-items:center; gap:12px; background:#1b1e25; border:1px solid var(--line); border-radius:10px; padding:10px 14px; font-size:13px; max-width:80vw; } #impBar span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #impBar .b { width:160px; height:6px; background:#2b2d35; border-radius:3px; flex:none; } #impBar .b i { display:block; height:6px; width:0; background:var(--accent); border-radius:3px; }
+  .acard.new { outline:1px solid var(--accent); } .acard img[draggable] { cursor:grab; }
   .ced .big { width:100%; border-radius:8px; display:block; background:#000; }
   .ced .big.short { max-height:62vh; width:auto; margin:0 auto; }
   .ced label { display:block; font-size:12px; color:var(--faint); margin:10px 0 4px; }
@@ -603,11 +609,13 @@
         <canvas id="tlv" class="stk" style="height:64px"></canvas>
         <div class="tln" data-lane="sfx" style="height:26px"></div>
         <div class="tln" data-lane="bgm" style="height:24px"></div>
-        <div id="tlph"></div><div id="tlsnap"></div>
+        <div id="tlph"></div><div id="tlsnap"></div><div id="tldrop"></div>
       </div></div>
     </div>
   </section>
 </div>
+<div id="libDrop"><div>放開就加進素材庫<small>圖片、影片、聲音、整個資料夾都可以。直接拖到下面的時間軸，會順便放上去。</small></div></div>
+<div id="impBar"><span></span><div class="b"><i></i></div><button>取消</button></div>
 <div id="clWait"><div class="box"><b id="clwT">Claude 處理中</b><p id="clwS"></p><div class="ind"><i></i></div><button id="clwX">取消</button></div></div>
 <div id="expDlg"><div class="box">
   <h3>輸出影片<span style="flex:1"></span><button class="icon ghost" id="exX">✕</button></h3>
@@ -658,6 +666,7 @@
     <div class="lbl">已選：<span id="sndSel">（無）</span></div>
     <div class="lbl">附加檔案（商品圖、官方圖、影片…）</div>
     <input id="aFile" type="file" multiple>
+    <input id="aImpF" type="file" multiple accept="image/*,video/*,audio/*,.mkv" hidden>
     <div class="lbl" id="aFiles"></div>
     <div class="tbar"><span style="flex:1"></span><button id="aCancel">取消</button><button id="aSave" class="primary">儲存標註</button></div>
   </div>
@@ -1342,19 +1351,21 @@ async function loadAssets() {
   renderAssets(); assetPins(); steps(); tlDirty = true; if (typeof tlSig !== 'undefined') tlSig = '';
   return A;
 }
+const NEWK = new Set();                          // 這次剛拖進來的，排前面
 function renderAssets() {
   const sc = A.scan || {}, rep = A.report, plBy = {};
   A.placements.forEach(p => plBy[p.key] = p);
   let h = `<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-    <button id="aFolder">打開素材資料夾</button><span id="aCutMsg" style="font-size:12.5px;color:var(--accent)">${A.cutting && A.cutting.running ? esc2(A.cutting.msg) : ''}</span><button id="aScan" class="primary" ${sc.running ? 'disabled' : ''}>更新素材</button>
+    <button id="aImp" class="primary" title="圖片、影片、聲音都可以，一次選很多個也行">匯入檔案</button><button id="aFolder">打開素材資料夾</button><span id="aCutMsg" style="font-size:12.5px;color:var(--accent)">${A.cutting && A.cutting.running ? esc2(A.cutting.msg) : ''}</span><button id="aScan" title="讓 AI 看過每個素材，認出是什麼" ${sc.running ? 'disabled' : ''}>更新素材</button>
     <span style="font-size:13px;color:${sc.running ? 'var(--accent)' : 'var(--dim)'}">${sc.running ? `${sc.pct}%　${sc.msg}` : (sc.msg || '')}</span></div>
-    <div style="font-size:12px;color:var(--faint);margin-top:6px">圖片和影片丟進資料夾，按「更新素材」。把縮圖拖到畫面或時間軸就會放上去。${A.vlm ? '' : '看圖 AI 還沒安裝，先用檔名判斷。'}</div>`;
+    <div style="font-size:12px;color:var(--faint);margin-top:6px">從電腦把檔案或整個資料夾直接拖進來。再把縮圖拖到下面的時間軸：放在<b>影片軌</b>會插進去、後面往後推；放在<b>圖片動畫軌</b>會蓋在畫面上。${A.vlm ? '' : '看圖 AI 還沒安裝，先用檔名判斷。'}</div>`;
   if (A.new_files.length) h += `<div class="miss" style="background:#14232a;border-color:#1f4a5a">有 ${A.new_files.length} 個新素材還沒分析：${A.new_files.slice(0, 6).map(esc2).join('、')}${A.new_files.length > 6 ? '…' : ''} → 按「更新素材」</div>`;
-  h += '<div class="agrid">' + A.assets.map(a => {
+  const raw_ = A.assets.filter(a => a.raw && !a.dup_of).length; if (raw_ && !sc.running) h += `<div class="dimt" style="font-size:12px;margin-top:6px">有 ${raw_} 個還沒讓 AI 看過。按「更新素材」會認出內容並取名，不按也能用。</div>`;
+  h += '<div class="agrid">' + A.assets.filter(a => !a.dup_of).sort((p, q) => NEWK.has(q.key) - NEWK.has(p.key)).map(a => {
     const pl = plBy[a.key], off = A.removed.includes(a.key) || !pl;
     const ps = pl ? plStart(pl) : null;
-    const where = ps !== null ? `${fmt(rawToEdit(ps))} 出現 ${pl.dur} 秒${pl.pid != null && byId[pl.pid] ? `「${esc2(byId[pl.pid].w.map(w => w[2]).join('').slice(0, 14))}」` : ''}` : '未使用';
-    return `<div class="acard${off ? ' off' : ''}" data-key="${a.key}">
+    const where = ps !== null ? `${fmt(rawToEdit(ps))} 出現 ${pl.dur} 秒${pl.pid != null && byId[pl.pid] ? `「${esc2(byId[pl.pid].w.map(w => w[2]).join('').slice(0, 14))}」` : ''}` : (n => n ? `已插進影片${n > 1 ? ` ${n} 次` : ''}` : '未使用')(MARKS.filter(m => m.kind === 'insert' && m.key === a.key).length);
+    return `<div class="acard${off ? ' off' : ''}${NEWK.has(a.key) ? ' new' : ''}" data-key="${a.key}">
       ${a.cut ? `<img class="cutimg" draggable="true" data-drag="${a.key}" loading="lazy" decoding="async" src="/afile?key=${a.key}&cut=1&th=1&v=${a.keep_bg ? 0 : 1}" title="拖到預覽畫面上就會放在目前時間">`
         : a.thumb ? `<img draggable="true" loading="lazy" decoding="async" data-drag="${a.key}" src="/athumb/${encodeURI(a.thumb.replace(/^asset_thumbs\//, ''))}" title="拖到預覽畫面上就會放在目前時間">` : ''}
       ${a.type === 'image' ? `<label class="chk" style="font-size:12px;margin-top:4px"><input type="checkbox" data-a="keepbg" ${a.keep_bg ? 'checked' : ''}> 保留背景${a.cut ? '<span style="color:var(--ok)">　✓ 已去背</span>' : a.keep_bg ? '' : a.cut_fail ? '<span style="color:#ffb84d">　去背不成功，用原圖</span>' : a.cut_error ? '<span style="color:#ffb84d" title="' + esc2(a.cut_error) + '">　去背工具還沒準備好，重開剪輯器會再試</span>' : '<span style="color:var(--accent)">　去背中…</span>'}</label>` : ''}
@@ -1388,7 +1399,7 @@ function renderAssets() {
     </div>`;
   }).join('') + (SG.length ? '' : '<div style="color:var(--faint);font-size:12.5px;padding:8px">逐字稿裡沒有找到需要圖片的地方。把作品、角色名加到「📖 專有名詞」，系統就會找到講到它們的句子。</div>') + '</div></details>';
   $('#assetsPane').innerHTML = h; const dt_ = $('.sgd2'); if (dt_) dt_.ontoggle = () => SG_OPEN = dt_.open;
-  $('#aFolder').onclick = () => post2('/api/assets_folder');
+  $('#aFolder').onclick = () => post2('/api/assets_folder'); $('#aImp').onclick = () => $('#aImpF').click();
   $('#aScan').onclick = scanAssets;
 }
 const esc2 = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1725,11 +1736,12 @@ $('#trkBody').addEventListener('pointerup', async e => {
 });
 
 // ---- 把素材縮圖拖到預覽畫面
-$('#assetsPane').addEventListener('dragstart', e => { const k = e.target.dataset && e.target.dataset.drag; if (k) e.dataTransfer.setData('text/va-asset', k); });
-document.querySelector('.stage').addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('text/va-asset')) e.preventDefault(); });
+$('#assetsPane').addEventListener('dragstart', e => { const k = e.target.dataset && e.target.dataset.drag; if (k) { e.dataTransfer.setData('text/va-asset', k); e.dataTransfer.effectAllowed = 'copy'; DRAGK = k; } });
+document.addEventListener('dragend', () => { DRAGK = null; dropHide(); });
+document.querySelector('.stage').addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('text/va-asset') || osDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
 document.querySelector('.stage').addEventListener('drop', async e => {
-  const key = e.dataTransfer.getData('text/va-asset'); if (!key) return;
-  e.preventDefault();
+  let key = e.dataTransfer.getData('text/va-asset'); if (!key && !osDrag(e)) return;
+  e.preventDefault(); if (!key) { const got = await importAll(await grab(e.dataTransfer)); key = got.find(x => !x.sound); if (!key) return; }
   const r = document.querySelector('.stage').getBoundingClientRect(), a = aByKey[key];
   const w = a && a.cut ? .36 : .34, cx = (e.clientX - r.left) / r.width, cy = (e.clientY - r.top) / r.height;
   await placeNow(key, { x: +(cx - w / 2).toFixed(4), y: +(cy - w * .5).toFixed(4), w, mode: 'pip' });
@@ -3285,9 +3297,101 @@ async function tlUp() {
 }
 tls.addEventListener('pointerup', tlUp); tls.addEventListener('pointercancel', () => { if (tdr && tdr.el && tdr.el.classList) tdr.el.classList.remove('drag'); tls.style.cursor = ''; $('#tlsnap').style.display = 'none'; tdr = null; tlSig = ''; });
 tls.addEventListener('dblclick', e => { const b = e.target.closest('.tb'); if (!b) return; if (b.dataset.k === 'sub') { if (CUR !== 'caps' || CAPMODE !== 'text') setCapMode('text'); const x = lineEl(b.dataset.id); if (x) x.querySelector('input').focus(); } else if (b.dataset.k === 'tx' && $('#inTx')) $('#inTx').focus(); });
-tls.addEventListener('dragover', e => { if ([...e.dataTransfer.types].some(t => /va-asset|va-sfx/.test(t))) { e.preventDefault(); $('#tlsnap').style.display = 'block'; $('#tlsnap').style.left = evT(e) * PPS + 'px'; } });
-tls.addEventListener('dragleave', () => $('#tlsnap').style.display = 'none');
-tls.addEventListener('drop', async e => { e.preventDefault(); $('#tlsnap').style.display = 'none'; const t = d2e(evT(e)).et, k = e.dataTransfer.getData('text/va-asset'), s = e.dataTransfer.getData('text/va-sfx'); v.currentTime = editToRaw(t); if (k) placeNow(k); else if (s) addSfx(s); });
+// ===================================================================
+//  從電腦拖檔案進來、從素材庫拖到時間軸
+// ===================================================================
+let DRAGK = null, IMP = null, dropL = null, INPAGE = false;                     // INPAGE：從這個網頁裡拖起來的，不是外面的檔案
+document.addEventListener('dragstart', () => { INPAGE = true; }, true); document.addEventListener('dragend', () => { INPAGE = false; }, true);
+const isImg = t => /^image\//.test(t), osDrag = e => { const t = [...e.dataTransfer.types]; return !INPAGE && t.includes('Files') && !t.some(x => /^text\/va-/.test(x)); };
+const webDrag = e => { const t = [...e.dataTransfer.types]; return !INPAGE && !t.some(x => /^text\/va-/.test(x)) && (t.includes('Files') || t.includes('text/uri-list')); };
+function dropHide() { $('#tldrop').style.display = 'none'; $('#tlsnap').style.display = 'none'; $('#libDrop').style.display = 'none'; dropL = null; if ($('#tlHint').dataset.d) { $('#tlHint').textContent = ''; delete $('#tlHint').dataset.d; } }
+// 放在哪一軌：影片軌＝插進去，其他＝蓋在畫面上，聲音＝音效軌
+function dropAim(e) {
+  const aud = [...e.dataTransfer.types].includes('text/va-sfx') || !DRAGK && [...e.dataTransfer.items].length && [...e.dataTransfer.items].every(i => /^audio\//.test(i.type));
+  const r = $('#tlv').getBoundingClientRect(), t = evT(e), a = DRAGK && aByKey[DRAGK], len = aud ? 1 : a ? (a.type === 'video' && a.dur || 4) : 4;
+  if (aud) return { how: 'sfx', t: snapT(t), len };
+  if (e.clientY >= r.top && e.clientY <= r.bottom) { const L = dropL || (dropL = insList()), tg = insTarget(t, L, e.altKey), s = L.filter(x => Math.abs(x.et - tg.et) <= .02 && x.o < tg.o); return { how: 'insert', tg, t: s.length ? s[s.length - 1].b : e2d(tg.et, false, L), len: a && a.type !== 'video' ? 3 : len }; }
+  return { how: 'cover', t: snapT(t), len };
+}
+function dropShow(e) {
+  const d = dropAim(e), el = $('#tldrop'), ln = d.how === 'insert' ? $('#tlv') : tlc.querySelector(`.tln[data-lane="${d.how === 'sfx' ? 'sfx' : 'img'}"]`);
+  el.className = d.how; el.style.cssText = `display:block;left:${d.t * PPS}px;width:${Math.max(18, d.len * PPS)}px;top:${ln.offsetTop}px;height:${ln.offsetHeight - 2}px`; el.textContent = { insert: '插進影片', cover: '蓋在畫面上', sfx: '音效' }[d.how];
+  $('#tlHint').dataset.d = 1; $('#tlHint').textContent = `${fmt(d.t)}　${{ insert: '插進影片，後面會往後推', cover: '蓋在畫面上，聲音繼續', sfx: '放音效' }[d.how]}`;
+  const b = tls.getBoundingClientRect(); if (e.clientX > b.right - 40) tls.scrollLeft += 12; else if (e.clientX < b.left + 40) tls.scrollLeft -= 12; return d;
+}
+tls.addEventListener('dragover', e => { if (![...e.dataTransfer.types].some(t => /va-asset|va-sfx/.test(t)) && !webDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('#libDrop').style.display = 'none'; if (spans.length) dropShow(e); });
+tls.addEventListener('dragleave', e => { if (!tls.contains(e.relatedTarget)) dropHide(); });
+tls.addEventListener('drop', async e => {
+  e.preventDefault(); const d = dropAim(e), k = e.dataTransfer.getData('text/va-asset'), s = e.dataTransfer.getData('text/va-sfx'), got = !k && !s ? grab(e.dataTransfer) : null; dropHide(); DRAGK = null;
+  v.pause(); if (typeof stopIns === 'function') stopIns();
+  if (s) { v.currentTime = editToRaw(d2e(d.t).et); return addSfx(s); }
+  if (k) return dropPut([k], d); const r = await importAll(await got); if (r.length) await dropPut(r, d);
+});
+// 放上時間軸。list 是素材 key 或 {sound}，一次很多個就照順序接著放
+async function dropPut(list, d) {
+  let t = d.t, tg = d.tg, last = null;
+  for (const x of list) {
+    if (x.sound) {
+      if (x.bgm) { await setStudio({ bgm: x.sound }, '換背景音樂'); toast('45 秒以上的聲音，當成背景音樂放好了'); } else { v.currentTime = editToRaw(d2e(t).et); await addSfx(x.sound); }
+      continue;
+    }
+    const a = aByKey[x]; if (!a) continue;
+    if (d.how === 'insert') { last = await insAdd(a, tg); const me = insList().find(y => y.m.id === last.id); tg = { et: me.et, o: insList(null).findIndex(y => y.m.id === last.id) + .5 }; }
+    else { const p = await coverAdd(a, d2e(t).et); last = p; t = e2d(d2e(t).et + p.dur, true); }
+  }
+  if (!last) return; ovlKey = null; tlSig = '';
+  if (d.how === 'insert') { selectItem({ kind: 'mk', id: last.id }); const m = insList().find(y => y.m.id === last.id); seekD(m.a + .02); toast(`插好了，成品多 ${Math.round(list.filter(k => aByKey[k]).reduce((s, k) => s + (aByKey[k].type === 'video' ? aByKey[k].dur : 3), 0) * 10) / 10} 秒`); }
+  else { selectItem({ kind: 'pl', id: last.key }); seekRaw(plStart(last) + .02); toast('放好了，可以在時間軸拖位置和長短'); }
+}
+async function insAdd(a, tg) {                       // 插進主影片：先把原本的先後寫清楚，再放新的
+  const L = insList(), z = spans[spans.length - 1], end = tg.et >= editLen - .03, [c, ct] = end ? [z.c, z.e] : clipTime(editToRaw(tg.et)), t = Math.round(ct * 100) / 100, vid = a.type === 'video';
+  const all = [...L.map(x => ({ m: x.m, et: x.et, o: x.o })), { m: null, et: tg.et, o: tg.o }].sort((p, q) => Math.abs(p.et - q.et) > .02 ? p.et - q.et : p.o - q.o); let me = 0;
+  for (let i = 0; i < all.length; i++) { const x = all[i]; if (!x.m) { me = i; continue; } const same = Math.abs(x.et - tg.et) <= .02, n = { ...clone(x.m), ...(same ? { c, t } : {}), o: i }; if (n.o !== x.m.o || n.t !== x.m.t || n.c !== x.m.c) await post2('/api/mark', { mark: n }); }
+  return saveMark({ kind: 'insert', c, t, key: a.key, dur: vid ? Math.max(.3, Math.floor((a.dur || 3) * 10 + 1e-6) / 10) : 3, ss: 0, vol: 1, label: a.user_title || a.title || a.file, video: vid, alpha: !!a.alpha, o: me });
+}
+async function coverAdd(a, et) {                     // 蓋在畫面上：已經用過的素材就另外放一份，不會把原本的搬走
+  let key = a.key; if (A.placements.some(p => p.key === key)) { const r = await post2('/api/asset_dup', { key }); if (r.error) { toast(r.error); throw new Error(r.error); } key = r.key; }
+  const raw = editToRaw(et), [c, ct] = clipTime(raw), vid = a.type === 'video';
+  await plPost({ key, c, t: Math.round(ct * 100) / 100, pid: nearestPid(raw), dur: vid ? Math.max(.3, Math.floor((a.dur || 4) * 10 + 1e-6) / 10) : 4, ...(vid && !a.alpha ? { mode: 'full', vol: 1, duck: .15 } : {}) });
+  return A.placements.find(p => p.key === key);
+}
+// ---- 匯入
+async function grab(dt) {                            // 要在 drop 當下同步拿，之後瀏覽器就不給了
+  const ent = [...dt.items].map(i => i.webkitGetAsEntry && i.kind === 'file' ? i.webkitGetAsEntry() : null).filter(Boolean), fs = [...dt.files], html = dt.getData('text/html'), uri = dt.getData('text/uri-list') || '';
+  const m = /<img[^>]+src="([^"]+)"/i.exec(html || ''), out = [];
+  const walk = async (en, dep) => { if (en.isFile) { const f = await new Promise(r => en.file(r, () => r(null))); if (f && !/^\.|^(thumbs\.db|desktop\.ini)$/i.test(f.name)) out.push(f); } else if (en.isDirectory && dep < 4) { const rd = en.createReader(); for (;;) { const b = await new Promise(r => rd.readEntries(r, () => r([]))); if (!b.length) break; for (const x of b) await walk(x, dep + 1); } } };
+  for (const en of ent) await walk(en, 0); if (!out.length) out.push(...fs);
+  if (!out.length) { const u = (m ? m[1].replace(/&amp;/g, '&') : uri.split('\n').find(x => x && x[0] !== '#') || '').trim(); if (/^https?:|^data:image\//.test(u)) out.push({ url: u }); }
+  return out;
+}
+function upOne(f, on) {
+  return new Promise(res => { const x = new XMLHttpRequest(); x.open('POST', '/api/asset_upload?name=' + encodeURIComponent(f.name)); if (window.VA_CID) x.setRequestHeader('X-VA-Client', VA_CID); x.upload.onprogress = e => on(e.loaded / Math.max(1, e.total)); x.onload = () => { try { res(JSON.parse(x.responseText)); } catch (e) { res({ error: '沒有傳成功' }); } }; x.onerror = () => res({ error: '沒有傳成功' }); IMP.x = x; x.onabort = () => res({ error: '已取消', stop: true }); x.send(f); });
+}
+async function importAll(fs) {                       // → [素材 key 或 {sound, bgm}]
+  const ok = /^(image|video|audio)\//, ex = /\.(jpe?g|jfif|png|webp|bmp|gif|mp4|mov|m4v|mkv|webm|mp3|wav|m4a|aac|ogg|flac)$/i, use = fs.filter(f => f.url || ex.test(f.name)), out = [], bad = [];
+  if (!use.length) { toast(fs.length ? '只能放圖片、影片和聲音檔' : '沒有拿到檔案'); return out; } if (IMP) { toast('上一批還在匯入，等它跑完'); return out; }
+  IMP = {}; const bar = $('#impBar'); bar.style.display = 'flex';
+  try {
+    for (let i = 0; i < use.length; i++) {
+      const f = use[i], show = p => { bar.querySelector('span').textContent = `匯入 ${i + 1}/${use.length}　${f.name || '網路圖片'}`; bar.querySelector('i').style.width = Math.round((i + p) / use.length * 100) + '%'; }; show(0);
+      let r; if (f.url) r = await impUrl(f.url); else r = await upOne(f, show); if (r.stop) break;
+      if (r.error) bad.push(r.error); else if (r.sound) out.push(r); else { NEWK.add(r.key); out.push(r.key); }
+    }
+  } finally { IMP = null; bar.style.display = 'none'; }
+  if (out.some(x => x.sound)) { SOUNDS = await jget('/api/sounds'); if (CUR === 'sfx') openTab('sfx'); } await loadAssets();
+  toast(bad.length ? `${out.length} 個放進素材庫，${bad.length} 個不行：${bad[0]}` : out.every(x => x.sound) ? `${out.length} 個聲音放進${out.every(x => x.bgm) ? '配樂' : '音效'}了` : `${out.length} 個放進素材庫了`); return out;
+}
+async function impUrl(u) {
+  if (u.startsWith('data:')) { const b = await (await fetch(u)).blob(); return upOne(new File([b], '網路圖片.' + (b.type.split('/')[1] || 'png').replace('jpeg', 'jpg')), () => { }); }
+  const g = /[?&]imgurl=([^&]+)/.exec(u); if (g) u = decodeURIComponent(g[1]); if (typeof socialOf === 'function' && socialOf(u)) return { error: `${socialOf(u)} 不能用網址直接放，請先存成檔案` };
+  return new Promise(res => make('ins_fetch', { url: u }, async r => res(await post2('/api/asset_from', { f: r.f, name: r.name })), e => res({ error: e || '抓不到這個網址的圖' })));
+}
+$('#aImpF').onchange = async e => { const f = [...e.target.files]; e.target.value = ''; importAll(f); };
+$('#impBar button').onclick = () => { if (IMP && IMP.x) IMP.x.abort(); };
+// 視窗任何地方都能丟檔案（沒有被其他地方接走的）→ 進素材庫。也避免瀏覽器把檔案打開、離開剪輯器
+let ldT = null;
+window.addEventListener('dragover', e => { if (e.defaultPrevented) { if (!tls.contains(e.target)) $('#libDrop').style.display = 'none'; return; } if (!webDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (osDrag(e)) $('#libDrop').style.display = 'flex'; clearTimeout(ldT); ldT = setTimeout(() => $('#libDrop').style.display = 'none', 400); });
+window.addEventListener('drop', async e => { $('#libDrop').style.display = 'none'; if (e.defaultPrevented || !webDrag(e)) return; e.preventDefault(); const g = grab(e.dataTransfer); const r = await importAll(await g); if (r.some(x => !x.sound)) openTab('assets'); else if (r.length) openTab(r.every(x => x.bgm) ? 'music' : 'sfx'); });
 
 // ===================================================================
 //  字卡、音效面板

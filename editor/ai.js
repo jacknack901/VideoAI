@@ -21,10 +21,10 @@ function pollAI() {
     aiPoll = null;
   })(); return aiPoll;
 }
-const JWAIT = {};
-async function make(kind, p, done) { await save(false, true); const r = await post2('/api/ai_make', { kind, p }); if (aiErr(r)) return; if (done) JWAIT[r.id] = done; AIJ.push({ id: r.id, kind, state: 'wait', msg: '排隊中', name: '' }); pollAI(); aiRedraw(); return r.id; }
+const JWAIT = {}, JFAIL = {};
+async function make(kind, p, done, fail) { await save(false, true); const r = await post2('/api/ai_make', { kind, p }); if (fail && r.error) return fail(r.error); if (aiErr(r)) return; if (done) JWAIT[r.id] = done; if (fail) JFAIL[r.id] = fail; AIJ.push({ id: r.id, kind, state: 'wait', msg: '排隊中', name: '' }); pollAI(); aiRedraw(); return r.id; }
 async function jobDone(x) {
-  const f = JWAIT[x.id]; delete JWAIT[x.id];
+  const f = JWAIT[x.id], ng = JFAIL[x.id]; delete JWAIT[x.id]; delete JFAIL[x.id]; if (ng && x.state !== 'done') { if (x.state === 'err') post2('/api/ai_dismiss', {}).catch(() => { }); return ng(x.msg); }
   if (x.state === 'err') return toast(`${x.name}沒有做成：${x.msg}`); if (x.state !== 'done') return;
   if (f) await f(x.result); else if (x.kind === 'image' || x.kind === 'video') toast(`${x.name}做好了，在素材的「AI 產生」裡`);
 }
@@ -634,7 +634,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 {
   const rnd = () => Math.random().toString(36).slice(2) + Date.now().toString(36), id = rnd(); let tab, take = false, mine = true, first = true, busy = false;
   try { tab = sessionStorage.getItem('va_tab') || rnd(); sessionStorage.setItem('va_tab', tab); take = sessionStorage.getItem('va_take') === '1'; sessionStorage.removeItem('va_take'); } catch (e) { tab = rnd(); }
-  const who = window.VAI_REMOTE ? '另一台電腦' : '主電腦', reload = (performance.getEntriesByType('navigation')[0] || {}).type === 'reload', F0 = window.fetch;
+  window.VA_CID = id; const who = window.VAI_REMOTE ? '另一台電腦' : '主電腦', reload = (performance.getEntriesByType('navigation')[0] || {}).type === 'reload', F0 = window.fetch;
   window.fetch = (u, o) => { if (o && o.method === 'POST' && typeof u === 'string' && u.startsWith('/') && !u.startsWith('/__hub')) o = { ...o, headers: { ...(o.headers || {}), 'X-VA-Client': id } }; return F0(u, o); };
   document.body.insertAdjacentHTML('beforeend', `<div id="lkDlg" style="position:fixed;inset:0;background:#000d;z-index:9000;display:none;align-items:center;justify-content:center"><div style="width:420px;max-width:92vw;background:var(--panel);border:1px solid var(--line2);border-radius:12px;padding:24px;text-align:center;line-height:1.8"><h3 style="margin:0 0 8px" id="lkT"></h3><p style="color:var(--dim)">同時編輯會互相蓋掉，所以一次只能在一個畫面剪。之前的修改都已經存好了。</p><button class="primary" id="lkGo" style="height:40px;padding:0 24px">改在這裡編輯</button> <button id="lkBack" style="height:40px">回工作台</button></div></div>`);
   const ping = async () => {

@@ -143,6 +143,68 @@ def safe_name(name):
     return re.sub(r'[\\/:*?"<>|]+', "_", name)[-120:] or "file"
 
 
+AUD = (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac")
+MY_SFX, MY_BGM = "我的音效", os.path.join("BGM", "我的音樂")
+AS_LOCK = threading.Lock()
+
+
+def import_asset(name, n, read):
+    """從電腦拖進來的檔案：圖片、影片進這支影片的素材資料夾；聲音進素材庫（45 秒以上當配樂）"""
+    stem, ext = os.path.splitext(os.path.basename(name.replace("\\", "/")))
+    ext = {".jpeg": ".jpg", ".jfif": ".jpg"}.get(ext.lower(), ext.lower())
+    aud = ext in AUD
+    if not aud and ext not in AS.IMG | AS.VID:
+        return {"error": f"「{name[-30:]}」不是圖片、影片或聲音檔"}
+    if ASCAN["running"]:
+        return {"error": "正在更新素材，等它跑完再拖進來"}
+    d = os.path.join(ASSET_ROOT, MY_SFX) if aud else AS.asset_dir(PROJ)
+    os.makedirs(d, exist_ok=True)
+    if shutil.disk_usage(d).free < n + 2e9:
+        return {"error": "磁碟空間不夠"}
+    tmp = os.path.join(d, f".{AG.new_id()}.part")
+    try:
+        with open(tmp, "wb") as f:
+            left = n
+            while left > 0:
+                b = read(min(1 << 20, left))
+                if not b:
+                    return {"error": "檔案沒有傳完，請再拖一次"}
+                f.write(b)
+                left -= len(b)
+        with AS_LOCK:
+            sec = AS.dur(tmp) if ext not in AS.IMG else 0
+            if ext not in AS.IMG and sec <= 0:
+                return {"error": f"「{name[-30:]}」打不開"}
+            if aud:
+                sub = MY_BGM if sec >= 45 else MY_SFX
+                os.makedirs(os.path.join(ASSET_ROOT, sub), exist_ok=True)
+                dst = AG.unique(os.path.join(ASSET_ROOT, sub), stem, ext)
+                os.replace(tmp, dst)
+                return {"sound": os.path.relpath(dst, ASSET_ROOT).replace("/", "\\"), "bgm": sub == MY_BGM, "dur": round(sec, 1)}
+            if ext in AS.IMG:
+                from PIL import Image
+                try:
+                    with Image.open(tmp) as im:
+                        gif = ext == ".gif" and getattr(im, "is_animated", False)
+                        im.load()
+                except Exception:  # noqa: BLE001
+                    return {"error": f"「{name[-30:]}」不是可以用的圖片"}
+                if gif:                                          # 會動的 GIF 轉成影片才會動
+                    g = tmp[:-5] + ".gif"
+                    os.replace(tmp, g)
+                    try:
+                        tmp, ext = IN.normal(g), ".mp4"
+                    finally:
+                        os.remove(g)
+            dst = AG.unique(d, stem, ext)
+            os.replace(tmp, dst)
+            a = AS.import_file(PROJ, dst)
+        return {"key": a["key"], "type": a["type"], "dur": a.get("dur"), "title": a["title"]}
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
 def sound_library():
     out = []
     if os.path.exists(ASSETS_IDX) and not ST0._read(ST0.SETTINGS, {}).get("library"):
@@ -156,6 +218,13 @@ def sound_library():
                 if os.path.splitext(f)[1].lower() in (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"):
                     rel = os.path.relpath(os.path.join(root, f), ASSET_ROOT)
                     out.append({"p": rel, "d": None, "kind": "BGM" if rel.upper().startswith("BGM") else "SFX"})
+        have = {o["p"].replace("/", "\\") for o in out}
+        for sub in (MY_SFX, MY_BGM):                            # 自己拖進來的，不在舊的索引裡
+            if os.path.isdir(os.path.join(ASSET_ROOT, sub)):
+                for f in sorted(os.listdir(os.path.join(ASSET_ROOT, sub))):
+                    rel = f"{sub}\\{f}".replace("/", "\\")
+                    if os.path.splitext(f)[1].lower() in AUD and rel not in have:
+                        out.append({"p": rel, "d": None, "kind": "BGM" if sub == MY_BGM else "SFX"})
     if os.path.isdir(ST0.AI_MUSIC):
         for f in sorted(os.listdir(ST0.AI_MUSIC), reverse=True):
             if f.lower().endswith((".mp3", ".wav")):
@@ -265,7 +334,7 @@ def assets_state():
     cache_p = os.path.join(WORK, "assets.json")
     cache = json.load(open(cache_p, encoding="utf-8")) if os.path.exists(cache_p) else {}
     files = {os.path.join(r, f) for r, _, fs in os.walk(d) for f in fs if os.path.splitext(f)[1].lower() in AS.IMG | AS.VID}
-    known = {a["path"]: a for a in cache.values() if a["path"] in files or (a.get("motion") and os.path.exists(a["path"]))}
+    known = {a["path"]: a for a in cache.values() if a["path"] in files or ((a.get("motion") or a.get("dup_of")) and os.path.exists(a["path"]))}
     new_files = sorted(f for f in files if f not in known)
     pl_p = os.path.join(WORK, "placements.json")
     pls = json.load(open(pl_p, encoding="utf-8")) if os.path.exists(pl_p) else []
@@ -901,6 +970,23 @@ class H(http.server.BaseHTTPRequestHandler):
                     f.write(chunk)
                     left -= len(chunk)
             return self._json({"file": "files/" + fn, "name": name})
+        if path == "/api/asset_upload":
+            n = int(self.headers.get("Content-Length") or 0)
+            name = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", [""])[0]
+            got = [0]
+
+            def rd(k):
+                b = self.rfile.read(k)
+                got[0] += len(b)
+                return b
+            r = {"error": "檔案是空的，或超過 12 GB"} if not 20 < n < 12_000_000_000 else import_asset(name, n, rd)
+            if got[0] < n:                                       # 沒收完就關掉連線
+                self.close_connection = True
+                if n - got[0] < 50_000_000:
+                    self.rfile.read(n - got[0])
+            if r.get("type") == "image":
+                threading.Thread(target=run_cut, daemon=True).start()
+            return self._json(r)
         if path == "/api/ins_upload":
             ext = os.path.splitext(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", [""])[0])[1].lower()
             n = int(self.headers.get("Content-Length", 0))
@@ -985,6 +1071,19 @@ class H(http.server.BaseHTTPRequestHandler):
             d.add(str(body["id"]))
             json.dump(sorted(d), open(dp, "w", encoding="utf-8"))
             return self._json({"ok": True})
+        if path == "/api/asset_from":                            # 從瀏覽器拖圖片連結進來：先抓好的檔案搬進素材庫
+            if not re.fullmatch(r"up_[0-9a-f]+\.\w+", str(body.get("f"))):
+                return self._json({"error": "檔案不對"})
+            src = os.path.join(AG.adir(), body["f"])
+            with open(src, "rb") as f:
+                r = import_asset((body.get("name") or "網路素材") + os.path.splitext(src)[1], os.path.getsize(src), f.read)
+            os.remove(src)
+            if r.get("type") == "image":
+                threading.Thread(target=run_cut, daemon=True).start()
+            return self._json(r)
+        if path == "/api/asset_dup":
+            with AS_LOCK:
+                return self._json({"key": AS.duplicate(PROJ, body["key"])["key"]})
         if path == "/api/asset_add":
             # a picture for a suggestion: pasted / dropped file (base64) or an image link dragged from the browser
             import importlib
