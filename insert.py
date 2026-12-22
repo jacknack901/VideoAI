@@ -118,6 +118,26 @@ def normal(p):
     return p
 
 
+def whole_len(d, cap=None):
+    """影片放進去的秒數。cap=None 是整支放"""
+    d = max(.5, int(float(d) * 10 + 1e-6) / 10)                  # 往下取，結尾才不會多一格定格
+    return min(cap, d) if cap else d
+
+
+def do_fetch(j, p, say):
+    """先把網址的檔案抓下來，影片比較長時讓使用者決定整支放還是選片段"""
+    path = fetch(p["url"], say)
+    if os.path.splitext(path)[1].lower() == ".gif":              # 沒有動的 GIF 也照影片處理
+        g, path = path, normal(path)
+        if os.path.exists(g):
+            os.remove(g)
+    ext, name = os.path.splitext(path)[1].lower(), urllib.parse.unquote(os.path.splitext(os.path.basename(urllib.parse.urlparse(p["url"]).path))[0])[:24]
+    f = f"up_{G.new_id()}{ext}"
+    os.replace(path, os.path.join(G.adir(), f))
+    vid = ext in AS.VID
+    return {"f": f, "name": name or "網路素材", "video": vid, "dur": round(AS.dur(os.path.join(G.adir(), f)), 2) if vid else 0}
+
+
 # ------------------------------------------------------------------ 放進影片
 def do_insert(j, p, say):
     src, title, tmp, kw, key = p["src"], (p.get("title") or "").strip(), None, {}, None
@@ -169,11 +189,11 @@ def do_insert(j, p, say):
         say("放進影片…")
         path = normal(path)
         ext = os.path.splitext(path)[1].lower()
-        if p.get("keep") and ty in ("url", "file"):               # 存進迷因庫，下一支影片也能用
+        if p.get("keep") and ty in ("url", "file") and not (ext in AS.VID and AS.dur(path) > 60):   # 存進迷因庫，下一支影片也能用（1 分鐘以上的不存，太占空間）
             os.makedirs(lib_dir(), exist_ok=True)
             shutil.copy(path, G.unique(lib_dir(), title or "迷因", ext))
         dst = G.unique(AS.asset_dir(G.CTX["proj"]), title or "插入", ext)
-        shutil.copy(path, dst)
+        (shutil.move if tmp else shutil.copy)(path, dst)         # 暫存檔直接搬過去，長影片不用再複製一次
         a = AS.add_file(G.CTX["proj"], dst, title or "插入", "broll" if ext in AS.VID else "other")
         key = a["key"]
         G.patch_asset(key, keep_bg=True)
@@ -182,7 +202,7 @@ def do_insert(j, p, say):
                 os.remove(x)
     a = ST._read(os.path.join(G.CTX["work"], "assets.json"), {})[key]
     vid = a["type"] == "video"
-    dur = kw.get("dur") or (round(min(120.0 if ty == "seg" else 6.0, max(.5, a.get("dur") or 3)), 1) if vid else 2.0)
+    dur = kw.get("dur") or (whole_len(a.get("dur") or 3, None if p.get("whole") else 120.0 if ty == "seg" else 6.0) if vid else 2.0)
     if p["mode"] == "cover":
         box = {}
         if a.get("alpha"):
@@ -260,7 +280,7 @@ def check(x, lib, said):
     return None
 
 
-G.FN.update(insert=do_insert, ideas=do_ideas)
+G.FN.update(insert=do_insert, ideas=do_ideas, ins_fetch=do_fetch)
 G.NAME.update(insert="插入片段", ideas="點子")
 
 
@@ -310,11 +330,18 @@ def render_clip(m, a, body, at, W, H, fps, root, out):
     return out
 
 
-def clips_for(work, spans, body, W, H, fps, root, say=print):
+def clips_for(work, spans, body, W, H, fps, root, say=print, full=True):
     """→ [(成品時間, 檔案, 秒數, 標記)]"""
     cache, out = ST._read(os.path.join(work, "assets.json"), {}), []
     for i, m in enumerate(x for x in ST._read(os.path.join(work, "marks.json"), []) if x.get("kind") == "insert"):
         t, a = ST.mark_time(spans, m["c"], m["t"]), cache.get(m.get("key"))
+        if t is None and full:                                   # 插入點被剪掉了：跟剪輯器一樣，接在後面第一個留下的地方，沒有就放最後
+            acc, best = 0.0, None
+            for sc, s0, e0 in spans:
+                if (sc, s0) >= (m["c"], m["t"]) and (best is None or (sc, s0) < best[0]):
+                    best = ((sc, s0), acc)
+                acc += e0 - s0
+            t = best[1] if best else acc
         if t is None or not a or not os.path.exists(a["path"]):
             say(f"  插入片段「{m.get('label', '')}」略過（{'放在被剪掉的地方' if t is None else '找不到檔案'}）")
             continue

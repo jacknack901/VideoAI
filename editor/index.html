@@ -175,7 +175,8 @@
   .cv.on { border-color:var(--accent); }
   .cv .x { position:absolute; top:6px; right:6px; display:none; height:24px; width:24px; padding:0; justify-content:center; background:#000b; }
   .cv:hover .x { display:inline-flex; }
-  .ced { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(280px,1fr); gap:16px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ced { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:16px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .ced > div { min-width:0; }
   .ced .big { width:100%; border-radius:8px; display:block; background:#000; }
   .ced .big.short { max-height:62vh; width:auto; margin:0 auto; }
   .ced label { display:block; font-size:12px; color:var(--faint); margin:10px 0 4px; }
@@ -1128,7 +1129,7 @@ function tick() {
     }
     const i = cur >= 0 ? cur : findSpan(t);
     const et = i >= 0 ? cum[i] + Math.min(Math.max(t - spans[i].ps, 0), spans[i].e - spans[i].s) : editLen;
-    $('#clock').textContent = fmt(et) + ' / ' + fmt(editLen);
+    $('#clock').textContent = fmt(nowD()) + ' / ' + fmt(outLen());
     if (!scrubbing) $('#scrub').value = et;
   } else {
     $('#clock').textContent = fmt(t) + ' / ' + fmt(rawTotal);
@@ -1900,7 +1901,7 @@ $('#bAuto').onclick = async () => {
 // ================= 封面 =================
 let CV_ST = null, cvSel = null, cvTimer = null;
 $('#tCover').onclick = () => { showTab('cover'); loadCovers(); };
-const cimg = (f, tm) => '/cimg/' + encodeURI(f.replace(/^covers\//, '')) + '?t=' + Math.round((tm || 0) * 1000);
+const cimg = (f, tm) => '/cimg/' + encodeURI(f.replace(/\\/g, '/').replace(/^covers\//, '')) + '?t=' + Math.round((tm || 0) * 1000);
 async function loadCovers() {
   const saved = CV_ST && CV_ST.saved;
   CV_ST = await (await fetch('/api/covers')).json(); CV_ST.saved = saved;
@@ -1924,8 +1925,10 @@ function renderCovers() {
         <button id="cSave" class="primary">💾 存成封面</button><button id="cDup">⧉ 複製一份來改</button>
         <span id="cMsg" style="font-size:12.5px;color:var(--dim)"></span></div></div>
       <div>
-        <label>主標（大字）</label><input type="text" class="main" id="cMain" value="${esc2(sp.main)}">
+        <label>版型</label><div class="pills2" id="cTpl">${Object.entries(S.tpls || {}).map(([k, n]) => `<button data-tpl="${k}" class="${k === (sp.tpl || 'classic') ? 'on' : ''}">${n}</button>`).join('')}</div>
+        <label>主標（大字，打空格就在那裡換行）</label><input type="text" class="main" id="cMain" value="${esc2(sp.main)}">
         <label>上標（小字）</label><input type="text" id="cTop" value="${esc2(sp.top)}">
+        ${sp.tpl === 'price' ? `<label>大數字（自動抓影片裡最高的金額，請確認對不對）</label><input type="text" id="cNum" value="${esc2(sp.num || '')}">` : ''}
         <label>紅色標籤（可留空）</label><input type="text" id="cTag" value="${esc2(sp.tag)}">
         ${S.titles.length > 1 ? `<label>AI 建議的標題（點一下套用）</label><div class="sug">${S.titles.map((t, i) => `<button data-ti="${i}">${esc2(t.main)}</button>`).join('')}</div>` : ''}
         <label>畫面</label><div class="frs">${S.frames.map(f => `<img src="${cimg(f.file)}" data-f="${esc2(f.file)}" class="${f.file === sp.frame ? 'on' : ''}">`).join('')}
@@ -1938,6 +1941,7 @@ function renderCovers() {
   }
   $('#coverPane').innerHTML = h; bindCover();
 }
+const coverMore = sp => (CV_ST.products || []).map(p => p.path).filter(p => p !== sp.product).slice(0, 2);
 function curSpec() { const v = CV_ST.variants.find(x => x.id === cvSel); return v ? { ...v.spec } : null; }
 async function reRender(spec, newId) {
   const m = $('#cMsg'); if (m) m.textContent = '排版中…';
@@ -1967,13 +1971,18 @@ function bindCover() {
     const sp = curSpec(); if (!sp) return;
     const t = e.target.closest('[data-ti]'); if (t) { Object.assign(sp, CV_ST.titles[+t.dataset.ti]); return reRender(sp); }
     const f = e.target.closest('[data-f]'); if (f) { sp.frame = f.dataset.f; return reRender(sp); }
-    const p = e.target.closest('[data-p]'); if (p) { sp.product = p.dataset.p || null; return reRender(sp); }
+    const p = e.target.closest('[data-p]'); if (p) { sp.product = p.dataset.p || null; sp.more = coverMore(sp); return reRender(sp); }
+    const tp = e.target.closest('[data-tpl]'); if (tp) {
+      sp.tpl = tp.dataset.tpl; if (!sp.num) sp.num = CV_ST.num || '';
+      if (!sp.product && ['rank', 'versus', 'circle'].includes(sp.tpl) && (CV_ST.products || []).length) sp.product = CV_ST.products[0].path;
+      sp.more = coverMore(sp); return reRender(sp);
+    }
     const s = e.target.closest('[data-s]'); if (s && s.closest('#cStyle')) { sp.style = s.dataset.s; return reRender(sp); }
     const l = e.target.closest('[data-l]'); if (l) { sp.layout = l.dataset.l; return reRender(sp); }
   };
-  ['#cMain', '#cTop', '#cTag'].forEach(id => on(id, 'input', () => {
+  ['#cMain', '#cTop', '#cTag', '#cNum'].forEach(id => on(id, 'input', () => {
     clearTimeout(cvTimer);
-    cvTimer = setTimeout(() => { const sp = curSpec(); sp.main = $('#cMain').value; sp.top = $('#cTop').value; sp.tag = $('#cTag').value; reRender(sp); }, 700);
+    cvTimer = setTimeout(() => { const sp = curSpec(); sp.main = $('#cMain').value; sp.top = $('#cTop').value; sp.tag = $('#cTag').value; if ($('#cNum')) sp.num = $('#cNum').value; reRender(sp); }, 700);
   }));
   on('#cDup', 'click', () => reRender(curSpec(), true));
   on('#cNow', 'click', async () => {
@@ -3096,10 +3105,10 @@ const tls = $('#tls'), tlc = $('#tlc'), stripImg = new Image();
 jget('/api/peaks').then(p => { PEAKS = p; tlSig = ''; }).catch(() => { });
 const zToP = z => .6 * Math.pow(400, z / 100), pToZ = p => 100 * Math.log(p / .6) / Math.log(400);
 function setZoom(p, anchorX) {
-  const W = tls.clientWidth, et = anchorX != null ? (tls.scrollLeft + anchorX) / PPS : rawToEdit(v.currentTime), x = anchorX != null ? anchorX : Math.min(W * .5, Math.max(40, et * PPS - tls.scrollLeft));
-  PPS = Math.max(.6, Math.min(240, p)); $('#zR').value = pToZ(PPS); tlc.style.width = Math.max(W, editLen * PPS + W * .4) + 'px'; tls.scrollLeft = et * PPS - x; tlSig = '';
+  const W = tls.clientWidth, et = anchorX != null ? (tls.scrollLeft + anchorX) / PPS : nowD(), x = anchorX != null ? anchorX : Math.min(W * .5, Math.max(40, et * PPS - tls.scrollLeft));
+  PPS = Math.max(.6, Math.min(240, p)); $('#zR').value = pToZ(PPS); tlc.style.width = Math.max(W, outLen() * PPS + W * .4) + 'px'; tls.scrollLeft = et * PPS - x; tlSig = '';
 }
-const fitZoom = () => setZoom((tls.clientWidth - 30) / Math.max(1, editLen));
+const fitZoom = () => setZoom((tls.clientWidth - 30) / Math.max(1, outLen()));
 $('#zR').oninput = e => setZoom(zToP(+e.target.value)); $('#zIn').onclick = () => setZoom(PPS * 1.5); $('#zOut').onclick = () => setZoom(PPS / 1.5); $('#zFit').onclick = () => { fitZoom(); tls.scrollLeft = 0; };
 tls.addEventListener('wheel', e => { e.preventDefault(); tlUser = performance.now(); if (e.ctrlKey || e.metaKey) setZoom(PPS * (e.deltaY < 0 ? 1.2 : 1 / 1.2), e.clientX - tls.getBoundingClientRect().left); else tls.scrollLeft += e.deltaY + e.deltaX; }, { passive: false });
 tls.addEventListener('scroll', () => tlSig = '');
@@ -3112,28 +3121,49 @@ function tlItems() {
   return o;
 }
 function cvPrep(cv_, H) { const W = tls.clientWidth, d = window.devicePixelRatio || 1; if (cv_.width !== Math.round(W * d) || cv_.height !== Math.round(H * d)) { cv_.width = Math.round(W * d); cv_.height = Math.round(H * d); cv_.style.width = W + 'px'; } const g = cv_.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H); return [g, W]; }
+// ---- 成品時間：插入的片段會把後面往後推。et＝只算主影片，時間軸上畫的是成品時間 ----
+var INS = { now: null, hold: null, seen: new Set() };   // now 正在播、hold 暫停在片段中間、seen 這個位置已經播過的
+function insList(skip) {
+  const L = MARKS.filter(m => m.kind === 'insert' && m.id !== skip).map(m => ({ m, et: rawToEdit(markRaw(m)), d: +m.dur || 2 })).sort((p, q) => p.et - q.et); let s = 0;
+  L.forEach(x => { x.a = x.et + s; s += x.d; x.b = x.et + s; }); return L;
+}
+const insSum = () => MARKS.reduce((s, m) => s + (m.kind === 'insert' ? +m.dur || 2 : 0), 0), outLen = () => editLen + insSum();
+const e2d = (et, after, L) => et + (L || insList()).reduce((s, x) => s + (x.et < et - .02 || after && x.et <= et + .02 ? x.d : 0), 0);
+function d2e(t, L) { let s = 0; for (const x of L || insList()) { if (t < x.a) break; if (t < x.b) return { et: x.et, ins: x, off: t - x.a }; s += x.d; } return { et: Math.max(0, Math.min(editLen, t - s)) }; }
+const insAt = () => INS.now ? { m: INS.now.m, off: Math.min(INS.now.m.dur, INS.now.off + (performance.now() - INS.now.t0) / 1000) } : INS.hold;
+function nowD(L) { L = L || insList(); const h = insAt(), x = h && L.find(y => y.m.id === h.m.id); if (x) return x.a + h.off; const et = rawToEdit(v.currentTime); return e2d(et, false, L) + L.reduce((s, y) => s + (Math.abs(y.et - et) <= .02 && INS.seen.has(y.m.id) ? y.d : 0), 0); }
+function seekD(t) { const r = d2e(t); INS.seen.clear(); INS.hold = r.ins ? { m: r.ins.m, off: r.off } : null; const L = insList(); if (!r.ins) L.forEach(x => { if (Math.abs(x.et - r.et) < .02 && t >= x.b - .001) INS.seen.add(x.m.id); }); seekRaw(editToRaw(r.et)); }
+function dispItems() { const L = insList(); return tlItems().map(i => { if (i.ins) { const x = L.find(y => y.m.id === i.ins); return x ? { ...i, a: x.a, b: x.b } : i; } if (i.k === 'bg') return { ...i, b: outLen() }; const a = e2d(i.a, true, L); return { ...i, a, b: Math.max(a + .05, e2d(i.b, false, L)) }; }); }
+function dispClips() {                              // 主影片在插入點切開來畫
+  const L = insList(), o = []; tlClips().forEach(k => { let a = k.es; [...L.map(x => x.et).filter((t, i, z) => t > k.es + .02 && t < k.ee - .02 && z.indexOf(t) === i), k.ee].forEach(b => { const da = e2d(a, true, L); o.push({ k, s: k.s + a - k.es, a: da, b: da + b - a }); a = b; }); }); return o;
+}
 function drawTl() {
   if (!spans.length || !tls.clientWidth) return;
-  if (!PPS) { PPS = 1; const f = (tls.clientWidth - 30) / Math.max(1, editLen); setZoom(Math.max(f, Math.min(14, f * 8))); tls.scrollLeft = 0; }
-  const et = tdr && tdr.et != null ? tdr.et : rawToEdit(v.currentTime), x = et * PPS; $('#tlph').style.left = x + 'px';
-  if (!v.paused && performance.now() - tlUser > 1500) { const rel = x - tls.scrollLeft; if (rel > tls.clientWidth * .85 || rel < 0) tls.scrollLeft = x - tls.clientWidth * .15; }
-  const X0 = tls.scrollLeft, W0 = tls.clientWidth, sig = [X0, W0, PPS, editLen, spans.length, splits.length, SEL ? SEL.kind + (SEL.id || SEL.t) : '', MARKS.length, tdr ? tdr.x : ''].join();
-  if (sig === tlSig) return; tlSig = sig;
+  if (!PPS) { PPS = 1; const f = (tls.clientWidth - 30) / Math.max(1, outLen()); setZoom(Math.max(f, Math.min(14, f * 8))); tls.scrollLeft = 0; }
+  const et = tdr && tdr.et != null ? e2d(tdr.et, tdr.side === 'l') : nowD(), x = et * PPS; $('#tlph').style.left = x + 'px';
+  if ((!v.paused || INS.now) && performance.now() - tlUser > 1500) { const rel = x - tls.scrollLeft; if (rel > tls.clientWidth * .85 || rel < 0) tls.scrollLeft = x - tls.clientWidth * .15; }
+  const X0 = tls.scrollLeft, W0 = tls.clientWidth, sig = [X0, W0, PPS, editLen, spans.length, splits.length, SEL ? SEL.kind + (SEL.id || SEL.t) : '', MARKS.length, insSum(), tdr ? tdr.x : ''].join();
+  if (sig === tlSig) return; tlSig = sig; tlc.style.width = Math.max(W0, outLen() * PPS + W0 * .4) + 'px';
   // 尺規
   let [g, W] = cvPrep($('#tlr'), 24); const st = [.1, .2, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300].find(s => s * PPS >= 64) || 600; g.font = '11px Consolas,monospace'; g.fillStyle = '#7d818d'; g.strokeStyle = '#33363f'; g.beginPath();
   for (let t = Math.floor(X0 / PPS / st) * st; t * PPS < X0 + W; t += st) { const p = Math.round(t * PPS - X0) + .5; g.moveTo(p, 14); g.lineTo(p, 24); for (let q = 1; q < 5; q++) { const s = Math.round(p + q * st * PPS / 5) + .5; g.moveTo(s, 20); g.lineTo(s, 24); } g.fillText(st < 1 ? fmt(t) + '.' + Math.round(t % 1 * 10) : fmt(t), p + 4, 12); } g.stroke();
   // 影片：縮圖＋波形
   [g, W] = cvPrep($('#tlv'), 64); const sc = selClip();
-  tlClips().forEach(k => {
-    const a = k.es * PPS - X0, b = k.ee * PPS - X0; if (b < 0 || a > W) return; const w = Math.max(1, b - a - (b - a > 3 ? 1 : 0));
+  dispClips().forEach(x => {
+    const k = x.k, a = x.a * PPS - X0, b = x.b * PPS - X0; if (b < 0 || a > W) return; const w = Math.max(1, b - a - (b - a > 3 ? 1 : 0));
     g.save(); g.beginPath(); g.rect(a, 2, w, 60); g.clip(); g.fillStyle = '#23303f'; g.fillRect(a, 2, w, 60);
-    if (STRIPM) { const M = STRIPM, th = 38, tw = Math.round(M.tw * th / M.th); for (let p = a; p < b && p < W; p += tw) { if (p + tw < 0) continue; const n = Math.max(0, Math.min(M.n - 1, Math.round((offsets[k.c] + k.s + (p - a) / PPS) / M.step))); g.drawImage(stripImg, n % M.cols * M.tw, Math.floor(n / M.cols) * M.th, M.tw, M.th, p, 2, tw, th); } }
-    if (PEAKS && PEAKS.clips[k.c]) { const pk = PEAKS.clips[k.c]; g.fillStyle = '#7fa8cf'; for (let p = Math.max(a, 0); p < b && p < W; p += 2) { const r0 = k.s + (p - a) / PPS, i0 = Math.floor(r0 * 25), i1 = Math.max(i0 + 1, Math.floor((r0 + 2 / PPS) * 25)); let m = 0; for (let i = i0; i < i1; i++) if (pk[i] > m) m = pk[i]; const h = 1 + m / 99 * 19; g.fillRect(p, 61 - h, 1.4, h); } }
+    if (STRIPM) { const M = STRIPM, th = 38, tw = Math.round(M.tw * th / M.th); for (let p = a; p < b && p < W; p += tw) { if (p + tw < 0) continue; const n = Math.max(0, Math.min(M.n - 1, Math.round((offsets[k.c] + x.s + (p - a) / PPS) / M.step))); g.drawImage(stripImg, n % M.cols * M.tw, Math.floor(n / M.cols) * M.th, M.tw, M.th, p, 2, tw, th); } }
+    if (PEAKS && PEAKS.clips[k.c]) { const pk = PEAKS.clips[k.c]; g.fillStyle = '#7fa8cf'; for (let p = Math.max(a, 0); p < b && p < W; p += 2) { const r0 = x.s + (p - a) / PPS, i0 = Math.floor(r0 * 25), i1 = Math.max(i0 + 1, Math.floor((r0 + 2 / PPS) * 25)); let m = 0; for (let i = i0; i < i1; i++) if (pk[i] > m) m = pk[i]; const h = 1 + m / 99 * 19; g.fillRect(p, 61 - h, 1.4, h); } }
     g.restore(); if (sc && sc.c === k.c && sc.s === k.s) { g.strokeStyle = '#ffd400'; g.lineWidth = 2; g.strokeRect(a + 1, 3, Math.max(2, w - 2), 58); g.lineWidth = 1; }
   });
-  if (tdr && tdr.trim) { const a = Math.min(tdr.x0e, tdr.et) * PPS - X0, b = Math.max(tdr.x0e, tdr.et) * PPS - X0; g.fillStyle = tdr.grow ? '#3ecf8e88' : '#ff5d5d88'; g.fillRect(a, 2, b - a, 60); }
+  insList().forEach(x => {
+    const a = x.a * PPS - X0, b = x.b * PPS - X0; if (b < 0 || a > W) return; const w = Math.max(2, b - a - 1), on = SEL && SEL.id === x.m.id;
+    g.save(); g.beginPath(); g.rect(a, 2, w, 60); g.clip(); g.fillStyle = '#6b4c05'; g.fillRect(a, 2, w, 60); const im = insThumb(x.m); if (im) { const th = 38, tw = Math.max(8, im.naturalWidth * th / im.naturalHeight); for (let p = a; p < b && p < W; p += tw) if (p + tw > 0) g.drawImage(im, p, 2, tw, th); }
+    g.fillStyle = '#ffd400'; g.font = '12px "Microsoft JhengHei",sans-serif'; g.fillText('插入 ' + (x.m.label || ''), Math.max(a, 0) + 6, 55); g.restore(); if (on) { g.strokeStyle = '#ffd400'; g.lineWidth = 2; g.strokeRect(a + 1, 3, Math.max(2, w - 2), 58); g.lineWidth = 1; }
+  });
+  if (tdr && tdr.trim) { const l_ = tdr.side === 'l', da = e2d(tdr.x0e, l_), dm = tdr.et - tdr.x0e, a = Math.min(da, da + dm) * PPS - X0, b = Math.max(da, da + dm) * PPS - X0; g.fillStyle = tdr.grow ? '#3ecf8e88' : '#ff5d5d88'; g.fillRect(a, 2, b - a, 60); }
   // 其他軌
-  const it = tlItems().filter(i => i.b * PPS > X0 - 200 && i.a * PPS < X0 + W + 200);
+  const it = dispItems().filter(i => i.b * PPS > X0 - 200 && i.a * PPS < X0 + W + 200);
   document.querySelectorAll('.tln').forEach(L => {
     const mine = it.filter(i => i.lane === L.dataset.lane).sort((p, q) => p.a - q.a); let end = -1, pv = null; const half = new Map();
     if (L.dataset.lane !== 'sub') mine.forEach(i => { if (pv && i.a < end - .02) { if (!half.has(pv)) half.set(pv, 0); half.set(i, half.get(pv) ? 0 : 1); } if (i.b > end) { end = i.b; pv = i; } });
@@ -3152,31 +3182,32 @@ function capTick() {
   if (!w || w === capNow) { if (w && lineEl(w)) lineEl(w).classList.add('now'); return; } capNow = w; document.querySelectorAll('.cl.now').forEach(x => x.classList.remove('now')); const e = lineEl(w); if (!e) return; e.classList.add('now');
   const typing = $('#caps').contains(document.activeElement) && document.activeElement.tagName === 'INPUT'; if (!typing || !v.paused) { const r = e.getBoundingClientRect(), d = $('#caps').getBoundingClientRect(); if (r.top < d.top + 30 || r.bottom > d.bottom - 60) e.scrollIntoView({ block: 'center' }); }
 }
-const evT = e => Math.max(0, Math.min(editLen, (e.clientX - tls.getBoundingClientRect().left + tls.scrollLeft) / PPS));
+const INSTH = {}; function insThumb(m) { const a = aByKey[m.key]; if (!a || !a.thumb) return null; let i = INSTH[m.key]; if (!i) { i = INSTH[m.key] = new Image(); i.onload = () => tlSig = ''; i.src = '/athumb/' + encodeURI(a.thumb.replace(/^asset_thumbs\//, '')); } return i.complete && i.naturalWidth ? i : null; }
+const evT = e => Math.max(0, Math.min(outLen(), (e.clientX - tls.getBoundingClientRect().left + tls.scrollLeft) / PPS));
 function snapT(t, skip) {
-  let best = t, bd = 8 / PPS; const c = [rawToEdit(v.currentTime), 0, editLen]; tlClips().forEach(k => c.push(k.es)); tlItems().forEach(i => { if (i.id !== skip && i.k !== 'bg') c.push(i.a, i.b); });
+  let best = t, bd = 8 / PPS; const c = [nowD(), 0, outLen()]; dispClips().forEach(k => c.push(k.a)); dispItems().forEach(i => { if (i.id !== skip && i.k !== 'bg') c.push(i.a, i.b); });
   c.forEach(x => { const d = Math.abs(x - t); if (d < bd) { bd = d; best = x; } }); const on = best !== t; $('#tlsnap').style.display = on ? 'block' : 'none'; $('#tlsnap').style.left = best * PPS + 'px'; return best;
 }
-function edgeAt(e) { const x = e.clientX - tls.getBoundingClientRect().left + tls.scrollLeft; let r = null; for (const k of tlClips()) { const a = k.es * PPS, b = k.ee * PPS; if (b < x - 8) continue; if (a > x + 8) break; if (b - a < 14) continue; if (x >= a - 1 && x < a + 6) return { k, side: 'l' }; if (x > b - 7 && x <= b) r = { k, side: 'r' }; } return r; }
+function edgeAt(e) { const x = e.clientX - tls.getBoundingClientRect().left + tls.scrollLeft; let r = null; const L = insList(); for (const k of tlClips()) { const a = e2d(k.es, true, L) * PPS, b = e2d(k.ee, false, L) * PPS; if (b < x - 8) continue; if (a > x + 8) break; if (b - a < 14) continue; if (x >= a - 1 && x < a + 6) return { k, side: 'l' }; if (x > b - 7 && x <= b) r = { k, side: 'r' }; } return r; }
 $('#tlv').addEventListener('pointermove', e => { if (!tdr) $('#tlv').style.cursor = edgeAt(e) ? 'ew-resize' : 'pointer'; });
 tls.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !spans.length) return; HOT = 'tl'; tlUser = performance.now(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   const tb = e.target.closest('.tb'), isV = e.target === $('#tlv'); if (e.clientY > tls.getBoundingClientRect().top + tlc.offsetHeight) return;
   if (tb) {
     e.preventDefault(); const k = tb.dataset.k, id = tb.dataset.id; if (k === 'bg') return openTab('music'); if (k === 'vo') return voOpen(id);
-    selectItem({ kind: k === 'sub' || k === 'pl' ? k : 'mk', id }); const a = +tb.dataset.a, b = +tb.dataset.b, cur_ = rawToEdit(v.currentTime); if (cur_ < a || cur_ >= b) seekRaw(editToRaw(a + .02));
+    selectItem({ kind: k === 'sub' || k === 'pl' ? k : 'mk', id }); const a = +tb.dataset.a, b = +tb.dataset.b, cur_ = nowD(); if (INS.now) { v.pause(); stopIns(); } if (cur_ < a || cur_ >= b) seekD(a + .02);
     if (k === 'sub') { const x = lineEl(id); if (x) x.scrollIntoView({ block: 'center' }); return; }
     tdr = { el: tb, k, id, a, b, x: 0, px: e.clientX, side: e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : '' }; tls.setPointerCapture(e.pointerId); return;
   }
   const ed = isV && edgeAt(e);
   if (ed) { e.preventDefault(); v.pause(); SEL = { kind: 'clip', c: ed.k.c, t: (ed.k.s + ed.k.e) / 2 }; renderInsp(); const lim = rawSpans().filter(s => s.c === ed.k.c); tdr = { trim: true, k: ed.k, side: ed.side, x0e: ed.side === 'l' ? ed.k.es : ed.k.ee, et: ed.side === 'l' ? ed.k.es : ed.k.ee, px: e.clientX, x: 0,
     lo: ed.side === 'l' ? Math.max(0, ...lim.filter(s => s.e <= ed.k.s + .001).map(s => s.e)) : ed.k.s + .05, hi: ed.side === 'r' ? Math.min(clipDur(ed.k.c), ...lim.filter(s => s.s >= ed.k.e - .001).map(s => s.s)) : ed.k.e - .05 }; tls.setPointerCapture(e.pointerId); return; }
-  const t = evT(e); if (isV) { const k = clipAt(t); SEL = { kind: 'clip', c: k.c, t: (k.s + k.e) / 2 }; renderInsp(); } else if (e.target !== $('#tlr')) selectItem(null);
-  v.pause(); seekRaw(editToRaw(t)); tdr = { scrub: true, x: 0 }; tls.setPointerCapture(e.pointerId);
+  const dt = evT(e), at_ = d2e(dt), t = at_.et; if (typeof stopIns === 'function') stopIns(); if (isV && at_.ins) selectItem({ kind: 'mk', id: at_.ins.m.id }); else if (isV) { const k = clipAt(t); SEL = { kind: 'clip', c: k.c, t: (k.s + k.e) / 2 }; renderInsp(); } else if (e.target !== $('#tlr')) selectItem(null);
+  v.pause(); seekD(dt); tdr = { scrub: true, x: 0 }; tls.setPointerCapture(e.pointerId);
 });
 tls.addEventListener('pointermove', e => {
   if (!tdr) return; tdr.x = e.clientX;
-  if (tdr.scrub) { seekRaw(editToRaw(evT(e))); return; }
+  if (tdr.scrub) { seekD(evT(e)); return; }
   const d = (e.clientX - tdr.px) / PPS;
   if (tdr.trim) {
     let raw = (tdr.side === 'l' ? tdr.k.s : tdr.k.e) + d; raw = Math.max(tdr.lo, Math.min(tdr.hi, raw)); tdr.raw = raw; tdr.et = tdr.x0e + raw - (tdr.side === 'l' ? tdr.k.s : tdr.k.e); tdr.grow = tdr.side === 'l' ? raw < tdr.k.s : raw > tdr.k.e;
@@ -3187,18 +3218,24 @@ tls.addEventListener('pointermove', e => {
   else { const s1 = snapT(Math.max(0, tdr.a + d), tdr.id), s2 = snapT(tdr.a + d + len, tdr.id) - len; a = Math.max(0, Math.abs(s1 - tdr.a - d) > 1e-6 ? s1 : s2); b = a + len; }
   tdr.na = a; tdr.nb = b; tdr.el.style.left = a * PPS + 'px'; tdr.el.style.width = Math.max(10, (b - a) * PPS - 1) + 'px'; $('#tlHint').textContent = `${fmt(a)}.${Math.floor(a % 1 * 10)}　長度 ${(b - a).toFixed(1)} 秒`;
 });
+const insAs = m => { const a = m && m.video && aByKey[m.key]; return a ? a.dur : 0; };
 async function tlUp() {
   const d = tdr; if (!d) return; $('#tlsnap').style.display = 'none'; $('#tlHint').textContent = '';
   if (d.trim) { tdr = null; if (d.raw === undefined) return; const k = d.k, e0 = d.side === 'l' ? k.s : k.e; tlSig = ''; if (Math.abs(d.raw - e0) < .02) return; const a = Math.min(d.raw, e0), b = Math.max(d.raw, e0); await (d.grow ? openRange(k.c, a, b) : cutRange(k.c, a, b)); SEL = { kind: 'clip', c: k.c, t: (Math.max(k.s, d.side === 'l' ? d.raw : k.s) + Math.min(k.e, d.side === 'r' ? d.raw : k.e)) / 2 }; renderInsp(); tlSig = ''; return; }
   if (d.scrub || !d.mv) { tdr = null; tlSig = ''; return; }
-  const len = Math.round((d.nb - d.na) * 10) / 10, raw = editToRaw(d.na), [c, ct] = clipTime(raw), p = { c, t: Math.round(ct * 100) / 100 };
+  const im = MARKS.find(m => m.id === d.id && m.kind === 'insert'), S = insAs(im); 
+  if (im && d.side) {                               // 插入的片段：右邊改結尾，左邊改開頭，位置不動
+    const full = S || 600, ss = d.side === 'l' ? Math.max(0, Math.min((im.ss || 0) + d.na - d.a, (im.ss || 0) + im.dur - .3)) : im.ss || 0, dl = im.video ? Math.min(full - ss, d.side === 'l' ? im.dur - (ss - (im.ss || 0)) : d.nb - d.na) : d.nb - d.na;
+    try { await saveSel({ ss: Math.round(ss * 100) / 100, dur: Math.max(.3, Math.floor(dl * 10 + .001) / 10) }); } finally { tdr = null; tlSig = ''; } return;
+  }
+  const L_ = insList(im && im.id), ea = d2e(d.na, L_).et, eb = d2e(d.nb, L_).et, len = Math.round((eb - ea) * 10) / 10, raw = editToRaw(ea), [c, ct] = clipTime(raw), p = { c, t: Math.round(ct * 100) / 100 };
   try { if (d.side === 'r') await saveSel({ dur: len }); else { if (d.k === 'pl') p.pid = nearestPid(raw); if (d.side === 'l') p.dur = len; await saveSel(p); } } finally { tdr = null; tlSig = ''; }
 }
 tls.addEventListener('pointerup', tlUp); tls.addEventListener('pointercancel', () => { tdr = null; tlSig = ''; });
 tls.addEventListener('dblclick', e => { const b = e.target.closest('.tb'); if (!b) return; if (b.dataset.k === 'sub') { if (CUR !== 'caps' || CAPMODE !== 'text') setCapMode('text'); const x = lineEl(b.dataset.id); if (x) x.querySelector('input').focus(); } else if (b.dataset.k === 'tx' && $('#inTx')) $('#inTx').focus(); });
 tls.addEventListener('dragover', e => { if ([...e.dataTransfer.types].some(t => /va-asset|va-sfx/.test(t))) { e.preventDefault(); $('#tlsnap').style.display = 'block'; $('#tlsnap').style.left = evT(e) * PPS + 'px'; } });
 tls.addEventListener('dragleave', () => $('#tlsnap').style.display = 'none');
-tls.addEventListener('drop', async e => { e.preventDefault(); $('#tlsnap').style.display = 'none'; const t = evT(e), k = e.dataTransfer.getData('text/va-asset'), s = e.dataTransfer.getData('text/va-sfx'); v.currentTime = editToRaw(t); if (k) placeNow(k); else if (s) addSfx(s); });
+tls.addEventListener('drop', async e => { e.preventDefault(); $('#tlsnap').style.display = 'none'; const t = d2e(evT(e)).et, k = e.dataTransfer.getData('text/va-asset'), s = e.dataTransfer.getData('text/va-sfx'); v.currentTime = editToRaw(t); if (k) placeNow(k); else if (s) addSfx(s); });
 
 // ===================================================================
 //  字卡、音效面板
@@ -3298,16 +3335,16 @@ document.addEventListener('keydown', e => {
   else if (k === 'delete' || k === 'backspace') { stop(); delSel(); }
   else if (k === 'arrowleft' || k === 'arrowright') { stop(); v.pause(); seekRaw(editToRaw(Math.max(0, Math.min(editLen - .03, rawToEdit(v.currentTime) + (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30) + .001)))); }
   else if (k === 'arrowup' || k === 'arrowdown') { stop(); jumpCut(k === 'arrowdown' ? 1 : -1); }
-  else if (k === 'home') { stop(); seekRaw(editToRaw(0)); tls.scrollLeft = 0; } else if (k === 'end') { stop(); seekRaw(editToRaw(editLen - .05)); }
+  else if (k === 'home') { stop(); seekRaw(editToRaw(0)); tls.scrollLeft = 0; } else if (k === 'end') { stop(); seekD(Math.max(0, outLen() - .05)); }
   else if (k === 'escape') { SEL = null; capPick.clear(); renderInsp(); renderCaps(); tlSig = ''; closeQp(); $('#expDlg').style.display = 'none'; }
 }, true);
-function jumpCut(d) { const et = rawToEdit(v.currentTime), a = tlClips().map(k => k.es), x = d > 0 ? a.find(t => t > et + .05) : [...a].reverse().find(t => t < et - .05); if (x !== undefined) { v.pause(); seekRaw(editToRaw(x + .001)); const p = x * PPS; if (p < tls.scrollLeft || p > tls.scrollLeft + tls.clientWidth) tls.scrollLeft = p - tls.clientWidth * .3; } }
+function jumpCut(d) { const et = rawToEdit(v.currentTime), a = tlClips().map(k => k.es), x = d > 0 ? a.find(t => t > et + .05) : [...a].reverse().find(t => t < et - .05); if (x !== undefined) { v.pause(); seekRaw(editToRaw(x + .001)); const p = e2d(x, true) * PPS; if (p < tls.scrollLeft || p > tls.scrollLeft + tls.clientWidth) tls.scrollLeft = p - tls.clientWidth * .3; } }
 $('#bPrev').onclick = () => jumpCut(-1); $('#bNext').onclick = () => jumpCut(1);
 
 // ---------- 輸出 ----------
 $('#bExport').onclick = async () => {
   $('#expDlg').style.display = 'flex'; $('#bExport').blur(); const f = OUT && OUT.final;
-  $('#exInfo').innerHTML = `長度 ${fmt(editLen)}，${$('#brandSel').value ? '品牌「' + esc2($('#brandSel').value) + '」' : '<b style="color:#ffb84d">還沒選品牌，不會加 Logo 和結尾卡</b>'}，${$('#subOn').checked ? '有字幕' : '不上字幕'}${f ? `<br>${f.outdated ? '上次輸出之後你又改過，需要重新輸出。' : '目前的成品已經是最新的。'}` : ''}`;
+  $('#exInfo').innerHTML = `長度 ${fmt(outLen())}，${$('#brandSel').value ? '品牌「' + esc2($('#brandSel').value) + '」' : '<b style="color:#ffb84d">還沒選品牌，不會加 Logo 和結尾卡</b>'}，${$('#subOn').checked ? '有字幕' : '不上字幕'}${f ? `<br>${f.outdated ? '上次輸出之後你又改過，需要重新輸出。' : '目前的成品已經是最新的。'}` : ''}`;
   expSync(); if ($('#bFinish').disabled) return; $('#exChk').innerHTML = '<span class="dimt">檢查中…</span>';
   try { if (!ST) await loadStudio(); await runStudio('precheck'); const L = (ST.precheck.items || []).filter(x => x.lv !== 'info'); $('#exChk').innerHTML = L.length ? `<div class="chkl">${L.map(x => `<div>⚠️ ${esc2(x.msg)}${x.c != null && x.t != null ? ` <a data-go="${x.c},${x.t}">去看</a>` : ''}</div>`).join('')}</div>` : '<span style="color:var(--ok)">檢查過了，沒有問題</span>'; } catch (e) { $('#exChk').textContent = ''; }
 };

@@ -584,7 +584,7 @@ def main():
         fc.append(f"{vsrc}{af0}[a{b}]")
     idx = nxt
     import insert
-    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, os.path.join(work, "_body_short.mp4" if short else "_body.mp4"), W, H, fps, sfx_root(style), lambda x: print(x, flush=True))]
+    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, os.path.join(work, "_body_short.mp4" if short else "_body.mp4"), W, H, fps, sfx_root(style), lambda x: print(x, flush=True), not short)]
     if cuts:
         print(f"  插入片段：{len(cuts)} 個，成品多 {sum(x[2] for x in cuts):.1f} 秒", flush=True)
     ins_at = [(t, d, m) for t, _, d, m in cuts]

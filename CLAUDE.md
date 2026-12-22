@@ -31,7 +31,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | claude_pack.py | 「交給 Claude」的匯出、解析、套用、還原 |
 | claude_call.py | 從軟體呼叫 Claude：背景執行 claude -p（不給工具、只傳文字、拿掉 API 金鑰），帳號 2 用 ~/.claude-videoai-2 |
 | motion.py | B 畫面動畫：num、rank、bars、list |
-| cover.py | 封面與封面風格字卡 |
+| cover.py | 封面與封面風格字卡。版型在 TPLS、render_tpl（spec.tpl），主標的空格是換行，spec.num 是天價數字，spec.more 是其他商品 |
 | automarks.py、brand_id.py、learn.py | 品牌標籤、品牌判斷、學習 |
 | ai_tools.py | 本機 AI 工具的安裝、啟動、呼叫：HyperFrames、ComfyUI（Z-Image、ACE-Step 1.5、MiniMax H3）、VoiceStudio |
 | aigen.py | 專案端：排隊製作圖片、影片、配樂、動畫、配音，輸出時換聲音（voice_filters） |
@@ -61,7 +61,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - marks.json：字卡、音效、標籤、片頭。placements.json：素材位置。
 - claude\out.txt：放進 Claude 的回答，剪輯器會自動讀出來等使用者按套用。claude\undo：每次套用前的備份，最多 10 步。
 - config\claude.json：選用的帳號與模型。config\claude_usage.json：用量紀錄。
-- marks.json 的 kind=insert：主影片停住播一段（key 是素材、ss 從第幾秒、dur、vol、sfx）。finish.py 把主體切開後用 concat 接起來，時間軸只標位置、不會變寬。
+- marks.json 的 kind=insert：主影片停住播一段（key 是素材、ss 從第幾秒、dur、vol、sfx）。finish.py 把主體切開後用 concat 接起來。時間軸畫的是成品時間（插入會把後面往後推）：index.html 的 e2d、d2e、nowD、seekD 換算，存檔的 c、t 和 et 仍然只算主影片。播放狀態在 INS。
 - placements.json 的 vol、duck：蓋在畫面上的影片原音，和講話聲音剩多少。
 - work\ai\src_<id>：選片段用的長影片來源（同名檔案是原檔，資料夾是分析結果），使用者可以在插入視窗刪除。
 - YouTube 網址不做直接下載（違反 YouTube 條款），由使用者自己存檔再丟進來。

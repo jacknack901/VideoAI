@@ -655,7 +655,7 @@ def precheck(ctx, asset_root):
         o = mark_time(spans, m["c"], m["t"])
         if m["kind"] == "sfx" and not os.path.exists(sound_path(asset_root, m.get("p"))):
             add("err", f"找不到音效檔：{m.get('p')}", m["c"], m["t"])
-        if m["kind"] in ("sfx", "text", "insert") and o is None:
+        if m["kind"] in ("sfx", "text") and o is None:
             add("warn", f"「{m.get('text') or m.get('label') or os.path.basename((m.get('p') or '').replace(chr(92), '/'))}」放在被剪掉的地方，成品不會出現", m["c"], m["t"])
         if m["kind"] == "text" and o is not None:
             cards.append((o, o + float(m.get("dur", 2)), m))

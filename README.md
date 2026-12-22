@@ -49,6 +49,8 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 1. 在主電腦的工作台按「遠端連線」，設定密碼後開啟。Windows 防火牆詢問時，勾「私人網路」再允許。
 2. 在另一台電腦的瀏覽器打開畫面上的網址，輸入密碼。
 
+另一台打不開網址時，在主電腦執行「修復遠端連線.bat」。它會停用擋住 Python 的防火牆規則，並放行 9760 到 9799 給同一個網路和 Tailscale 的電腦。
+
 在外面使用時，兩台都要裝 Tailscale。不要在路由器開放連接埠。同一個網路內的連線沒有加密，請不要在公用 Wi-Fi 直接使用。
 
 ## 移除

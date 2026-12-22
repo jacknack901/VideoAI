@@ -263,15 +263,16 @@ loadAI();
 // ===================================================================
 //  插入片段：迷因、動畫、圖片（插進去＝主影片停住；蓋上去＝聲音繼續）
 // ===================================================================
-let IN = { mode: 'insert', how: null, pos: null, q: '', say: '', url: '', keep: true, up: null, upN: '', busy: '', err: '' }, MEME = null, IDEA = null;
+let IN = { mode: 'insert', how: null, pos: null, q: '', say: '', url: '', keep: true, up: null, upN: '', ask: null, busy: '', err: '' }, MEME = null, IDEA = null;
 document.body.insertAdjacentHTML('beforeend', '<div id="insDlg"><div class="box"></div></div>');
 $('#qT').insertAdjacentHTML('beforebegin', `<button id="qI" class="ghost" title="在播放頭插入迷因、動畫或圖片（I）"><svg viewBox="0 0 24 24"><rect x="9" y="5" width="6" height="14" rx="1"/><path d="M4 8v8M20 8v8M12 9.5v5M9.8 12h4.4"/></svg>插入</button>`);
 const inPos = () => {           // 對齊最近的一句話結尾，不會插在講到一半的地方
   const et = rawToEdit(v.currentTime); let best = null;
   (SUBS.lines || []).filter(l => l.w0).forEach(l => { const a = rawToEdit(offsets[l.c] + l.s), d = Math.abs(a - et); if (d < 1.5 && (!best || d < best.d)) best = { d, c: l.c, t: Math.max(0, l.s - .04) }; });
+  if (editLen - et < 1.5 && (!best || editLen - et <= best.d) && spans.length) { const z = spans[spans.length - 1]; return { c: z.c, t: Math.round(z.e * 100) / 100 }; }      // 靠近片尾就接在最後面
   const p = nowPos(); return best ? { c: best.c, t: Math.round(best.t * 100) / 100, pid: p.pid } : p; };
 async function openIns() {
-  v.pause(); stopIns(); IN.pos = nowPos(); IN.snap = inPos(); IN.how = null; IN.err = ''; IN.up = null; IDEA = null; $('#insDlg').style.display = 'flex'; drawIns();
+  v.pause(); stopIns(); IN.pos = nowPos(); IN.snap = inPos(); IN.how = null; IN.err = ''; IN.up = null; IN.ask = null; IDEA = null; $('#insDlg').style.display = 'flex'; drawIns();
   if (!AI) loadAI().then(drawIns); try { await loadSrc(); MEME = await jget('/api/memes'); } catch (e) { MEME = { items: [] }; } drawIns();
 }
 const closeIns = () => { $('#insDlg').style.display = 'none'; };
@@ -284,14 +285,19 @@ function drawIns() {
     <p class="dimt" style="margin:0 0 12px">在 ${fmt(et)}${l && IN.mode === 'insert' ? `，「${esc2(l.text)}」講完之後` : ''}</p>
     <div class="ipick"><button data-in="m-insert" class="${IN.mode === 'insert' ? 'on' : ''}"><b>插進去</b><small>影片停一下，播完再繼續講</small></button><button data-in="m-cover" class="${IN.mode === 'cover' ? 'on' : ''}"><b>蓋在畫面上</b><small>你的聲音繼續，畫面換掉</small></button></div>`;
   if (IN.busy) h += `<div class="ind" style="margin-top:20px"><i></i></div><p style="text-align:center">${esc2(IN.busy)}</p><div style="text-align:center"><button data-in="stop">取消</button></div>`;
-  else {
+  else if (IN.ask) {
+    const k = IN.ask, left = Math.max(0, tlTotal() - et);
+    h += `<h4 style="margin-top:14px">${esc2(k.name)}${k.dur ? ` <small class="dimt">全長 ${lenZh(k.dur)}</small>` : ''}</h4>${IN.err ? `<p class="warn">${esc2(IN.err)}</p>` : ''}
+      <div class="ipick big"><button data-in="whole"><b>整支放進去</b><small>${IN.mode === 'insert' ? `從頭播到尾${k.dur ? `，成品會多 ${lenZh(k.dur)}` : ''}` : `從頭蓋到尾${k.dur > left + .5 ? `，但後面只剩 ${lenZh(left)}，超過的不會播。想整支播完請選上面的「插進去」` : ''}`}</small></button><button data-in="part"><b>選片段</b><small>打開整支影片，只挑要用的部分</small></button></div>
+      <p class="dimt">放進去之後，還是可以在右邊改長度。</p><div class="rw"><button data-in="unask">‹ 換一個檔案</button></div>`;
+  } else {
     h += `<div class="ipick big"><button data-in="h-web" class="${IN.how === 'web' ? 'on' : ''}"><b>我自己找</b><small>上網找、選檔案，或用迷因庫</small></button><button data-in="h-auto" class="${IN.how === 'auto' ? 'on' : ''}"><b>幫我處理</b><small>看前後幾句，提幾個點子給你選</small></button></div>${IN.err ? `<p class="warn">${esc2(IN.err)}</p>` : ''}`;
     if (IN.how === 'web') {
       const q = IN.q.trim().toLowerCase(), it = (MEME ? MEME.items : []).filter(x => !q || x.f.toLowerCase().includes(q)), as = A.assets.filter(a => !a.motion && (!q || (a.user_title || a.title || a.file).toLowerCase().includes(q)));
       h += `<input type="text" id="inQ" placeholder="想找什麼？例：震驚、傻眼貓咪、鼓掌" value="${esc2(IN.q)}"><div class="rw web">${Object.keys(WEB).map(k => `<button data-web="${k}">${k}</button>`).join('')}</div>
-        <div id="inDrop" tabindex="0">${IN.up ? `<b>${esc2(IN.upN)}</b><br><button class="primary" data-in="useup">放進影片</button>${IN.upV ? ' <button data-in="pickup">只選其中一段</button>' : ''}` : '找到之後，把檔案或圖片拖進來<br>長影片整支丟進來也可以，再選你要的片段<br>也可以複製圖片，在這裡按 Ctrl+V<br><button data-in="file">選擇檔案</button>'}</div>
+        <div id="inDrop" tabindex="0">${IN.up ? `<b>${esc2(IN.upN)}</b><br><button class="primary" data-in="useup">放進影片</button>` : '找到之後，把檔案或圖片拖進來<br>影片丟進來後，可以整支放，也可以只選片段<br>也可以複製圖片，在這裡按 Ctrl+V<br><button data-in="file">選擇檔案</button>'}</div>
         <div class="rw"><input type="text" id="inU" placeholder="或貼上圖片、影片、GIPHY 的網址" value="${esc2(IN.url)}" style="flex:1"><button data-in="url">使用網址</button></div>
-        <label class="chk" style="margin:8px 0"><input type="checkbox" id="inK" ${IN.keep ? 'checked' : ''}> 存進迷因庫，下一支影片也能用</label><input type="file" id="inF" accept="image/*,video/*" hidden>
+        <label class="chk" style="margin:8px 0"><input type="checkbox" id="inK" ${IN.keep ? 'checked' : ''}> 存進迷因庫，下一支影片也能用（1 分鐘以內的影片）</label><input type="file" id="inF" accept="image/*,video/*" hidden>
         ${SRCS.length ? `<h4>選過片段的長影片</h4>${SRCS.map(x => `<div class="sfi"><button class="primary" data-sro="${x.id}">選片段</button><span class="nm">${esc2(x.name)}</span><small>${fmt(x.dur)}，${x.mb} MB</small><button data-srd="${x.id}">刪除</button></div>`).join('')}` : ''}<h4>迷因庫 <small class="dimt">${MEME ? MEME.items.length : '…'} 個</small> <button data-in="open" style="height:26px">打開資料夾</button></h4>${it.length ? `<div class="igrid">${it.slice(0, 60).map(x => `<div class="iw"><button data-lib="${esc2(x.f)}" title="${esc2(x.n)}">${x.v ? `<video src="/meme?f=${encodeURIComponent(x.f)}#t=0.3" muted loop playsinline preload="metadata"></video>` : `<img src="/meme?f=${encodeURIComponent(x.f)}" loading="lazy">`}<span>${esc2(x.n)}</span></button>${x.v ? `<button class="pkb" data-pk="lib:${esc2(x.f)}" data-n="${esc2(x.n)}">選片段</button>` : ''}</div>`).join('')}</div>` : '<p class="dimt">還沒有。從上面加進來的會存在這裡，也可以直接把檔案丟進資料夾。</p>'}
         ${as.length ? `<h4>這支影片的素材</h4><div class="igrid">${as.slice(0, 40).map(a => `<div class="iw"><button data-as="${a.key}" title="${esc2(a.file)}">${a.thumb ? `<img src="/athumb/${encodeURI(a.thumb.replace(/^asset_thumbs\//, ''))}" loading="lazy">` : ''}<span>${esc2(a.user_title || a.title || a.file)}</span></button>${a.type === 'video' ? `<button class="pkb" data-pk="asset:${a.key}" data-n="${esc2(a.user_title || a.title || a.file)}">選片段</button>` : ''}</div>`).join('')}</div>` : ''}`;
     } else if (IN.how === 'auto') {
@@ -311,26 +317,32 @@ async function inRun(kind, p, msg, done) {
     inJob = null; IN.busy = ''; if (j.state !== 'done') { IN.err = j.msg; post2('/api/ai_dismiss'); return drawIns(); } return done(j.result);
   }
 }
+const lenZh = d => { d = Math.round(d * 10) / 10; return d < 60 ? `${d} 秒` : `${Math.floor(d / 60)} 分 ${Math.round(d % 60)} 秒`; };
+const tlTotal = () => typeof editLen === 'number' && editLen > 0 ? editLen : 1e9;
+// 影片：問要整支放還是選片段。迷因庫和素材裡 6 秒以內的直接放（縮圖角落仍有「選片段」）
+const askVid = (src, name, dur) => { IN.ask = { src, name, dur: dur || 0 }; IN.err = ''; drawIns(); };
+const inTile = (src, name, dur) => dur > 6 ? askVid(src, name, dur) : inPut(src, { whole: true });
 const inPut = (src, o) => { const at = IN.mode === 'insert' ? IN.snap : IN.pos; return inRun('insert', { src, mode: IN.mode, ...at, keep: IN.keep, ...o }, '放進影片…', async r => {
   closeIns(); await loadAssets();
   if (r.mode === 'insert') { const m = await saveMark(r.mark); selectItem({ kind: 'mk', id: m.id }); seekRaw(Math.max(0, offsets[r.mark.c] + r.mark.t - .9)); tlSig = ''; toast(`插好了，成品會多 ${r.mark.dur} 秒`); setTimeout(() => v.play().catch(() => { }), 300); }
   else { const pl = clone(A.placements.find(x => x.key === r.key)), set = async p => { await post2('/api/placement_set', { key: r.key, pl: p }); await loadAssets(); ovlKey = null; tlSig = ''; }; pushAction('蓋上片段', () => set(null), () => set(pl)); ovlKey = null; tlSig = ''; selectItem({ kind: 'pl', id: r.key }); toast('放好了，右邊可以調長度和原音'); }
 }); };
-async function inFile(f) { if (!f) return; IN.busy = '讀取檔案…'; drawIns(); const n = f.name && /\.\w+$/.test(f.name) ? f.name : 'x.' + ((f.type || 'image/png').split('/')[1] || 'png').replace('jpeg', 'jpg').replace('quicktime', 'mov'), r = await fetch('/api/ins_upload?name=' + encodeURIComponent(n), { method: 'POST', body: f }).then(x => x.json()).catch(() => ({ error: '檔案讀不進來' })); IN.busy = ''; if (r.error) IN.err = r.error; else { IN.err = ''; IN.up = r.f; IN.upV = /\.(mp4|mov|m4v|mkv|webm)$/i.test(r.f); IN.upD = IN.upV ? await fileLen(f) : 0; IN.upN = n.replace(/\.\w+$/, '') === 'x' || n.startsWith('image.') ? IN.q.trim() || '貼上的圖片' : n.replace(/\.\w+$/, ''); if (IN.upV && (!IN.upD || IN.upD > 12)) return openPick({ type: 'file', f: IN.up }, IN.upN); } drawIns(); }
-const inUrl = u => { u = u.trim(); if (!/^https?:\/\//.test(u)) { IN.err = '請貼上 http 開頭的網址'; return drawIns(); } inPut({ type: 'url', url: u }, { title: IN.q.trim() }); };
+async function inFile(f) { if (!f) return; IN.busy = '讀取檔案…'; drawIns(); const n = f.name && /\.\w+$/.test(f.name) ? f.name : 'x.' + ((f.type || 'image/png').split('/')[1] || 'png').replace('jpeg', 'jpg').replace('quicktime', 'mov'), r = await fetch('/api/ins_upload?name=' + encodeURIComponent(n), { method: 'POST', body: f }).then(x => x.json()).catch(() => ({ error: '檔案讀不進來' })); IN.busy = ''; if (r.error) IN.err = r.error; else { IN.err = ''; IN.up = r.f; IN.upV = /\.(mp4|mov|m4v|mkv|webm)$/i.test(r.f); IN.upD = IN.upV ? await fileLen(f) : 0; IN.upN = n.replace(/\.\w+$/, '') === 'x' || n.startsWith('image.') ? IN.q.trim() || '貼上的圖片' : n.replace(/\.\w+$/, ''); if (IN.upV) return askVid({ type: 'file', f: IN.up }, IN.upN, IN.upD); } drawIns(); }
+const inUrl = u => { u = u.trim(); if (!/^https?:\/\//.test(u)) { IN.err = '請貼上 http 開頭的網址'; return drawIns(); } inRun('ins_fetch', { url: u }, '下載中…', r => { const s = { type: 'file', f: r.f }, n = IN.q.trim() || r.name; return r.video && r.dur > 6 ? askVid(s, n, r.dur) : inPut(s, { title: n, whole: true }); }); };
 $('#insDlg').addEventListener('click', e => {
   if (e.target.id === 'insDlg' && !IN.busy) return closeIns(); const q = s => e.target.closest(s); let b;
   if (b = q('[data-sro]')) return showPick(b.dataset.sro); if (b = q('[data-srd]')) { if (confirm('刪除這支長影片？已經切出來的片段不受影響。')) post2('/api/ai_src_del', { id: b.dataset.srd }).then(loadSrc).then(drawIns); return; }
   if (b = q('[data-pk]')) return openPick(b.dataset.pk.startsWith('lib:') ? { type: 'lib', f: b.dataset.pk.slice(4) } : { type: 'asset', key: b.dataset.pk.slice(6) }, b.dataset.n);
   if (b = q('[data-web]')) window.open(WEB[b.dataset.web](encodeURIComponent(IN.q.trim() || '搞笑 迷因')), '_blank');
-  else if (b = q('[data-lib]')) inPut({ type: 'lib', f: b.dataset.lib }); else if (b = q('[data-as]')) inPut({ type: 'asset', key: b.dataset.as });
+  else if (b = q('[data-lib]')) { const vd = b.querySelector('video'); inTile({ type: 'lib', f: b.dataset.lib }, b.title, vd && isFinite(vd.duration) ? vd.duration : 0); }
+  else if (b = q('[data-as]')) { const a = aByKey[b.dataset.as]; inTile({ type: 'asset', key: b.dataset.as }, b.textContent.trim(), a && a.type === 'video' ? a.dur : 0); }
   else if (b = q('[data-se]')) { IN.q = b.dataset.se; IN.how = 'web'; drawIns(); }
   else if (b = q('[data-idea]')) { const x = IDEA.ideas[+b.dataset.idea]; inPut(x.type === 'lib' ? { type: 'lib', f: x.f } : x.type === 'anim' ? { type: 'anim', kind: x.kind, p: x.p } : { type: 'image', prompt: x.prompt }, { feel: x.feel }); }
   else if (b = q('[data-in]')) {
     const a = b.dataset.in; if (a === 'x') { if (IN.busy && inJob) post2('/api/ai_cancel', { id: inJob }); inJob = null; IN.busy = ''; closeIns(); }
     else if (a === 'stop') { if (inJob) post2('/api/ai_cancel', { id: inJob }); inJob = null; IN.busy = ''; drawIns(); }
     else if (a.startsWith('m-')) { IN.mode = a.slice(2); drawIns(); } else if (a.startsWith('h-')) { IN.how = a.slice(2); drawIns(); }
-    else if (a === 'file') $('#inF').click(); else if (a === 'pickup') openPick({ type: 'file', f: IN.up }, IN.upN); else if (a === 'useup') inPut({ type: 'file', f: IN.up }, { title: IN.upN }); else if (a === 'url') inUrl($('#inU').value); else if (a === 'open') post2('/api/ai_memes_open');
+    else if (a === 'file') $('#inF').click(); else if (a === 'whole') { const k = IN.ask; inPut(k.src, { title: k.name, whole: true }); } else if (a === 'part') openPick(IN.ask.src, IN.ask.name); else if (a === 'unask') { IN.ask = null; IN.up = null; IN.err = ''; drawIns(); } else if (a === 'useup') inPut({ type: 'file', f: IN.up }, { title: IN.upN }); else if (a === 'url') inUrl($('#inU').value); else if (a === 'open') post2('/api/ai_memes_open');
     else if (a === 'think') inRun('ideas', { ...IN.snap, say: IN.say }, '想點子中…', r => { IDEA = r; drawIns(); });
   }
 });
@@ -345,32 +357,54 @@ document.addEventListener('keydown', e => { if ($('#insDlg').style.display === '
 
 // ---------- 預覽：播到插入點，主影片停住，播插入的片段 ----------
 stage.insertAdjacentHTML('beforeend', '<div id="insL"><canvas width="96" height="96"></canvas><div class="m"></div></div>');
-let insNow = null, insPrev = null, insSkip = null; const insFx = new Audio();
+let insPrev = null, insWas = false; const insFx = new Audio();
 const insEt = m => rawToEdit(markRaw(m));
-function insShow(m, play) {
+function insShow(m, play, off = 0) {
   const L = $('#insL'), cv_ = L.querySelector('canvas'), M = L.querySelector('.m'); try { cv_.getContext('2d').drawImage(v, 0, 0, 96, 96); } catch (e) { }
   if (M.dataset.k !== m.key) { M.dataset.k = m.key; M.innerHTML = m.video ? `<video src="/afile?key=${m.key}" playsinline preload="auto"></video>` : `<img src="/afile?key=${m.key}">`; } M.className = 'm' + (m.alpha || !m.video ? ' in' : ''); L.style.display = 'block';
-  const vd = M.querySelector('video'); if (vd) { vd.volume = m.alpha ? 0 : Math.min(1, m.vol ?? 1); vd.currentTime = (m.ss || 0) + (play ? 0 : m.alpha ? 1.2 : .1); if (play) vd.play().catch(() => { }); else vd.pause(); }
+  const vd = M.querySelector('video'); if (vd) { vd.volume = m.alpha ? 0 : Math.min(1, m.vol ?? 1); vd.currentTime = (m.ss || 0) + (play ? off : m.alpha ? Math.max(off, 1.2) : Math.max(off, .1)); if (play) vd.play().catch(() => { }); else vd.pause(); }
 }
-function stopIns() { if (insNow) { clearTimeout(insNow.tm); insNow = null; } insFx.pause(); const L = $('#insL'), vd = L && L.querySelector('video'); if (vd) vd.pause(); if (L) L.style.display = 'none'; }
-function playIns(m) { insNow = { m }; v.pause(); insShow(m, true); if (m.sfx) { insFx.src = '/asset?p=' + encodeURIComponent(m.sfx); insFx.volume = Math.min(1, .7 * (m.vol ?? 1)); insFx.play().catch(() => { }); } insNow.tm = setTimeout(() => { stopIns(); insSkip = m.id; v.play().catch(() => { }); }, m.dur * 1000); }
+function stopIns() { if (INS.now) { clearTimeout(INS.now.tm); INS.now = null; } insFx.pause(); const L = $('#insL'), vd = L && L.querySelector('video'); if (vd) vd.pause(); if (L) { L.style.display = 'none'; L.dataset.k = ''; } }
+function playIns(m, off = 0) {
+  if (off >= m.dur - .05) off = 0; stopIns(); INS.hold = null; INS.now = { m, off, t0: performance.now() }; v.pause(); insShow(m, true, off); if (m.sfx && !off) { insFx.src = '/asset?p=' + encodeURIComponent(m.sfx); insFx.volume = Math.min(1, .7 * (m.vol ?? 1)); insFx.play().catch(() => { }); }
+  INS.now.tm = setTimeout(() => insDone(m), (m.dur - off) * 1000);
+}
+function insDone(m) {                 // 播完：同一個位置還有就接著播；後面還有主影片就繼續，片尾就停
+  stopIns(); INS.seen.add(m.id); const at = insEt(m), nx = insList().find(x => Math.abs(x.et - at) < .02 && !INS.seen.has(x.m.id)); if (nx) return playIns(nx.m);
+  insPrev = rawToEdit(v.currentTime); if (at < editLen - .08) v.play().catch(() => { }); else insWas = false;
+}
 setInterval(() => {
-  if (insNow) { if (!v.paused) stopIns(); return; }
-  const et = rawToEdit(v.currentTime), L = $('#insL');
-  if (!v.paused && mode === 'edit' && peekEnd === null) { if (L.style.display === 'block') L.style.display = 'none'; if (insPrev !== null && et >= insPrev && et - insPrev < .5) { const m = MARKS.filter(x => x.kind === 'insert' && x.id !== insSkip).find(x => { const a = insEt(x); return a >= insPrev && a < et || a === et; }); if (m) { insPrev = et; return playIns(m); } } if (insSkip) { const m = MARKS.find(x => x.id === insSkip); if (!m || et > insEt(m) + .3) insSkip = null; } insPrev = et; }
-  else { insPrev = et; if (v.paused) insSkip = null; const m = v.paused && SEL && MARKS.find(x => x.id === SEL.id && x.kind === 'insert'); if (m) { const k = m.id + m.key + m.ss; if (L.style.display !== 'block' || L.dataset.k !== k) { L.dataset.k = k; insShow(m, false); } } else if (L.style.display === 'block') { L.style.display = 'none'; } }
+  if (INS.now) { if (!v.paused) stopIns(); return; }
+  const et = rawToEdit(v.currentTime), L = $('#insL'), on = !v.paused;
+  if (INS.hold && (on || Math.abs(insEt(INS.hold.m) - et) > .06 || !MARKS.some(x => x.id === INS.hold.m.id))) INS.hold = null;
+  INS.seen.forEach(id => { const m = MARKS.find(x => x.id === id); if (!m || Math.abs(et - insEt(m)) > .3) INS.seen.delete(id); });
+  // 主影片播到底會自己停下來，片尾的插入要在這時接著播
+  const end = !on && insWas && et >= editLen - .1 && mode === 'edit' && !INS.hold; insWas = on;
+  if (mode === 'edit' && peekEnd === null && (on || end)) {
+    if (L.style.display === 'block') L.style.display = 'none';
+    const lo = insPrev === null || Math.abs(et - insPrev) > .5 ? et : Math.min(insPrev, et), hit = insList().find(x => !INS.seen.has(x.m.id) && (x.et >= lo - .001 && x.et <= et + .001 || end && x.et >= editLen - .1));
+    insPrev = et; if (hit) return playIns(hit.m); return;
+  }
+  insPrev = et; const m = INS.hold ? INS.hold.m : SEL && MARKS.find(x => x.id === SEL.id && x.kind === 'insert'), off = INS.hold ? INS.hold.off : 0;
+  if (m) { const k = m.id + m.key + m.ss + '_' + off.toFixed(2); if (L.style.display !== 'block' || L.dataset.k !== k) { L.dataset.k = k; insShow(m, false, off); } } else if (L.style.display === 'block') L.style.display = 'none';
 }, 40);
-const _playPause = playPause; playPause = function () { if (insNow) { const m = insNow.m; stopIns(); selectItem({ kind: 'mk', id: m.id }); return; } return _playPause(); }; $('#bPlay').onclick = () => playPause();
+const _playPause = playPause; playPause = function () {
+  if (INS.now) { const h = insAt(); stopIns(); INS.hold = { m: h.m, off: h.off }; insWas = false; return; }
+  if (v.paused && INS.hold) return playIns(INS.hold.m, INS.hold.off);
+  if (v.paused && mode === 'edit' && rawToEdit(v.currentTime) >= editLen - .06) { const x = insList().find(y => y.et >= editLen - .1 && !INS.seen.has(y.m.id)); if (x) return playIns(x.m); INS.seen.clear(); }
+  return _playPause();
+}; $('#bPlay').onclick = () => playPause();
 const _tlItems2 = tlItems;
-tlItems = function () { const o = _tlItems2(); MARKS.forEach(m => { if (m.kind === 'insert') { const a = insEt(m); o.push({ k: 'mk', id: m.id, lane: 'img', a, b: a + m.dur, n: '插入 ' + (m.label || ''), cls: ' ins' }); } }); return o; };
+tlItems = function () { const o = _tlItems2(); MARKS.forEach(m => { if (m.kind === 'insert') { const a = insEt(m); o.push({ k: 'mk', id: m.id, ins: m.id, lane: 'img', a, b: a + m.dur, n: '插入 ' + (m.label || ''), cls: ' ins' }); } }); return o; };
 const _renderInsp2 = renderInsp;
 renderInsp = function () {
   _renderInsp2(); const box = $('#insp'), it = selItem(); if (!it) { const n = MARKS.filter(m => m.kind === 'insert').reduce((s, m) => s + m.dur, 0), e = $('#sIns'); if (e) e.remove(); if (n && $('#sLen')) $('#sLen').insertAdjacentHTML('afterend', `<span id="sIns" class="dimt">＋插入 ${n.toFixed(1)} 秒</span>`); return; }
   const o = it.o, a = it.a, ins = o.kind === 'insert', g = box.querySelector('.g'); if (!g) return;
+  const vs = ins ? o.video && aByKey[o.key] : it.kind === 'pl' && a && a.type === 'video' ? a : null; if (vs && vs.dur > 15 && $('#iDurR')) { const mx = Math.ceil(vs.dur); ['#iDurR', '#iDur'].forEach(s => { $(s).max = mx; $(s).value = o.dur; }); }
   if (ins) {
     box.querySelector('h4 span').textContent = '插入：' + (o.label || '片段'); ['#iIn', '#iOut', '#iLoop'].forEach(s => { const e = $(s); if (e) { e.previousElementSibling.remove(); e.remove(); } });
     const src = aByKey[o.key]; g.insertAdjacentHTML('beforeend', (o.video && !o.alpha ? `<span>從第幾秒</span><div class="rw"><input type="number" id="inSS" min="0" max="${src && src.dur || 600}" step="0.1" value="${o.ss || 0}"> <span class="dimt">全長 ${(src && src.dur || 0).toFixed(1)} 秒</span></div>` : '') + (o.video && !o.alpha || o.sfx ? `<span>音量</span><div class="rw"><input type="range" id="inVol" min="0" max="1.5" step="0.05" value="${o.vol ?? 1}"></div>` : ''));
-    box.querySelector('.ibot').insertAdjacentHTML('beforebegin', `<p class="tipt">播到這裡影片會停住，播完再繼續。成品會多 ${(+o.dur).toFixed(1)} 秒。時間軸上只標出位置，後面的字幕不用自己移。</p>`);
+    box.querySelector('.ibot').insertAdjacentHTML('beforebegin', `<p class="tipt">播到這裡影片會停住，播完再繼續。成品會多 ${(+o.dur).toFixed(1)} 秒。後面的影片和字幕會自動往後移。拖右邊改結尾，拖左邊改開頭。</p>`);
     if ($('#inSS')) $('#inSS').onchange = e => saveSel({ ss: Math.max(0, +e.target.value || 0) }); if ($('#inVol')) $('#inVol').onchange = e => saveSel({ vol: +e.target.value });
   } else if (it.kind === 'pl' && a && a.type === 'video' && !a.alpha) {
     g.insertAdjacentHTML('beforeend', `<span>原音</span><div class="rw"><input type="range" id="plV" min="0" max="1.5" step="0.05" value="${o.vol || 0}"></div><span>我的聲音</span><select id="plD"><option value="1" ${(o.duck ?? 1) === 1 ? 'selected' : ''}>照常</option><option value="0.15" ${o.duck > 0 && o.duck < 1 ? 'selected' : ''}>壓低</option><option value="0" ${o.duck === 0 ? 'selected' : ''}>關掉</option></select>`);
@@ -404,7 +438,7 @@ document.body.insertAdjacentHTML('beforeend', `<div id="pkDlg"><div class="box">
   <canvas id="pkO" height="70" title="整支影片。點一下跳過去"></canvas><canvas id="pkZ" height="76" title="放大。拖黃線調整起點和終點，滾輪縮放"></canvas>
   <div class="rw" id="pkF"></div></div></div>`);
 const pv = $('#pkV'), pkOpen = () => $('#pkDlg').style.display === 'flex', t1 = x => `${Math.floor(x / 60)}:${(x % 60).toFixed(1).padStart(4, '0')}`;
-const openPick = (src, name) => inRun('src_open', { src, name }, '讀取影片…', r => { IN.up = null; loadSrc(); showPick(r.id); });
+const openPick = (src, name) => inRun('src_open', { src, name }, '讀取影片…', r => { IN.up = null; IN.ask = null; loadSrc(); showPick(r.id); });
 async function showPick(id) {
   const d = await jget('/api/src/' + id); if (d.error) { IN.err = d.error; return drawIns(); }
   const im = new Image(); im.onload = () => pkDraw(); im.src = `/src/${id}/strip.jpg`;
