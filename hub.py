@@ -19,6 +19,9 @@ import webbrowser
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 BASE = os.path.dirname(os.path.abspath(__file__))
 PROJECTS = os.path.join(BASE, "projects")
+sys.path.insert(0, BASE)
+import remote  # noqa: E402
+
 BRANDS = os.path.join(BASE, "brands")
 HTML = os.path.join(BASE, "editor", "hub.html")
 PY = sys.executable
@@ -220,6 +223,10 @@ def open_editor(name):
     if url:
         threading.Thread(target=lambda: [None for _ in p.stdout], daemon=True).start()  # keep the pipe drained
         EDITORS[name] = (p, url, time.time())
+        try:
+            remote.listen(int(re.search(r":(\d+)/", url).group(1)))
+        except OSError as e:
+            print("遠端入口沒有開成功：", e, flush=True)
     return url
 
 
@@ -326,6 +333,8 @@ class H(http.server.BaseHTTPRequestHandler):
         elif path == "/api/claude":
             import claude_call
             self._json(claude_call.status(fresh="fresh=1" in self.path))
+        elif path == "/api/remote":
+            self._json(remote.status())
         elif path == "/api/library":
             import studio
             p = studio.library_root()
@@ -376,7 +385,7 @@ class H(http.server.BaseHTTPRequestHandler):
             files = expand(b.get("paths", []))
             info = [probe(p) for p in files]
             folder = os.path.basename(os.path.dirname(files[0])) if files else ""
-            return self._json({"files": info, "suggest_title": folder if folder and not folder.startswith("新增資料夾") else ""})
+            return self._json({"files": info, "suggest_title": folder if folder and not folder.startswith("新增資料夾") and not re.fullmatch(r"\d{8}", folder) else ""})
         if path == "/api/create":
             src = b.get("sources") or []
             if not expand(src):
@@ -389,6 +398,19 @@ class H(http.server.BaseHTTPRequestHandler):
                 getattr(claude_call, path.rsplit("_", 1)[1])()
                 return self._json({"ok": True})
             except Exception as e:  # noqa: BLE001
+                return self._json({"error": str(e)})
+        if path == "/api/remote":                # 只有主電腦能改（遠端入口會擋掉）
+            if self.headers.get("X-VA") != "1":   # 自訂標頭：別的網站沒辦法偷偷打開
+                return self._json({"error": "請重新整理工作台"}, 403)
+            try:
+                if b.get("password"):
+                    remote.set_password(b["password"])
+                if b.get("on") is True:
+                    remote.start([int(re.search(r":(\d+)/", v[1]).group(1)) for v in EDITORS.values() if v[0].poll() is None])
+                elif b.get("on") is False:
+                    remote.stop()
+                return self._json(remote.status())
+            except ValueError as e:
                 return self._json({"error": str(e)})
         if path == "/api/library":
             import studio
@@ -471,10 +493,17 @@ if __name__ == "__main__":
     os.makedirs(PROJECTS, exist_ok=True)
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H)
     print(f"VideoAI 工作台：{url}\n請保持這個視窗開著（可以縮小），關掉的話工作台和剪輯器都會停止。", flush=True)
+    if remote.conf().get("on"):
+        try:
+            remote.start()
+            print("遠端連線已開啟：" + "　".join(x["url"] for x in remote.status()["urls"]), flush=True)
+        except (ValueError, OSError) as e:
+            print("遠端連線沒有開成功：", e, flush=True)
     if "--no-browser" not in sys.argv:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
     finally:
+        remote.stop(keep=True)
         for v in EDITORS.values():
             v[0].terminate()

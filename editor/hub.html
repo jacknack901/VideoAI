@@ -95,6 +95,7 @@
   <span class="sp"></span>
   <div class="sys" id="sys"></div>
   <button class="ghost" id="bReport" title="系統從你的修改學到了什麼">🧠 學習報告</button>
+  <button class="ghost" id="bRem" title="讓其他電腦用瀏覽器連進來剪">遠端連線</button>
   <button class="ghost" id="bLib" title="音效、背景音樂、迷因放在哪個資料夾">素材庫</button>
   <button class="ghost" id="bShortcut" title="在桌面建立工作台圖示">🖥 桌面捷徑</button>
 </header>
@@ -216,6 +217,17 @@ const pillsBrand = sel => { $('#mBrand').innerHTML = '<option value="">自動判
 document.body.insertAdjacentHTML('beforeend', '<div id="dlg2" style="display:none;position:fixed;inset:0;background:#000a;z-index:90;align-items:center;justify-content:center"><div style="width:520px;max-width:94vw;background:#1b1e26;border:1px solid #333947;border-radius:12px;padding:20px"></div></div>');
 const D2 = $('#dlg2'), d2 = h => { D2.firstChild.innerHTML = h; D2.style.display = 'flex'; }, d2x = () => { D2.style.display = 'none'; };
 D2.onclick = e => { if (e.target === D2 || e.target.dataset.x !== undefined) d2x(); };
+const remP = b => fetch('/api/remote', { method: 'POST', headers: { 'X-VA': '1' }, body: JSON.stringify(b) }).then(r => r.json());
+async function remDlg() {
+  const r = await (await fetch('/api/remote')).json(), u = (k, t) => { const l = r.urls.filter(x => x.kind === k); return l.length ? `<p style="margin:12px 0 4px;color:var(--dim)">${t}</p>${l.map(x => `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><b style="flex:1;font-size:17px;user-select:all">${x.url}</b><button data-cp="${x.url}">複製</button></div>`).join('')}` : ''; };
+  d2(`<h2 style="margin:0 0 10px">遠端連線　<small style="color:${r.on ? '#46e07a' : 'var(--dim)'}">${r.on ? '開啟中' : '關閉'}</small></h2>` + (r.on ? `<p>在另一台電腦的瀏覽器輸入這個網址，再輸入連線密碼。</p>${u('lan', '同一個網路（家裡、公司）')}${u('tailscale', '在外面（兩台都要裝 Tailscale）')}${r.urls.length ? '' : '<p>找不到網路位址，請確認有連上網路。</p>'}<p style="color:var(--dim);font-size:13px;line-height:1.7">第一次開啟時，Windows 會問要不要允許 Python 連線，請勾「私人網路」再按允許。這台電腦要開著，工作台的黑色視窗也不能關。不要在路由器開放連接埠。</p>`
+    : '<p style="line-height:1.8">打開後，同一個網路的其他電腦可以用瀏覽器連進來剪片。辨識和輸出還是由這台電腦跑。</p>')
+    + `<div style="margin:14px 0"><input id="rmP" type="password" autocomplete="new-password" placeholder="${r.has_password ? '要換密碼才填' : '設定連線密碼，至少 8 個字'}" style="width:100%"></div><p style="color:var(--dim);font-size:13px">知道密碼的人就能看到和修改你的影片。請不要用你其他網站的密碼。</p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>關閉視窗</button>${r.on ? '<button id="rmC">換密碼</button><button id="rmO">停止連線</button>' : '<button id="rmS" class="primary">開啟遠端連線</button>'}</div>`);
+  const go = async b => { const x = await remP(b); if (x.error) return toast(x.error); toast(b.on === false ? '已停止，其他電腦連不進來了' : b.on ? '已開啟' : '密碼換好了，其他電腦要重新登入'); remDlg(); }, pw = () => $('#rmP').value;
+  if (r.on) { $('#rmO').onclick = () => go({ on: false }); $('#rmC').onclick = () => pw() ? go({ password: pw() }) : toast('先輸入新密碼'); } else $('#rmS').onclick = () => go({ on: true, ...(pw() ? { password: pw() } : {}) });
+  D2.querySelectorAll('[data-cp]').forEach(b => b.onclick = async () => { await navigator.clipboard.writeText(b.dataset.cp); toast('已複製'); });
+}
+if (window.VAI_REMOTE) { $('#bRem').remove(); } else $('#bRem').onclick = remDlg;
 $('#bLib').onclick = async () => { const r = await (await fetch('/api/library')).json(); d2(`<h2 style="margin:0 0 10px">素材庫</h2><p>現在的位置：<b style="word-break:break-all">${esc(r.path)}</b></p><p style="color:var(--dim);line-height:1.8">資料夾裡會有三個子資料夾：<br>最常使用：音效　　BGM：背景音樂　　迷因：迷因影片和圖片</p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>關閉</button><button id="lOpen">打開資料夾</button><button id="lPick" class="primary">換位置</button></div>`);
   $('#lOpen').onclick = () => post('/api/open_library'); $('#lPick').onclick = async () => { const p = await post('/api/pick', { kind: 'library' }); if (!p.paths || !p.paths.length) return; const s = await post('/api/library', { path: p.paths[0] }); if (s.error) return toast(s.error); toast('換好了，重新打開剪輯器就會用新的位置'); $('#bLib').click(); }; };
 $('#bBrand').onclick = () => { let logo = ''; d2('<h2 style="margin:0 0 10px">新增品牌</h2><input id="nbN" placeholder="品牌或頻道名稱" style="width:100%"><div style="margin:12px 0"><button id="nbL">選 Logo 圖片（可以不選）</button> <span id="nbS" style="color:var(--dim)"></span></div><p style="color:var(--dim)">Logo 用透明背景的 PNG 最好。片頭、結尾卡之後可以放進 brands 裡的品牌資料夾。</p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>取消</button><button id="nbOk" class="primary">新增</button></div>'); $('#nbN').focus();

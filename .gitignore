@@ -7,6 +7,8 @@ learning/
 analysis/
 __pycache__/
 install_*.txt
+uploads/
+config/remote.json
 config/settings.json
 config/ai_tools.json
 config/claude*.json

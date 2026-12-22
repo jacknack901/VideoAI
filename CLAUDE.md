@@ -41,8 +41,15 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | pick.py | 長影片選片段：縮圖、鏡頭、波形、辨識說話內容、切片段 |
 | editor/ai.js | 上面這些功能的介面（素材的 AI 產生、動畫、配音、AI 作曲），在 index.html 之後載入 |
 
+## 遠端連線（remote.py、editor/remote.js）
+- 工作台和剪輯器只聽 127.0.0.1。打開遠端連線後，remote.py 另外開有密碼的入口：本機連接埠 +1000（工作台 9760、剪輯器 9765 起），只收區域網路和 Tailscale 的位址。
+- 會在主電腦開視窗的 API 都列在 remote.BLOCK，新增這類功能要加進去，並在 remote.js 給遠端的替代做法。
+- 設定在 config\\remote.json（密碼只存雜湊），上傳的影片在 uploads\\日期。
+- 同一支影片一次只有一個畫面能編輯：editor_server.presence。舊畫面的存檔會收到 409。
+
 ## 給別人用的版本
 - python build_dist.py 輸出資料夾 GitHub帳號 倉庫名：產生不含個人資料的版本，最後會列出掃到的個人字眼，要是空的才能發佈。
+- 發佈位置：https://github.com/jacknack901/VideoAI（公開，main 分支）。要先經使用者同意才能推送。
 - setup_all.py 是安裝和更新程式，dist_src 是 install.ps1、README、CLAUDE.md 的原稿。
 - 素材庫位置用 studio.library_root()，不要寫死 H 槽。品牌可以在工作台新增。
 

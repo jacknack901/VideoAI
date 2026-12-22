@@ -2355,17 +2355,17 @@ $('#bUpd').onclick = async () => {
   let name = PROJECT;
   try {
     if (!name) {                       // old editor: find the project by its title through the workbench
-      const ps = await (await fetch('http://localhost:8760/api/projects')).json();
+      const ps = await (await fetch((window.VAI_HUB || 'http://localhost:8760') + '/api/projects')).json();
       const title = document.title.replace(/^剪輯器 - /, '');
       const hit = ps.projects.find(x => x.title === title); name = hit && hit.name;
     }
-    const r = await (await fetch('http://localhost:8760/api/editor', { method: 'POST', body: JSON.stringify({ name, force: true }) })).json();
+    const r = await (await fetch((window.VAI_HUB || 'http://localhost:8760') + '/api/editor', { method: 'POST', body: JSON.stringify({ name, force: true }) })).json();
     if (r.url) { location.href = r.url; return; }
     throw new Error(r.error || '');
   } catch (e) {
     // workbench is too old to answer (or not open): go to the workbench page, its 開啟剪輯器 restarts the editor
     $('#updMsg').textContent = '轉到工作台，請按該影片的「開啟剪輯器」…';
-    setTimeout(() => { location.href = 'http://localhost:8760/'; }, 1200);
+    setTimeout(() => { location.href = window.VAI_HUBNAV || 'http://localhost:8760/'; }, 1200);
   }
 };
 setInterval(checkUpdate, 15000);

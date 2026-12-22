@@ -531,6 +531,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
+        elif path == "/api/presence":
+            self._json({"proj": os.path.basename(PROJ)})
         elif path == "/ai.js":
             b = open(os.path.join(BASE, "editor", "ai.js"), "rb").read()
             self.send_response(200)
@@ -842,6 +844,15 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?")[0]
+        if path == "/api/presence":
+            return self._json(presence(self._body()))
+        cid = self.headers.get("X-VA-Client")
+        if cid and path != "/api/spans" and EDIT["id"] and EDIT["id"] != cid and time.time() - EDIT["t"] < EDIT_TTL:      # 別台接手了：這裡的舊畫面不能再存檔
+            n = int(self.headers.get("Content-Length") or 0)
+            self.close_connection = True
+            if n < 5_000_000:
+                self.rfile.read(n)
+            return self._json({"error": "這支影片正在另一台電腦編輯"}, 409)
         if path == "/api/upload":
             name = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", ["file"])[0]
             n = int(self.headers.get("Content-Length", 0))
@@ -1397,6 +1408,26 @@ class H(http.server.BaseHTTPRequestHandler):
                     left -= len(chunk)
             except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
                 pass
+
+
+EDIT, EDIT_TTL, EDIT_LOCK = {"id": None, "tab": None, "who": "", "t": 0.0}, 20, threading.Lock()
+
+
+def presence(b):
+    """同一支影片一次只讓一個畫面編輯。take：接手；leave：離開"""
+    with EDIT_LOCK:
+        i, now = str(b.get("id") or ""), time.time()
+        if b.get("leave"):
+            if EDIT["id"] == i:
+                EDIT.update(id=None, t=0)
+            return {"ok": True}
+        free = not EDIT["id"] or now - EDIT["t"] > EDIT_TTL
+        if b.get("peek"):
+            return {"mine": free}
+        if free or EDIT["id"] == i or b.get("take") or (b.get("reload") and b.get("tab") and b["tab"] == EDIT["tab"]):
+            EDIT.update(id=i, tab=b.get("tab"), who=str(b.get("who") or "")[:40], t=now)
+            return {"mine": True}
+        return {"mine": False, "who": EDIT["who"]}
 
 
 def ai_post(op, b):

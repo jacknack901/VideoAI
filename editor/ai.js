@@ -588,3 +588,26 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #ovl .ed video { background:none !important; } button.primary { justify-content:center; text-align:center; } #insp .anf label { grid-template-columns:64px minmax(0,1fr); } #insp .cols { flex-wrap:wrap; } .antabs { max-height:132px; overflow:auto; }
 #aiPill { display:none; position:fixed; left:84px; bottom:14px; z-index:40; background:#1d1b10; border:1px solid #5a5220; border-radius:20px; padding:6px 14px; font-size:13px; }
 </style>`);
+
+// ===================================================================
+//  兩台電腦開同一支影片：一次只有一台能編輯，避免互相蓋掉
+// ===================================================================
+{
+  const rnd = () => Math.random().toString(36).slice(2) + Date.now().toString(36), id = rnd(); let tab, take = false, mine = true, first = true, busy = false;
+  try { tab = sessionStorage.getItem('va_tab') || rnd(); sessionStorage.setItem('va_tab', tab); take = sessionStorage.getItem('va_take') === '1'; sessionStorage.removeItem('va_take'); } catch (e) { tab = rnd(); }
+  const who = window.VAI_REMOTE ? '另一台電腦' : '主電腦', reload = (performance.getEntriesByType('navigation')[0] || {}).type === 'reload', F0 = window.fetch;
+  window.fetch = (u, o) => { if (o && o.method === 'POST' && typeof u === 'string' && u.startsWith('/') && !u.startsWith('/__hub')) o = { ...o, headers: { ...(o.headers || {}), 'X-VA-Client': id } }; return F0(u, o); };
+  document.body.insertAdjacentHTML('beforeend', `<div id="lkDlg" style="position:fixed;inset:0;background:#000d;z-index:9000;display:none;align-items:center;justify-content:center"><div style="width:420px;max-width:92vw;background:var(--panel);border:1px solid var(--line2);border-radius:12px;padding:24px;text-align:center;line-height:1.8"><h3 style="margin:0 0 8px" id="lkT"></h3><p style="color:var(--dim)">同時編輯會互相蓋掉，所以一次只能在一個畫面剪。之前的修改都已經存好了。</p><button class="primary" id="lkGo" style="height:40px;padding:0 24px">改在這裡編輯</button> <button id="lkBack" style="height:40px">回工作台</button></div></div>`);
+  const ping = async () => {
+    if (busy) return; busy = true;
+    try {
+      const r = await (await F0('/api/presence', { method: 'POST', body: JSON.stringify({ id, tab, who, take, reload: first && reload, peek: !mine }) })).json(); first = false; take = false;
+      if (r.mine === false && mine) { mine = false; clearTimeout(saveTimer); dirty = false; v.pause(); document.activeElement && document.activeElement.blur(); $('#lkT').textContent = r.who === who ? '這支影片已經在另一個視窗打開' : `這支影片正在「${r.who}」編輯`; $('#lkDlg').style.display = 'flex'; }
+      else if (r.mine && !mine) $('#lkT').textContent = '對方已經離開，可以在這裡編輯了';
+    } catch (e) { } busy = false;
+  };
+  $('#lkGo').onclick = () => { try { sessionStorage.setItem('va_take', '1'); } catch (e) { } dirty = false; location.reload(); }; $('#lkBack').onclick = () => { dirty = false; location.href = window.VAI_HUBNAV || 'http://localhost:8760/'; };
+  window.addEventListener('keydown', e => { if (!mine) { e.stopImmediatePropagation(); if (e.key !== 'Tab' && e.key !== 'Enter' && e.key !== 'F5') e.preventDefault(); } }, true);
+  addEventListener('pagehide', () => navigator.sendBeacon('/api/presence', JSON.stringify({ id, leave: true })));
+  ping(); setInterval(() => ping(), 4000);
+}

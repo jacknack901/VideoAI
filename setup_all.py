@@ -13,7 +13,7 @@ import time
 SRC = os.path.dirname(os.path.abspath(__file__))
 WIN = os.name == "nt"
 KEEP = ("config", "brands", "素材庫")                     # 使用者的東西：已經有的檔案不覆蓋
-SKIP = {".git", ".github", "projects", "venv", "tools", "models", "ai_music", "learning", "analysis", "__pycache__", "install_log.txt", "install_report.txt"}
+SKIP = {".git", ".github", "projects", "uploads", "venv", "tools", "models", "ai_music", "learning", "analysis", "__pycache__", "install_log.txt", "install_report.txt"}
 PKGS = ["faster-whisper", "opencc-python-reimplemented", "moviepy", "pillow", "numpy", "pysubs2", "av<16", "jieba", "pypinyin", "rembg", "onnxruntime", "opencv-python-headless<5"]
 CUDA = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12==9.*"]
 
