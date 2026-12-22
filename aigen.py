@@ -84,7 +84,7 @@ NAME = {"image": "圖片", "video": "影片", "music": "配樂", "anim": "動畫
 def push(kind, p):
     if kind not in FN:
         raise ValueError("不認識的工作")
-    j = {"id": new_id(), "kind": kind, "name": NAME[kind], "p": p, "state": "wait", "msg": "排隊中", "result": None}
+    j = {"id": new_id(), "kind": kind, "name": NAME.get(kind, "工作"), "p": p, "state": "wait", "msg": "排隊中", "result": None}
     with LOCK:
         JOBS.append(j)
         del JOBS[:-40]

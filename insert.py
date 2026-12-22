@@ -281,6 +281,7 @@ def check(x, lib, said):
 
 
 G.FN.update(insert=do_insert, ideas=do_ideas, ins_fetch=do_fetch)
+G.NAME.update(ins_fetch="下載")
 G.NAME.update(insert="插入片段", ideas="點子")
 
 
