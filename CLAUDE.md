@@ -74,7 +74,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - assets.json 裡 alpha 是透明動畫（輸出要用 libvpx-vp9 解碼），hf 是動畫的範本和文字，claude 表示 Claude 做的。
 - config\ai_tools.json：工具裝在哪個磁碟（dir）、各品牌用的聲音。安裝紀錄是該資料夾的 install.log，ComfyUI 紀錄是 comfy.log。
 - ai_music：AI 配樂，路徑以「AI配樂\」開頭，用 studio.sound_path 換成真正位置。
-- claude_pack.TASKS 定義每個按鈕（rough、fix、first、card、short、full、ask）要送的規則和允許的指令。新增指令要同時改 RULE、parse、apply。
+- claude_pack.TASKS 定義每個按鈕（rough、fix、first、card、short、full、ask）要送的規則和允許的指令。新增指令要同時改 RULE、parse、apply。ask 另外會送「時間軸」清單（on_timeline，順序存在 claude\items_order.json），X、E、M 用那個編號刪、改、移；Z 是音效、I 是插入。N（缺圖）在 ask 會併進 needs.json，結果框（clResult、needBox2）補一張圖就放到每一處。
 
 ## 注意
 - 位置以畫面比例記錄。預覽（index.html）和輸出（finish.py）的預設位置、動畫公式要一起改，兩邊才會一致。

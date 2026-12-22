@@ -177,6 +177,7 @@
   .cv:hover .x { display:inline-flex; }
   .ced { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:16px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
   .ced > div { min-width:0; }
+  #clRes { max-height:32vh; overflow:auto; flex:none; box-sizing:border-box; } #panel { overflow:hidden; } #caps, #doc { min-height:0; } #clRes .say { margin-top:4px; color:var(--text); } #clRes .nds p { margin:8px 0 4px; } #clRes .nd { display:flex; align-items:center; gap:8px; padding:6px 8px; margin:4px 0; border:1px dashed var(--line2); border-radius:6px; } #clRes .nd span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #clRes .nd.over { border-color:var(--accent); background:#2a2610; } #clRes .nd.ok { border-style:solid; opacity:.75; } #clRes .nd button { padding:3px 8px; font-size:12px; flex:none; }
   #tldrop { position:absolute; display:none; z-index:6; pointer-events:none; border-radius:4px; font-size:11.5px; color:#fff; padding:3px 6px; box-sizing:border-box; overflow:hidden; white-space:nowrap; border:2px dashed #ffd400; background:#b8860b88; }
   #tldrop.cover { border-color:#6fc3ff; background:#1f6fa888; } #tldrop.sfx { border-color:#7be0a0; background:#1f7a4588; }
   #libDrop { position:fixed; inset:0; z-index:90; display:none; align-items:center; justify-content:center; background:#0a0c10cc; pointer-events:none; }
@@ -2863,11 +2864,24 @@ async function runClaude(task, say) {
     W.style.display = 'none'; if (/登入|安裝/.test(err)) openTab('ai'); alert(err); return;
   }
 }
+// 缺的圖：補一張，就放到每一個講到的地方
+function needBox2(nd) {
+  const B = $('#clRes'), put = async (i, fs) => {
+    const row = B.querySelector(`[data-nd="${i}"]`), im = (await fs).filter(f => f.url || /^image\//.test(f.type)); if (!im.length) return toast('沒有拿到圖片，請先把圖存到電腦，再按「選圖」');
+    const k = (await importAll(im.slice(0, 1))).find(x => !x.sound); if (!k) return; let n = 0;
+    for (const id of nd[i].ids) { const w = byId[id] && byId[id].w; if (!w) continue; const et = rawToEdit(phraseStart(id)); if (et === null || isNaN(et)) continue; await coverAdd(aByKey[k], et, /logo|標誌|標題/i.test(nd[i].q) ? { mode: 'pip', x: .04, y: .05, w: .24 } : null); n++; }      // LOGO 放左上角，不擋商品圖
+    row.classList.add('ok'); row.innerHTML = `<span>✓ ${esc2(nd[i].q)}</span><small>放了 ${n} 處</small>`; ovlKey = null; tlSig = ''; toast(`「${nd[i].q}」放了 ${n} 處`);
+  };
+  B.querySelectorAll('[data-ng]').forEach(b => b.onclick = () => window.open('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(nd[+b.dataset.ng].q), 'va_img'));
+  B.querySelectorAll('[data-nf]').forEach(b => b.onclick = () => { const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.onchange = () => put(+b.dataset.nf, Promise.resolve([...f.files])); f.click(); });
+  B.querySelectorAll('.nd').forEach(d => { d.ondragover = e => { if (webDrag(e)) { e.preventDefault(); d.classList.add('over'); } }; d.ondragleave = () => d.classList.remove('over'); d.ondrop = e => { e.preventDefault(); d.classList.remove('over'); put(+d.dataset.nd, grab(e.dataTransfer)); }; });
+}
 function clResult() {
   let r = null; try { r = JSON.parse(sessionStorage.getItem('va_cl') || 'null'); sessionStorage.removeItem('va_cl'); } catch (e) { }
   const show = h => { const b = $('#clRes'); b.innerHTML = h; b.style.display = 'block'; b.onclick = e => { const x = e.target.dataset.x; if (x === 'u') clRestore(); else if (x === 'c') b.style.display = 'none'; }; };
-  if (r) { if (r.tab && r.tab !== 'ai') openTab(r.tab); else openTab('caps'); const c = Object.entries(r.count || {}).map(([k, n]) => `${k} ${n}`).join('、');
-    show(`<b>${c ? 'Claude 改好了' : 'Claude 看過了，沒有要改的'}</b>${c ? '：' + c : ''}${r.use ? `　<span class="dimt">${r.use.sec} 秒，約 ${((r.use.in + r.use.out) / 1000).toFixed(1)}k token</span>` : ''}${r.bad && r.bad.length ? `<br><span style="color:#ffb84d">${r.bad.length} 個沒套用：${esc2(r.bad.slice(0, 3).map(x => x.line + '（' + x.why + '）').join('、'))}</span>` : ''}<br>${c ? '<a data-x="u">還原</a>' : ''}<a data-x="c">關閉</a>`); return; }
+  if (r) { if (r.tab && r.tab !== 'ai') openTab(r.tab); else openTab('caps'); const nd = r.needs || [], c = Object.entries(r.count || {}).filter(([k]) => k !== '缺圖建議' || !nd.length).map(([k, n]) => `${k} ${n}`).join('、'), no = r.changed === false && nd.length;
+    show(`<b>${no ? '時間軸還沒有改：要先補圖' : c ? 'Claude 改好了' : 'Claude 看過了，沒有要改的'}</b>${c ? '：' + c : ''}${r.use ? `　<span class="dimt">${r.use.sec} 秒，約 ${((r.use.in + r.use.out) / 1000).toFixed(1)}k token</span>` : ''}${r.bad && r.bad.length ? `<br><span style="color:#ffb84d">${r.bad.length} 個沒套用：${esc2(r.bad.slice(0, 3).map(x => x.line + '（' + x.why + '）').join('、'))}</span>` : ''}${r.say ? `<div class="say">Claude 說：${esc2(r.say)}</div>` : ''}${nd.length ? `<div class="nds"><p>缺這些圖。把圖拖進來或按「選圖」，會自動放到每一個講到的地方：</p>${nd.map((x, i) => `<div class="nd" data-nd="${i}"><span title="${esc2(x.q)}">${esc2(x.q)}</span><small>${x.ids.length} 處</small><button data-ng="${i}">Google 圖片</button><button data-nf="${i}">選圖</button></div>`).join('')}<p class="dimt">之後也能在「素材」最下面的「建議放圖的地方」找到。</p></div>` : ''}<br>${c ? '<a data-x="u">還原</a>' : ''}<a data-x="c">關閉</a>`); needBox2(nd);
+    if (r.go && spans.length) { const g_ = r.go; seekRaw(offsets[g_.c] + g_.t + .05); const p = nowD() * PPS; tls.scrollLeft = Math.max(0, p - tls.clientWidth * .4); } return; }
   jget('/api/claude').then(d => { CL = d; const a = d.auto; if (!a || LS.get('auto_' + PROJECT + a.msg, 0)) return; LS.set('auto_' + PROJECT + a.msg, 1); show(a.ok ? `<b>Claude 已經粗剪好了</b>：${esc2(a.msg)}<br><a data-x="u">還原</a><a data-x="c">關閉</a>` : `<b>Claude 沒有完成，目前是本機的粗剪</b><br><span style="color:#ffb84d">${esc2(a.msg)}</span><br><a data-x="c">關閉</a>`); }).catch(() => { });
 }
 async function loadScenes() { if (TAB !== 'studio') { SCN = null; return; } try { SCN = await jget('/api/scenes'); renderScenes(); } catch (e) { } }
@@ -3351,10 +3365,10 @@ async function insAdd(a, tg) {                       // 插進主影片：先把
   for (let i = 0; i < all.length; i++) { const x = all[i]; if (!x.m) { me = i; continue; } const same = Math.abs(x.et - tg.et) <= .02, n = { ...clone(x.m), ...(same ? { c, t } : {}), o: i }; if (n.o !== x.m.o || n.t !== x.m.t || n.c !== x.m.c) await post2('/api/mark', { mark: n }); }
   return saveMark({ kind: 'insert', c, t, key: a.key, dur: vid ? Math.max(.3, Math.floor((a.dur || 3) * 10 + 1e-6) / 10) : 3, ss: 0, vol: 1, label: a.user_title || a.title || a.file, video: vid, alpha: !!a.alpha, o: me });
 }
-async function coverAdd(a, et) {                     // 蓋在畫面上：已經用過的素材就另外放一份，不會把原本的搬走
+async function coverAdd(a, et, box) {                     // 蓋在畫面上：已經用過的素材就另外放一份，不會把原本的搬走
   let key = a.key; if (A.placements.some(p => p.key === key)) { const r = await post2('/api/asset_dup', { key }); if (r.error) { toast(r.error); throw new Error(r.error); } key = r.key; }
   const raw = editToRaw(et), [c, ct] = clipTime(raw), vid = a.type === 'video';
-  await plPost({ key, c, t: Math.round(ct * 100) / 100, pid: nearestPid(raw), dur: vid ? Math.max(.3, Math.floor((a.dur || 4) * 10 + 1e-6) / 10) : 4, ...(vid && !a.alpha ? { mode: 'full', vol: 1, duck: .15 } : {}) });
+  await plPost({ key, c, t: Math.round(ct * 100) / 100, pid: nearestPid(raw), dur: vid ? Math.max(.3, Math.floor((a.dur || 4) * 10 + 1e-6) / 10) : 4, ...(vid && !a.alpha ? { mode: 'full', vol: 1, duck: .15 } : {}), ...(box || {}) });
   return A.placements.find(p => p.key === key);
 }
 // ---- 匯入
