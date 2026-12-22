@@ -32,6 +32,7 @@ import hyper as HY  # noqa: E402
 import insert as IN  # noqa: E402
 import pick as PK  # noqa: E402
 import studio as ST0  # noqa: E402
+import quick as QK  # noqa: E402
 
 JOB = os.path.abspath(sys.argv[1])
 PROJ = os.path.dirname(JOB)
@@ -240,6 +241,25 @@ def refresh_subtitles_soon():
     _sub_timer[0].start()
 
 
+def pv_state(items, pls):
+    """用到的大影片在背景做預覽用的小影片。→ {key: 做好了沒}"""
+    try:
+        with open(MARKS, encoding="utf-8") as f:
+            used = {m.get("key") for m in json.load(f) if m.get("kind") == "insert"}
+    except (OSError, ValueError):
+        used = set()
+    used |= {p["key"] for p in pls if p.get("source") != "removed"}
+    out = {}
+    for a in items:
+        if a["key"] in used and a.get("type") == "video":
+            r = QK.pv_need(WORK, a)
+            if r is not None:
+                out[a["key"]] = r
+                if not r:
+                    QK.pv_make(WORK, dict(a))
+    return out
+
+
 def assets_state():
     d = AS.asset_dir(PROJ)
     cache_p = os.path.join(WORK, "assets.json")
@@ -256,7 +276,7 @@ def assets_state():
     return {"assets": sorted(known.values(), key=lambda a: a["file"]), "new_files": [os.path.basename(f) for f in new_files],
             "cutting": CUT,
             "placements": [p for p in pls if p.get("source") != "removed"], "removed": [p["key"] for p in pls if p.get("source") == "removed"],
-            "report": rep, "scan": ASCAN, "folder": d, "vlm": AS.vlm_ok()}
+            "report": rep, "scan": ASCAN, "folder": d, "vlm": bool(QK.cached("vlm", AS.vlm_ok, 30)), "pv": pv_state(known.values(), pls)}
 
 
 CUT = {"running": False, "msg": ""}
@@ -324,7 +344,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -585,15 +605,22 @@ class H(http.server.BaseHTTPRequestHandler):
             fp = os.path.realpath(os.path.join(WORK, "asset_thumbs", urllib.parse.unquote(path[8:])))
             if not fp.startswith(os.path.realpath(os.path.join(WORK, "asset_thumbs"))) or not os.path.isfile(fp):
                 return self.send_error(404)
-            self._file(fp, "image/jpeg")
+            self._file(fp, "image/jpeg", 3600)
         elif path == "/afile":
             key = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("key", [""])[0]
-            a = next((x for x in assets_state()["assets"] if x["key"] == key), None)
-            if not a:
+            a = QK.assets(WORK).get(key)
+            if not a or not os.path.exists(a["path"]):
                 return self.send_error(404)
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             cp = AS.cut_path(WORK, key)
-            if q.get("cut") and a.get("cut") and os.path.exists(cp):
+            if q.get("pv") and os.path.exists(QK.pv_path(WORK, key)):
+                return self._file(QK.pv_path(WORK, key), "video/mp4")
+            if q.get("cut") and a.get("type") == "image" and not a.get("keep_bg") and os.path.exists(cp):
+                if q.get("th"):
+                    try:
+                        return self._file(QK.thumb(cp, os.path.join(WORK, "asset_cut", "th", key + ".webp")), "image/webp", 600)
+                    except Exception:  # noqa: BLE001
+                        pass
                 return self._file(cp, "image/png")
             self._file(a["path"], mimetypes.guess_type(a["path"])[0] or "application/octet-stream")
         elif path == "/cardpng":
@@ -632,12 +659,12 @@ class H(http.server.BaseHTTPRequestHandler):
             import copy
             SB = fresh("subtitles")
             phrases, _ins = current_state()
-            ph2 = copy.deepcopy(phrases)
+            ph2 = json.loads(json.dumps(phrases))              # 比 deepcopy 快好幾倍
             PR.apply_to_phrases(ph2, WORK)
             kind = job.get("type") or ("short" if (clips[0].get("h") or 0) > (clips[0].get("w") or 0) else "long")
             st = SB.style_for(kind)
             edl = json.load(open(EDL, encoding="utf-8")) if os.path.exists(EDL) else {}
-            sp = R.final_spans(copy.deepcopy(phrases), clips, WORK, {**edl, "nocut": NOCUT()})
+            sp = R.final_spans(phrases, clips, WORK, {**edl, "nocut": NOCUT()})
             ch = SB.apply_overrides(SB.chunks(ph2, job, st.get("max_chars_per_line", 16), sp, SB.breaks(WORK)), WORK)
             self._json({"on": job.get("subtitles", True), "kind": kind, "lines": ch,
                         "style": {"size": st.get("font_size"), "x": (st.get("position") or {}).get("x"),
@@ -674,7 +701,7 @@ class H(http.server.BaseHTTPRequestHandler):
         elif path == "/api/ping":
             self._json({"started": STARTED_CODE, "current": code_mtime(), "project": os.path.basename(PROJ)})
         elif path == "/api/proofread_status":
-            self._json({**PROOF, "available": PR.ollama_ok(), "subs": SUBS["time"]})
+            self._json({**PROOF, "available": bool(QK.cached("ollama", PR.ollama_ok, 30)), "subs": SUBS["time"]})
         elif path == "/api/brand":
             self._json({"brand": job.get("brand"), "auto": job.get("brand_auto", False),
                         "guess": job.get("brand_guess"), "options": BI.brand_names()})
@@ -761,6 +788,9 @@ class H(http.server.BaseHTTPRequestHandler):
         elif path == "/api/ai":
             self._json({"tools": AT.status(), "gallery": AG.gallery(), "jobs": AG.jobs(), "anim": HY.catalog(), "vert": AG.vertical(), "patches": AG.voice_data()["patches"],
                         "sizes": {k: x[0] for k, x in AT.SIZES.items()}, "styles": {k: x[0] for k, x in AT.IMG_STYLE.items()}, "moods": list(AT.MOODS)})
+        elif path == "/api/pv":
+            pp = os.path.join(WORK, "placements.json")
+            self._json({"pv": pv_state(QK.assets(WORK).values(), ST0._read(pp, []))})
         elif path == "/api/ai_jobs":
             self._json({"jobs": AG.jobs(), "install": AT.running() or {}})
         elif path == "/api/memes":
@@ -794,11 +824,13 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_error(404)
             self._file(fp, mimetypes.guess_type(fp)[0] or "application/octet-stream")
         elif path == "/api/voice":
-            st_ = AT.voice_state()
+            if "fresh" in self.path:
+                QK.drop("voice", "profiles")
+            st_ = {**(QK.cached("voice", AT.voice_state, 20, 25) or {"up": False, "installed": False, "page": AT.VOICE_PAGE, "engines": [], "engine": None, "note": ""})}
             st_["profiles"], st_["voice"] = {}, None
             if st_["up"]:
                 try:
-                    st_["profiles"] = AT.voice_profiles()
+                    st_["profiles"] = QK.cached("profiles", AT.voice_profiles, 10, 15) or {}
                     st_["voice"] = AG.cur_voice(st_["profiles"])
                 except Exception as e:  # noqa: BLE001
                     st_["note"] = f"讀不到聲音清單：{e}"
@@ -846,6 +878,8 @@ class H(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/api/presence":
             return self._json(presence(self._body()))
+        if path == "/api/quit":
+            return self._json(quit_soon(self._body()))
         cid = self.headers.get("X-VA-Client")
         if cid and path != "/api/spans" and EDIT["id"] and EDIT["id"] != cid and time.time() - EDIT["t"] < EDIT_TTL:      # 別台接手了：這裡的舊畫面不能再存檔
             n = int(self.headers.get("Content-Length") or 0)
@@ -1379,7 +1413,7 @@ class H(http.server.BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
-    def _file(self, fp, ctype):
+    def _file(self, fp, ctype, keep=0):
         size = os.path.getsize(fp)
         rng = self.headers.get("Range")
         start, end = 0, size - 1
@@ -1394,6 +1428,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
+        if keep:
+            self.send_header("Cache-Control", f"private, max-age={keep}")
         self.send_header("Content-Length", str(end - start + 1))
         self.end_headers()
         with open(fp, "rb") as f:
@@ -1411,6 +1447,30 @@ class H(http.server.BaseHTTPRequestHandler):
 
 
 EDIT, EDIT_TTL, EDIT_LOCK = {"id": None, "tab": None, "who": "", "t": 0.0}, 20, threading.Lock()
+
+
+def take_over(port):
+    """同一支影片之前留下的舊剪輯器程式（例如工作台重開過）：請它關掉，不要占資源"""
+    p = os.path.join(WORK, "editor.json")
+    old = ST0._read(p, {})
+    if old.get("port") and old["port"] != port:
+        try:
+            import urllib.request
+            op, u = urllib.request.build_opener(urllib.request.ProxyHandler({})), f"http://127.0.0.1:{old['port']}"
+            if json.load(op.open(u + "/api/ping", timeout=3)).get("project") == os.path.basename(PROJ):
+                op.open(urllib.request.Request(u + "/api/quit", data=json.dumps({"pid": old.get("pid")}).encode()), timeout=3)
+        except Exception:  # noqa: BLE001
+            pass
+    ST0._write(p, {"port": port, "pid": os.getpid()})
+
+
+def quit_soon(b):
+    """只有同一支影片的新剪輯器會叫（要帶對的 pid）。正在忙就不關"""
+    busy = ASCAN["running"] or CUT["running"] or CGEN["running"] or QK.WANT or any(j.get("state") in ("run", "wait") for j in AG.jobs())
+    if b.get("pid") != os.getpid() or busy:
+        return {"ok": False}
+    threading.Timer(.5, lambda: os._exit(0)).start()
+    return {"ok": True}
 
 
 def presence(b):
@@ -1508,6 +1568,7 @@ if __name__ == "__main__":
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
     url = f"http://localhost:{port}/"
     threading.Thread(target=prepare, daemon=True).start()
+    threading.Thread(target=lambda: (take_over(port), QK.cached("vlm", AS.vlm_ok, 30), QK.cached("ollama", PR.ollama_ok, 30), AT.status()), daemon=True).start()   # 先查好，打開時不用等
     print(f"剪輯器網址：{url}\n剪輯時請保持這個視窗開著，剪完再關掉。\n修改會自動儲存。\n", flush=True)
     if "--no-browser" not in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

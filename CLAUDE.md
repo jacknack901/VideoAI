@@ -39,6 +39,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | insert.py | 插入片段：迷因、動畫、圖片。上網抓、迷因庫、點子（do_ideas）、輸出（render_clip） |
 | cards.py | 特殊字卡（s_ 開頭）的畫法。新增樣式要同時改 cards.STYLES 和 index.html 的 STY_ZH |
 | pick.py | 長影片選片段：縮圖、鏡頭、波形、辨識說話內容、切片段 |
+| quick.py | 讓剪輯器順的部分：狀態快取（cached）、去背圖小圖、超過 760p 影片的預覽小影片（work\asset_pv，網址加 pv=1）。輸出一律用原檔。每個請求都會跑到的地方不要直接查硬碟或 AI 狀態 |
 | editor/ai.js | 上面這些功能的介面（素材的 AI 產生、動畫、配音、AI 作曲），在 index.html 之後載入 |
 
 ## 遠端連線（remote.py、editor/remote.js）

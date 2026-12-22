@@ -154,7 +154,7 @@ overlay = function (t) {
     act.forEach(([p]) => {
       const a = aByKey[p.key], sg = p.key + p.mode; let e = old.get(sg);
       if (!e) {
-        const media = a.type === 'video' ? `<video src="/afile?key=${a.key}" muted playsinline preload="auto"></video>` : `<img src="/afile?key=${a.key}${a.cut ? '&cut=1' : ''}">`, full = p.mode === 'full' && !a.cut && p.x == null, d = document.createElement('div'), bx = plBox(p, a, vert);
+        const media = a.type === 'video' ? `<video src="${vsrc(a.key)}" muted playsinline preload="auto"></video>` : `<img src="/afile?key=${a.key}${a.cut ? '&cut=1' : ''}">`, full = p.mode === 'full' && !a.cut && p.x == null, d = document.createElement('div'), bx = plBox(p, a, vert);
         d.innerHTML = full ? `<div class="full">${media}</div>` : `<div class="ed ${a.cut || a.alpha ? '' : 'box'}" data-ek="pl" data-id="${p.key}" title="拖曳移動、拉右下角調大小、點兩下回到預設位置" style="left:${bx.x * 100}%;top:${bx.y * 100}%;width:${bx.w * 100}%">${media}<i class="hd"></i></div>`; e = d.firstChild; e.dataset.sg = sg;
       }
       want.push(e);
@@ -190,7 +190,7 @@ $('#studioPane').addEventListener('click', async e => {
 });
 
 // ================= 配音 =================
-async function loadVoice() { try { VO = await jget('/api/voice'); } catch (e) { VO = { patches: VO.patches, note: '讀不到配音功能，請更新剪輯器', page: '' }; } tlSig = ''; if (CUR === 'voice') drawVoice(); return VO; }
+async function loadVoice(f) { try { VO = await jget('/api/voice' + (f === 1 ? '?fresh=1' : '')); } catch (e) { VO = { patches: VO.patches, note: '讀不到配音功能，請更新剪輯器', page: '' }; } tlSig = ''; if (CUR === 'voice') drawVoice(); return VO; }
 const voReady = () => VO.up && VO.engine && VO.voice, voAt = p => offsets[p.c] + (p.mode === 'replace' ? p.s : p.t);
 const lineNow = () => { const [c, ct] = clipTime(v.currentTime); return (SUBS.lines || []).find(l => l.c === c && ct >= l.s - .05 && ct <= l.e + .1); };
 let vLine = null;
@@ -222,7 +222,7 @@ $('#voicePane').addEventListener('click', async e => {
   if (b = q('[data-vplay]')) { e.preventDefault(); const s = vSam[+b.dataset.vplay]; seekRaw(offsets[s.c] + s.s); v.play().catch(() => { }); peekEnd = offsets[s.c] + s.e; return; }
   if (b = q('.vp')) { const p = VO.patches.find(x => x.id === b.dataset.id); if (!p) return; if (q('[data-vg]')) seekRaw(voAt(p)); else if (q('[data-vh]')) { muEl.dataset.u = ''; muEl.src = '/voice/' + p.file; muEl.volume = 1; muEl.play().catch(() => { }); } else if (q('[data-vd]')) voSet(VO.patches.filter(x => x !== p), '刪除配音'); else if (q('[data-vr]')) sayIt({ id: p.id, mode: p.mode, c: p.c, s: p.s, e: p.e, t: p.t, exact: true, text: p.text, seed: 1 + Math.floor(Math.random() * 1e6) }); return; }
   if (!(b = q('[data-vo]'))) return; const a = b.dataset.vo;
-  if (a === 'page') window.open(VO.page, '_blank'); else if (a === 're') { VO.up = undefined; drawVoice(); loadVoice(); }
+  if (a === 'page') window.open(VO.page, '_blank'); else if (a === 're') { VO.up = undefined; drawVoice(); loadVoice(1); }
   else if (a === 'start') { b.disabled = true; if (aiErr(await post2('/api/voice_start'))) return; toast('正在打開 VoiceStudio…'); for (let i = 0; i < 40 && CUR === 'voice'; i++) { await new Promise(r => setTimeout(r, 3000)); await loadVoice(); if (VO.up) break; } }
   else if (a === 'auto' || a === 'here') { b.disabled = true; const p = a === 'here' ? nowPos() : {}, r = await post2('/api/voice_samples', a === 'here' ? { c: p.c, t: p.t } : {}); b.disabled = false; if (aiErr(r)) return; vSam = r.items; vDraft.i = 0; drawVoice(); }
   else if (a === 'clone') { if (!$('#voOk').checked) return toast('要先勾選確認'); const s = vSam[vDraft.i || 0]; make('clone', { ...s, name: $('#voN').value.trim(), ok: true }, async () => { vSam = null; await loadVoice(); toast('聲音建立好了，可以開始修口誤'); }); }
@@ -361,7 +361,7 @@ let insPrev = null, insWas = false; const insFx = new Audio();
 const insEt = m => rawToEdit(markRaw(m));
 function insShow(m, play, off = 0) {
   const L = $('#insL'), cv_ = L.querySelector('canvas'), M = L.querySelector('.m'); try { cv_.getContext('2d').drawImage(v, 0, 0, 96, 96); } catch (e) { }
-  if (M.dataset.k !== m.key) { M.dataset.k = m.key; M.innerHTML = m.video ? `<video src="/afile?key=${m.key}" playsinline preload="auto"></video>` : `<img src="/afile?key=${m.key}">`; } M.className = 'm' + (m.alpha || !m.video ? ' in' : ''); L.style.display = 'block';
+  if (M.dataset.k !== m.key) { M.dataset.k = m.key; M.innerHTML = m.video ? `<video src="${vsrc(m.key)}" playsinline preload="auto"></video>` : `<img src="/afile?key=${m.key}">`; } M.className = 'm' + (m.alpha || !m.video ? ' in' : ''); L.style.display = 'block';
   const vd = M.querySelector('video'); if (vd) { vd.volume = m.alpha ? 0 : Math.min(1, m.vol ?? 1); vd.currentTime = (m.ss || 0) + (play ? off : m.alpha ? Math.max(off, 1.2) : Math.max(off, .1)); if (play) vd.play().catch(() => { }); else vd.pause(); }
 }
 function stopIns() { if (INS.now) { clearTimeout(INS.now.tm); INS.now = null; } insFx.pause(); const L = $('#insL'), vd = L && L.querySelector('video'); if (vd) vd.pause(); if (L) { L.style.display = 'none'; L.dataset.k = ''; } }
@@ -374,7 +374,7 @@ function insDone(m) {                 // 播完：同一個位置還有就接著
   insPrev = rawToEdit(v.currentTime); if (at < editLen - .08) v.play().catch(() => { }); else insWas = false;
 }
 setInterval(() => {
-  if (INS.now) { if (!v.paused) stopIns(); return; }
+  if (INS.now) { if (!v.paused) stopIns(); return; } if (skT !== null) return;
   const et = rawToEdit(v.currentTime), L = $('#insL'), on = !v.paused;
   if (INS.hold && (on || Math.abs(insEt(INS.hold.m) - et) > .06 || !MARKS.some(x => x.id === INS.hold.m.id))) INS.hold = null;
   INS.seen.forEach(id => { const m = MARKS.find(x => x.id === id); if (!m || Math.abs(et - insEt(m)) > .3) INS.seen.delete(id); });
@@ -386,7 +386,7 @@ setInterval(() => {
     insPrev = et; if (hit) return playIns(hit.m); return;
   }
   insPrev = et; const m = INS.hold ? INS.hold.m : SEL && MARKS.find(x => x.id === SEL.id && x.kind === 'insert'), off = INS.hold ? INS.hold.off : 0;
-  if (m) { const k = m.id + m.key + m.ss + '_' + off.toFixed(2); if (L.style.display !== 'block' || L.dataset.k !== k) { L.dataset.k = k; insShow(m, false, off); } } else if (L.style.display === 'block') L.style.display = 'none';
+  if (m) { const k = m.id + m.key + m.ss + '_' + off.toFixed(2); const vd = L.querySelector('video'); if ((L.style.display !== 'block' || L.dataset.k !== k) && !(vd && vd.seeking && L.style.display === 'block')) { L.dataset.k = k; insShow(m, false, off); } } else if (L.style.display === 'block') L.style.display = 'none';
 }, 40);
 const _playPause = playPause; playPause = function () {
   if (INS.now) { const h = insAt(); stopIns(); INS.hold = { m: h.m, off: h.off }; insWas = false; return; }

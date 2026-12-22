@@ -4,6 +4,7 @@
     本機 8760（工作台）→ 對外 9760；本機 8765（剪輯器）→ 對外 9765，以此類推（+1000）
 只接受區域網路和 Tailscale 的位址，不接受外網直接連線。不要在路由器開放這些連接埠。
 """
+import gzip
 import hashlib
 import hmac
 import html
@@ -33,7 +34,7 @@ TAIL = ipaddress.ip_network("100.64.0.0/10")
 AGE = 7 * 86400
 SESS, FAIL, SRV, LOCK = {}, {}, {}, threading.RLock()
 BLOCK = {"/api/remote", "/api/pick", "/api/open_folder", "/api/open_output", "/api/open_library", "/api/ai_memes_open", "/api/shortcut", "/api/library",
-         "/api/claude_install", "/api/claude_login", "/api/incoming"}          # 會在主電腦開視窗、或只該在主電腦設定的
+         "/api/claude_install", "/api/claude_login", "/api/incoming", "/api/quit"}          # 會在主電腦開視窗、或只該在主電腦設定的
 
 
 def conf():
@@ -272,6 +273,8 @@ class Gate(http.server.BaseHTTPRequestHandler):
 
     def out(self, code, body, ct="application/json; charset=utf-8", **h):
         b = body if isinstance(body, bytes) else (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)).encode("utf-8")
+        if len(b) > 2000 and re.match(r"text/|application/(json|javascript)", ct) and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            b, h = gzip.compress(b, 5), {**h, "Content_Encoding": "gzip"}         # 從外面連進來時少傳八成
         self.send_response(code)
         for k, v in {"Content-Type": ct, "Content-Length": str(len(b)), "Cache-Control": "no-store", "X-Frame-Options": "SAMEORIGIN", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", **{k.replace("_", "-"): v for k, v in h.items()}}.items():
             self.send_header(k, v)
@@ -381,6 +384,8 @@ class Gate(http.server.BaseHTTPRequestHandler):
                 else:
                     b = re.sub(rb"http://localhost:(\d+)/", lambda m: f"http://{host}:{int(m.group(1)) + SHIFT}/".encode(), b)
                 return self.out(r.status, b, ct)
+            if self.command == "GET" and r.status == 200 and re.match(r"text/|application/(json|javascript)", ct) and 2000 < int(r.getheader("Content-Length") or 0) < 5_000_000:
+                return self.out(200, r.read(), ct)
             self.send_response(r.status)
             for k, v in r.getheaders():
                 if k.lower() not in ("server", "date", "connection", "transfer-encoding", "access-control-allow-origin"):

@@ -299,6 +299,7 @@ _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # nev
 
 
 def _post(body):
+    body.setdefault("keep_alive", "2m")                      # 用完 2 分鐘就把顯示卡記憶體還出來，畫面才不會卡
     req = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(body).encode("utf-8"),
                                  headers={"Content-Type": "application/json"}, method="POST")
     return json.load(_NO_PROXY.open(req, timeout=600))["message"]["content"]

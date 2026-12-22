@@ -902,7 +902,7 @@ async function openImgPick() {
     <div class="rw" style="display:flex;gap:6px;flex-wrap:wrap"><button id="ipFile">📁 從電腦選圖片</button><button id="ipG">🔍 Google 圖片</button></div>
     <div class="hint" style="margin-top:6px">點一張素材就放上去；或直接 <kbd>Ctrl</kbd>+<kbd>V</kbd> 貼上圖片、把圖片拖進這個視窗。圖片會自動去背。</div>
     <div class="pick" id="ipList">${list.length ? list.map(({ a, sc }) => `<div class="${sc ? 'best' : ''}" data-k="${a.key}" title="${esc2(a.user_title || a.title || a.file)}">
-        <img src="${a.cut ? `/afile?key=${a.key}&cut=1` : a.thumb ? '/athumb/' + encodeURI(a.thumb.replace(/^asset_thumbs\//, '')) : ''}"><span>${esc2(a.user_title || a.title || a.file)}</span></div>`).join('')
+        <img loading="lazy" src="${a.cut ? `/afile?key=${a.key}&cut=1&th=1` : a.thumb ? '/athumb/' + encodeURI(a.thumb.replace(/^asset_thumbs\//, '')) : ''}"><span>${esc2(a.user_title || a.title || a.file)}</span></div>`).join('')
       : '<span style="color:var(--faint);font-size:12px;grid-column:1/-1">素材資料夾還沒有圖。用上面的按鈕選檔案或貼上。</span>'}</div>
     <input type="file" id="ipIn" accept="image/*" style="display:none">`, 'img');
   const q = $('#qp'); q.style.width = '440px';
@@ -1087,7 +1087,9 @@ async function enterBreak() {
   toast('已換行（在行首按 Backspace 可以合併回去）');
 }
 
-function seekRaw(t) { v.currentTime = t; cur = -1; }
+let skT = null;                                  // 拖播放頭時，上一格還沒解完就只記最後的位置，不排隊
+function seekRaw(t) { cur = -1; if (v.seeking && tdr && tdr.scrub) { skT = t; return; } skT = null; v.currentTime = t; }
+document.addEventListener('seeked', e => { if (e.target === v && skT !== null) { const t = skT; skT = null; v.currentTime = t; cur = -1; } }, true);
 function findSpan(t) {
   // 1) the piece that contains this moment
   for (let i = 0; i < spans.length; i++) if (t >= spans[i].ps - 0.05 && t < spans[i].pe - 0.01) return i;
@@ -1104,7 +1106,8 @@ function nextKeptAfter(c, ct) {
   for (; i < words.length; i++) if (keep[words[i].id][words[i].k]) return words[i];
   return null;
 }
-function tick() {
+function tick(now) {
+  if (now && now - (tick.t || 0) < (v.paused && !INS.now && !drag && !tdr ? 30 : 12)) return requestAnimationFrame(tick); tick.t = now;      // 高更新率螢幕不用每一格都重算
   const t = v.currentTime;
   if (mode === 'edit' && stale && !v.paused) {
     const [c, ct] = clipTime(t);
@@ -1129,7 +1132,7 @@ function tick() {
     }
     const i = cur >= 0 ? cur : findSpan(t);
     const et = i >= 0 ? cum[i] + Math.min(Math.max(t - spans[i].ps, 0), spans[i].e - spans[i].s) : editLen;
-    $('#clock').textContent = fmt(nowD()) + ' / ' + fmt(outLen());
+    const ck = fmt(nowD()) + ' / ' + fmt(outLen()); if (ck !== tick.ck) { tick.ck = ck; $('#clock').textContent = ck; }
     if (!scrubbing) $('#scrub').value = et;
   } else {
     $('#clock').textContent = fmt(t) + ' / ' + fmt(rawTotal);
@@ -1320,10 +1323,16 @@ function phraseStart(pid) {
   return offsets[p.c] + w[0];
 }
 let SG_OPEN = false, SG = [], SG_ARM = null, SG_ALL = false;
+// 大影片的預覽用小影片：還沒做好先播原檔，做好就換
+const vsrc = k => '/afile?key=' + k + (A.pv && A.pv[k] ? '&pv=1' : '');
+function pvWait() {
+  if (pvWait.t || !A.pv || !Object.values(A.pv).includes(false)) return;
+  pvWait.t = setTimeout(async () => { pvWait.t = null; try { const n = (await jget('/api/pv')).pv; if (Object.keys(n).some(k => n[k] && !A.pv[k])) { A.pv = n; if (v.paused && !INS.now) { ovlKey = null; const M = $('#insL .m'); if (M) { M.dataset.k = ''; $('#insL').dataset.k = ''; } } } else A.pv = n; } catch (e) { } pvWait(); }, 3000);
+}
 async function loadAssets() {
   A = await (await fetch('/api/assets')).json();
   try { SG = await (await fetch('/api/suggestions')).json(); } catch (e) { SG = []; }
-  aByKey = {}; A.assets.forEach(a => aByKey[a.key] = a);
+  aByKey = {}; A.assets.forEach(a => aByKey[a.key] = a); pvWait();
   const want = A.assets.filter(a => a.type === 'image' && !a.keep_bg && !a.cut && !a.cut_fail);
   if (want.length && A.cutting && !A.cutting.running && !loadAssets.kicked) { loadAssets.kicked = true; post2('/api/cut_all'); }  // once per page load
   const pending = want.some(a => !a.cut_error) || (A.cutting && A.cutting.running);
@@ -1346,8 +1355,8 @@ function renderAssets() {
     const ps = pl ? plStart(pl) : null;
     const where = ps !== null ? `${fmt(rawToEdit(ps))} 出現 ${pl.dur} 秒${pl.pid != null && byId[pl.pid] ? `「${esc2(byId[pl.pid].w.map(w => w[2]).join('').slice(0, 14))}」` : ''}` : '未使用';
     return `<div class="acard${off ? ' off' : ''}" data-key="${a.key}">
-      ${a.cut ? `<img class="cutimg" draggable="true" data-drag="${a.key}" src="/afile?key=${a.key}&cut=1&v=${a.keep_bg ? 0 : 1}" title="拖到預覽畫面上就會放在目前時間">`
-        : a.thumb ? `<img draggable="true" data-drag="${a.key}" src="/athumb/${encodeURI(a.thumb.replace(/^asset_thumbs\//, ''))}" title="拖到預覽畫面上就會放在目前時間">` : ''}
+      ${a.cut ? `<img class="cutimg" draggable="true" data-drag="${a.key}" loading="lazy" decoding="async" src="/afile?key=${a.key}&cut=1&th=1&v=${a.keep_bg ? 0 : 1}" title="拖到預覽畫面上就會放在目前時間">`
+        : a.thumb ? `<img draggable="true" loading="lazy" decoding="async" data-drag="${a.key}" src="/athumb/${encodeURI(a.thumb.replace(/^asset_thumbs\//, ''))}" title="拖到預覽畫面上就會放在目前時間">` : ''}
       ${a.type === 'image' ? `<label class="chk" style="font-size:12px;margin-top:4px"><input type="checkbox" data-a="keepbg" ${a.keep_bg ? 'checked' : ''}> 保留背景${a.cut ? '<span style="color:var(--ok)">　✓ 已去背</span>' : a.keep_bg ? '' : a.cut_fail ? '<span style="color:#ffb84d">　去背不成功，用原圖</span>' : a.cut_error ? '<span style="color:#ffb84d" title="' + esc2(a.cut_error) + '">　去背工具還沒準備好，重開剪輯器會再試</span>' : '<span style="color:var(--accent)">　去背中…</span>'}</label>` : ''}
       <details ${a.user_title || a.user_note ? '' : ''}><summary>名稱與說明</summary>
       <input class="aname" data-f="title" value="${esc2(a.user_title || a.title || a.file)}" title="這是什麼？（AI 認錯就直接改，字幕裡同音的錯字也會跟著改對）">
@@ -1658,7 +1667,7 @@ function trkItems() {
 }
 function curEdit() { return mode === 'edit' ? rawToEdit(v.currentTime) : rawToEdit(v.currentTime); }
 function drawTrack() {
-  if (!spans.length) return;
+  if (!spans.length || !$('#trkBody').offsetParent) return;
   const body = $('#trkBody'), Wl = body.clientWidth - 44; if (Wl <= 0) return;
   const et = curEdit();
   let t0 = tdrag ? tdrag.t0 : Math.max(0, Math.min(et - TW * .3, Math.max(0, editLen - TW)));
@@ -3176,7 +3185,7 @@ function drawTl() {
     old.forEach((e, k) => { if (!ok.has(k) && !(tdr && tdr.el === e)) e.remove(); });
   });
 }
-(function loop() { try { drawTl(); capTick(); } catch (e) { if (!loop.e) { loop.e = 1; console.error(e); } } requestAnimationFrame(loop); })();
+(function loop(now) { if (now && now - (loop.t || 0) < 12) return requestAnimationFrame(loop); loop.t = now; try { drawTl(); capTick(); } catch (e) { if (!loop.e) { loop.e = 1; console.error(e); } } requestAnimationFrame(loop); })();
 function capTick() {
   if (CUR !== 'caps' || CAPMODE !== 'text') return; const [c, ct] = clipTime(v.currentTime), l = (SUBS.lines || []).find(x => x.w0 && x.c === c && ct >= x.s - .05 && ct <= x.e + .1), w = l ? l.w0 : null;
   if (!w || w === capNow) { if (w && lineEl(w)) lineEl(w).classList.add('now'); return; } capNow = w; document.querySelectorAll('.cl.now').forEach(x => x.classList.remove('now')); const e = lineEl(w); if (!e) return; e.classList.add('now');

@@ -187,7 +187,27 @@ def _flows(phrases, spans=None, glue=frozenset()):
     return flows
 
 
+_SEG = {}
+
+
 def _segment(ws, max_chars, target, glue=frozenset()):
+    """算過的句子直接用上次的斷行，改一句字幕不用整支重算"""
+    k = (max_chars, target, len(_JB.get("words") or ()), tuple((w.get("t2", w["t"]), w.get("_punct"), bool(w.get("_end")), w["s"], w["e"], w.get("_id") in glue) for w in ws))
+    r = _SEG.get(k)
+    if r is None:
+        if len(_SEG) > 4000:
+            _SEG.clear()
+        out = _segment_new(ws, max_chars, target, glue)
+        r = _SEG[k] = [len(x) for x in out]
+        return out
+    out, i = [], 0
+    for n in r:
+        out.append(ws[i:i + n])
+        i += n
+    return out
+
+
+def _segment_new(ws, max_chars, target, glue=frozenset()):
     """best line breaks by dynamic programming: lines near `target` chars, never over `max_chars`,
     breaking at punctuation / pauses / before 然後·所以… / after 啦·喔…, never inside a number or after 的."""
     txt = [w.get("t2", w["t"]) for w in ws]

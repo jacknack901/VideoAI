@@ -28,6 +28,8 @@ import urllib.request
 import uuid
 import zipfile
 
+import quick
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 CONF = os.path.join(BASE, "config", "ai_tools.json")
 WIN = os.name == "nt"
@@ -183,7 +185,7 @@ def status():
     s = _read(status_file(), {})
     r = running()
     return {"tools": {k: {"name": n, "gb": g + (COMFY_GB if k in MODELS and not has_comfy() else 0), "ok": ready(k)} for k, (n, g) in INFO.items()},
-            "dir": root(), "drives": drives(), "ram": round(ram_gb()), "gpu": gpu(),
+            "dir": root(), "drives": quick.cached("drives", drives, 120, 1.5, []), "ram": round(ram_gb()), "gpu": quick.cached("gpu", gpu, 600, 3),
             "job": {"what": s.get("what"), "pct": s.get("pct", 0), "msg": s.get("msg", ""), "running": bool(r)}, "err": "" if r else s.get("err", "")}
 
 
