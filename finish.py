@@ -359,12 +359,14 @@ def main():
     if not spans:
         print("沒有東西可以輸出：所有句子都被刪掉了。", flush=True)
         sys.exit(1)
+    full_spans, short_at = spans, 0.0
     if short:
         spans = ST.slice_spans(spans, short)
         if not spans:
             print("輸出失敗：這段精華的開頭或結尾已經被剪掉了，請重新按「找精華」。", flush=True)
             sys.exit(1)
         print(f"精華短片：{short['title']}（{sum(e - s for _, s, e in spans):.0f} 秒）", flush=True)
+        short_at = ST.out_time(full_spans, spans[0][0], spans[0][1]) or 0.0
     studio = ST.settings(work)
 
     # 2) body at target resolution
@@ -625,7 +627,28 @@ def main():
     fc.append("".join(f"[v{i}][a{i}]" for i in seq) + f"concat=n={n}:v=1:a=1[vc][ac]")
     lufs = cfg.get("loudness_lufs", -14)
     bgm = ST.sound_path(sfx_root(style), studio["bgm"]) if studio["bgm"] else None
-    if bgm and os.path.exists(bgm):
+    segs, bg_in, bg_fc, bg_n = [], [], [], 0
+    if studio["bgm_segs"]:                                     # 分章節配樂：換算成成品時間（插入片段、片頭會把後面往後推）
+        import music
+        bgm = None
+        total = sum(e - s for _, s, e in spans) + sum(card_len.values())
+        push = lambda o, eq: sum(card_len.get(f, d or 0) for t, f, d, _ in cuts if t < o - .05 or eq and t <= o + .05)  # noqa: E731
+        lead = card_len.get(intro, 0.0) if intro and intro not in [f for _, f, *_ in cuts] else 0.0     # 片頭放最前面
+        bods = music.segments(studio["bgm_segs"], full_spans, short_at, sum(e - s for _, s, e in spans))
+        segs = [(0.0 if i == 0 else lead + a + push(a, True), total if i == len(bods) - 1 else lead + b_ + push(b_, True), p) for i, (a, b_, p) in enumerate(bods)]
+        bg_in, bg_fc, bg_n, miss = music.filters(segs, idx, sfx_root(style), total, ST.BGM_LUFS[studio["bgm_vol"]][1])
+        for p in miss:
+            print(f"  （找不到配樂檔，這段不放：{p}）", flush=True)
+    if bg_n:
+        inputs += bg_in
+        idx += bg_n
+        fc.append("[ac]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,asplit[vx1][vx2]")
+        fc += bg_fc
+        fc.append("[bg0][vx2]sidechaincompress=threshold=0.03:ratio=3:attack=30:release=500[bg1]")
+        fc.append("[vx1][bg1]amix=inputs=2:duration=first:normalize=0[ac2]")
+        fc.append(f"[ac2]loudnorm=I={lufs}:TP=-1.5:LRA=11[ao]")
+        print(f"  分章節配樂：{bg_n} 段（{ST.BGM_LUFS[studio['bgm_vol']][0]}，講話時自動變小）", flush=True)
+    elif bgm and os.path.exists(bgm):
         # 人聲先定在 -16，配樂定在固定的小聲，講話時再自動壓低
         total = sum(e - s for _, s, e in spans) + sum(card_len.values())
         bi, blv = idx, ST.BGM_LUFS[studio["bgm_vol"]][1]

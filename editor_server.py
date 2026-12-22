@@ -460,6 +460,11 @@ CLJ = {"running": False, "id": 0}
 
 def run_claude(jid, task, say):
     try:
+        if task == "music":                                     # 一鍵配樂：不走指令，直接回傳每一段
+            segs, use = fresh("music").plan(JOB, sound_library(), ASSET_ROOT, lambda m: CLJ.update(msg=m) if CLJ["id"] == jid else None)
+            if CLJ["id"] == jid:
+                CLJ.update(running=False, task=task, segs=segs, use=use)
+            return
         text, use = fresh("claude_pack").run(JOB, task, [], say, lambda f, m: CLJ.update(msg=m) if CLJ["id"] == jid else None, apply_now=False)
         res = {"text": text, "use": use}
     except Exception as e:  # noqa: BLE001

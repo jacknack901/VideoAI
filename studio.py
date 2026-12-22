@@ -53,7 +53,7 @@ def sound_path(root, rel):
 
 
 # ------------------------------------------------------------------ 設定
-DEFAULT = {"look": "none", "voice": "none", "bgm": "", "bgm_vol": "mid", "punch": "off"}
+DEFAULT = {"look": "none", "voice": "none", "bgm": "", "bgm_segs": [], "bgm_vol": "mid", "punch": "off"}
 
 # name, ffmpeg 濾鏡, 剪輯器預覽用的近似 CSS
 LOOKS = {
@@ -132,6 +132,8 @@ def settings(work):
 
 def save_settings(work, patch):
     s = settings(work)
+    if "bgm" in patch and "bgm_segs" not in patch:             # 選了整支同一首，就不用分章節的
+        patch = {**patch, "bgm_segs": []}
     s.update({k: v for k, v in patch.items() if k in DEFAULT})
     _write(os.path.join(work, "studio.json"), s)
     return settings(work)
@@ -674,7 +676,10 @@ def precheck(ctx, asset_root):
         if not os.path.exists(c["path"]):
             add("err", f"找不到原始影片：{c['path']}")
     st = settings(work)
-    if st["bgm"] and not os.path.exists(sound_path(asset_root, st["bgm"])):
+    for g in st["bgm_segs"]:
+        if g["p"] and not os.path.exists(sound_path(asset_root, g["p"])):
+            add("err", f"找不到「{g.get('name') or '這一段'}」的配樂：{g['p']}", g["c"], g["t"])
+    if not st["bgm_segs"] and st["bgm"] and not os.path.exists(sound_path(asset_root, st["bgm"])):
         add("err", f"找不到背景音樂：{st['bgm']}")
     for v in _read(os.path.join(work, "voice.json"), {"patches": []})["patches"]:
         if not os.path.exists(os.path.join(work, "voice", v["file"])):

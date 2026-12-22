@@ -170,7 +170,7 @@ ovlKey = null;
 
 // ================= 音樂 → AI 作曲 =================
 const _renderStudio = renderStudio;
-renderStudio = function () { _renderStudio(); const a = $('#studioPane .stsec[data-sec=music]'); if (a && !$('#muBox')) { a.insertAdjacentHTML('afterend', '<div class="stsec" data-sec="music" id="muBox"></div>'); if (CUR === 'music') drawMusic(); } };
+renderStudio = function () { _renderStudio(); const a = [...document.querySelectorAll('#studioPane .stsec[data-sec=music]')].pop(); if (a && !$('#muBox')) { a.insertAdjacentHTML('afterend', '<div class="stsec" data-sec="music" id="muBox"></div>'); if (CUR === 'music') drawMusic(); } };
 let muEl = new Audio();
 function drawMusic() {
   const B = $('#muBox'); if (!B || !AI) return; const mine = (ST ? ST.bgm : []).filter(b => b.p.startsWith('AI配樂\\'));
@@ -737,3 +737,39 @@ window.addEventListener('keydown', e => {
   if (/^[1-4]$/.test(e.key)) qzPick(+e.key - 1); else if (e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); go(QZ.i < QZ.items.length ? 'next' : 'none'); } else if (e.key === 'ArrowLeft') { e.preventDefault(); if (QZ.i) qzGo(QZ.i - 1); } else if (e.key === ' ') { e.preventDefault(); go('play'); } else if (e.key === '0') go('skip'); else if (e.key === 'Escape') qzClose();
 }, true);
 const _openTabQ = openTab; openTab = function (t) { if (QZ) qzClose(); return _openTabQ(t); };
+
+// ===================================================================
+//  一鍵配樂：分章節放音樂（後端 music.py，資料在 studio.json 的 bgm_segs）
+// ===================================================================
+const mxList = () => clone(ST.set.bgm_segs || []), mxSet = (L, n) => setStudio({ bgm_segs: L }, n || '改章節配樂'), mxNm = p => p ? baseName(p).replace(/^\d+_/, '') : '不放音樂';
+document.head.insertAdjacentHTML('beforeend', `<style>#mxBox .mx { border:1px solid var(--line); border-radius:9px; padding:9px 10px; margin-top:8px; } #mxBox .mx.on { border-color:var(--accent); } #mxBox .mx .h { display:flex; gap:8px; align-items:center; } #mxBox .mx .h input { flex:1; min-width:0; font-weight:600; background:transparent; border-color:transparent; padding:3px 5px; } #mxBox .mx .h input:hover, #mxBox .mx .h input:focus { border-color:var(--line2); } #mxBox .mx .h small { color:var(--dim); white-space:nowrap; } #mxBox .mx .m { display:flex; gap:6px; margin-top:7px; } #mxBox .mx select { flex:1; min-width:0; } #mxBox > .cr { display:flex; gap:7px; flex-wrap:wrap; } #mxBox .tm { font-variant-numeric:tabular-nums; } .tb.bg.off { opacity:.45; } .tb.bg .e.l { background:#ffffff40; }</style>`);
+function mxDraw() {
+  const B = $('#mxBox'); if (!B || !ST) return; const L = bgSegs(), cur = L.length ? bgNow(rawToEdit(v.currentTime) || 0).id : null, V = ST.opt.bgm_vols;
+  if (B.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName) && B.dataset.n === String(L.length)) return; B.dataset.n = L.length;
+  B.innerHTML = `<h3>一鍵配樂</h3><p>Claude 看完整支影片，分好章節，從你的素材庫挑適合的音樂放上去。換段會自動淡入淡出，講話時會變小聲。</p>
+    <div class="cr"><button class="primary" data-mx="go">${L.length ? '重新配樂' : '一鍵配樂'}</button>${L.length ? '<button data-mx="add">在播放頭換音樂</button><button data-mx="clear">全部拿掉</button>' : ''}</div>
+    ${L.length ? `<div class="strow" style="margin-top:12px"><span>配樂音量</span><div class="opts" data-k="bgm_vol">${Object.entries(V).map(([k, n]) => `<button data-v="${k}" class="${k === ST.set.bgm_vol ? 'on' : ''}">${n}</button>`).join('')}</div></div>` : ''}
+    ${L.map((x, i) => { const s = x.s, al = [...new Set([...(s.alts || []), s.p].filter(Boolean))]; return `<div class="mx ${s.id === cur ? 'on' : ''}" data-id="${s.id}"><div class="h"><button data-mx="seek" class="tm" title="跳到這裡播放">▶ ${fmt(e2d(x.et, i > 0))}</button><input type="text" data-mf="name" value="${esc2(s.name || '')}" placeholder="章節名稱"><small>${esc2(s.mood || '')}　${Math.round(x.end - x.et)} 秒</small></div>
+      <div class="m"><select data-mf="p"><option value="">不放音樂</option>${al.length ? `<optgroup label="推薦">${al.map(p => `<option value="${esc2(p)}" ${p === s.p ? 'selected' : ''}>${esc2(mxNm(p))}</option>`).join('')}</optgroup>` : ''}<optgroup label="全部">${ST.bgm.filter(b => !al.includes(b.p)).map(b => `<option value="${esc2(b.p)}">${esc2(mxNm(b.p))}</option>`).join('')}</optgroup></select>${al.length > 1 ? '<button data-mx="next" title="換成下一首推薦的">換一首</button>' : ''}${i ? '<button data-mx="del" title="拿掉這段，前一首會接著播">✕</button>' : ''}</div></div>`; }).join('')}`;
+}
+async function mxGot(segs, use) {
+  await setStudio({ bgm_segs: segs }, '一鍵配樂'); openTab('music'); toast(`配好 ${segs.length} 段音樂${use ? `，約 ${((use.in + use.out) / 1000).toFixed(1)}k token` : '（用電腦自己配的，登入 Claude 會更準）'}，Ctrl+Z 可以復原`);
+}
+$('#studioPane').addEventListener('click', async e => {
+  const b = e.target.closest('#mxBox [data-mx]'); if (!b) return; e.stopPropagation(); const w = b.dataset.mx, L = mxList(), id = (b.closest('.mx') || {}).dataset?.id, s = L.find(x => x.id === id);
+  if (w === 'go') return runClaude('music');
+  if (w === 'clear') return mxSet([], '拿掉章節配樂');
+  if (w === 'seek') { const x = bgSegs().find(y => y.s.id === id); if (!x) return; stopIns(); seekD(e2d(x.et, x.et > 0)); v.play().catch(() => { }); return; }
+  if (w === 'next') { const al = s.alts || []; s.p = al[(al.indexOf(s.p) + 1) % al.length]; await mxSet(L, '換一首配樂'); const x = bgSegs().find(y => y.s.id === id), n = rawToEdit(v.currentTime) || 0; if (x && (n < x.et || n >= x.end)) seekD(e2d(x.et, x.et > 0)); toast(mxNm(s.p)); return; }
+  if (w === 'del') return mxSet(L.filter(x => x.id !== id), '拿掉一段配樂');
+  if (w === 'add') { const et = rawToEdit(v.currentTime) || 0, now = bgNow(et), me = L.find(x => x.id === now.id); if (et - now.at < 2) return toast('這裡已經是換音樂的地方，把播放頭往後移'); const [c, t] = clipTime(v.currentTime), al = (me && me.alts || []).filter(p => p !== me.p), q = al[0] || (ST.bgm.find(x => x.p !== (me && me.p)) || {}).p || ''; L.push({ id: 'bg' + Date.now(), c, t: Math.round(t * 100) / 100, p: q, name: '', mood: '', alts: me ? me.alts : [] }); return mxSet(L, '在播放頭換音樂'); }
+}, true);
+$('#studioPane').addEventListener('change', e => { const f = e.target.dataset.mf; if (!f || !e.target.closest('#mxBox')) return; e.stopPropagation(); const L = mxList(), s = L.find(x => x.id === e.target.closest('.mx').dataset.id); if (!s) return; s[f] = e.target.value; e.target.blur(); mxSet(L, f === 'p' ? '換一首配樂' : '改章節名稱'); }, true);
+function mxHit(e, tb) {                 // 時間軸上的配樂：拖左邊改換歌的位置，點一下到音樂分頁
+  const id = tb.dataset.id, x = bgSegs().find(y => y.s.id === id); if (!x || !e.target.classList.contains('e')) { openTab('music'); if (x) setTimeout(() => { const c = $(`#mxBox [data-id="${id}"]`); if (c) c.scrollIntoView({ block: 'center' }); }, 400); return; }
+  const all = bgSegs(), k = all.findIndex(y => y.s.id === id), lo = all[k - 1].et + 1, hi = x.end - 1; let et = null; e.preventDefault(); v.pause();
+  const mv = ev => { et = Math.max(lo, Math.min(hi, d2e(evT(ev)).et)); if (!ev.altKey) { let b = null; insStops().forEach(s => { const d = Math.abs(s - et); if (d < 12 / PPS && s > lo && s < hi && (!b || d < b.d)) b = { d, s }; }); if (b) et = b.s; } $('#tlsnap').style.display = 'block'; $('#tlsnap').style.left = e2d(et, true) * PPS + 'px'; $('#tlHint').textContent = `從 ${fmt(e2d(et, true))} 開始換音樂`; };
+  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); $('#tlsnap').style.display = 'none'; $('#tlHint').textContent = ''; if (et === null) return; const L = mxList(), s = L.find(y => y.id === id), [c, t] = clipTime(editToRaw(et)); s.c = c; s.t = Math.round(t * 100) / 100; mxSet(L, '移動換音樂的位置'); };
+  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+}
+let mxCur = null; setInterval(() => { if (CUR !== 'music' || !ST || !(ST.set.bgm_segs || []).length) return; const id = bgNow(rawToEdit(v.currentTime) || 0).id; if (id === mxCur) return; mxCur = id; document.querySelectorAll('#mxBox .mx').forEach(d => d.classList.toggle('on', d.dataset.id === id)); }, 300);

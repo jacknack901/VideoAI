@@ -37,6 +37,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | ai_tools.py | 本機 AI 工具的安裝、啟動、呼叫：HyperFrames、ComfyUI（Z-Image、ACE-Step 1.5、MiniMax H3）、VoiceStudio |
 | aigen.py | 專案端：排隊製作圖片、影片、配樂、動畫、配音，輸出時換聲音（voice_filters） |
 | hyper.py、hf_templates | HyperFrames 動畫範本。anim.js（綜藝）和 anim_pro.js（專業）是畫面和動作，預覽和輸出共用。專業的代號要列在 hyper.PRO |
+| music.py | 一鍵配樂：index 在本機聽每首的快慢強弱（記在 config\music_index.json），plan 請 Claude 分章節選曲（沒登入用 local），segments、filters 給 finish.py 輸出 |
 | insert.py | 插入片段：迷因、動畫、圖片。上網抓、迷因庫、點子（do_ideas）、輸出（render_clip） |
 | cards.py | 特殊字卡（s_ 開頭）的畫法。新增樣式要同時改 cards.STYLES 和 index.html 的 STY_ZH |
 | pick.py | 長影片選片段：縮圖、鏡頭、波形、辨識說話內容、切片段 |
@@ -77,6 +78,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - ai_music：AI 配樂，路徑以「AI配樂\」開頭，用 studio.sound_path 換成真正位置。
 - claude_pack.TASKS 定義每個按鈕（rough、fix、first、card、short、full、ask）要送的規則和允許的指令。新增指令要同時改 RULE、parse、apply。ask 另外會送「時間軸」清單（on_timeline，順序存在 claude\items_order.json），X、E、M 用那個編號刪、改、移；Z 是音效、I 是插入。N（缺圖）在 ask 會併進 needs.json，結果框（clResult、needBox2）補一張圖就放到每一處。
 - webimg.py：ask 裡的 N 會上網找圖。Claude 開 WebSearch、WebFetch 列候選網址，這裡下載（另外免費查 Wikimedia Commons），拼成總覽圖讓 Claude 用 Read 挑，存進素材庫\網路圖片（同名不再找，@重找 例外）。結果在 claude\web.json，套用時 _take_web 把 N 變成 P。真人照片不找。
+- studio.json 的 bgm_segs：分章節配樂 [{id,c,t,p,name,mood,alts}]，每段播到下一段開始，第一段一定從頭，p 空的是刻意不放。有值時不看 bgm；只設定 bgm 會清掉它。預覽算法在 index.html 的 bgSegs、bgNow，介面在 ai.js 的 mx 開頭，輸出在 music.py，要一起改。
 - 推薦選擇題：任務 pick 讓 Claude 出題，save_quiz 檢查後存 claude\quiz.json（items、ans、done），介面在 ai.js 的 QZ。選完用任務 picked 套用：不問 Claude，直接把選好的指令走 ask 的 parse、apply，N 才會上網找圖。位置算法 style_of 和 ai.js 的 qzBox 要一起改。
 - A 可以用 hyper.T 的所有代號，欄位照 T 的順序（anim_list）。
 - ask 的 C、A、P、N、E 最後一欄可以寫 @位置 動畫 大小 秒數 音效（extras、style_of）。
