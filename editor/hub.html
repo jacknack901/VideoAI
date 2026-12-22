@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>VideoAI 工作台</title>
+<style>
+  :root { --bg:#0e1014; --panel:#15181e; --raised:#1c2028; --hover:#252a34; --line:#262b35; --line2:#323845;
+          --text:#e9ebf0; --dim:#8a90a0; --faint:#5d6372; --accent:#ffd400; --blue:#4c8dff; --ok:#3ecf8e; --err:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14.5px/1.6 "Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; }
+  * { scrollbar-color:#2c313c transparent; scrollbar-width:thin; }
+  button { background:var(--raised); color:var(--text); border:1px solid var(--line2); border-radius:8px; padding:0 14px; height:34px; font:inherit; font-size:13.5px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+  button:hover { background:var(--hover); border-color:#414857; }
+  button.primary { background:var(--accent); color:#16130a; border-color:var(--accent); font-weight:700; }
+  button.primary:hover { filter:brightness(1.07); background:var(--accent); }
+  button.ghost { background:transparent; border-color:transparent; color:var(--dim); }
+  button.ghost:hover { background:var(--raised); color:var(--text); }
+  button.icon { width:34px; padding:0; justify-content:center; }
+  button:disabled { opacity:.4; cursor:default; }
+  input, select { background:#0b0d11; color:var(--text); border:1px solid var(--line2); border-radius:8px; height:36px; padding:0 12px; font:inherit; outline:none; }
+  input:focus, select:focus { border-color:var(--blue); }
+  header { display:flex; align-items:center; gap:12px; padding:0 24px; height:60px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:5; }
+  .logo { display:flex; align-items:center; gap:10px; font-weight:800; font-size:17px; letter-spacing:.3px; }
+  .logo .m { width:30px; height:30px; border-radius:8px; background:var(--accent); color:#16130a; display:flex; align-items:center; justify-content:center; font-size:16px; }
+  .logo small { font-weight:400; color:var(--dim); font-size:13px; }
+  .sp { flex:1; }
+  .sys { display:flex; gap:6px; font-size:12px; }
+  .badge { display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; background:var(--raised); border:1px solid var(--line); color:var(--dim); }
+  .badge.ok { color:var(--ok); border-color:#1f4a37; background:#10201a; }
+  .badge.no { color:#ffb84d; border-color:#4a3a1a; background:#211a0e; cursor:help; }
+  main { max-width:1240px; margin:0 auto; padding:24px 24px 80px; }
+  .hero { display:flex; gap:16px; align-items:stretch; margin-bottom:26px; }
+  .new { flex:1; border:2px dashed var(--line2); border-radius:16px; padding:22px 26px; display:flex; align-items:center; gap:22px; background:linear-gradient(120deg,#16181e,#191710); }
+  .new .big { width:58px; height:58px; border-radius:14px; background:var(--accent); color:#16130a; font-size:30px; font-weight:700; display:flex; align-items:center; justify-content:center; flex:none; }
+  .new h2 { margin:0; font-size:19px; }
+  .new p { margin:3px 0 0; color:var(--dim); font-size:13px; }
+  .new .btns { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
+  .new .btns button { height:40px; padding:0 18px; font-size:14.5px; }
+  .kpis { display:flex; gap:12px; }
+  .kpi { width:130px; background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:14px 16px; display:flex; flex-direction:column; justify-content:center; }
+  .kpi .v { font-size:26px; font-weight:800; line-height:1.1; }
+  .kpi .k { font-size:12px; color:var(--faint); }
+  .bar0 { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .bar0 h3 { margin:0; font-size:15px; }
+  .seg { display:inline-flex; background:#0b0d11; border:1px solid var(--line2); border-radius:9px; padding:2px; }
+  .seg button { border:0; height:30px; background:transparent; color:var(--dim); border-radius:7px; }
+  .seg button.on { background:var(--raised); color:var(--text); font-weight:700; }
+  #q { width:220px; height:34px; }
+  #list { display:grid; grid-template-columns:repeat(auto-fill,minmax(360px,1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; overflow:hidden; display:flex; flex-direction:column; transition:border-color .15s, transform .15s; }
+  .card:hover { border-color:#3a4150; }
+  .cov { position:relative; height:150px; background:#0b0d11 center/cover no-repeat; display:flex; align-items:center; justify-content:center; color:var(--faint); font-size:34px; cursor:pointer; }
+  .cov::after { content:""; position:absolute; inset:0; background:linear-gradient(180deg,transparent 45%,#000a); }
+  .cov .tl { position:absolute; left:12px; bottom:9px; right:12px; z-index:1; display:flex; gap:6px; align-items:center; }
+  .cov .st { position:absolute; top:10px; right:10px; z-index:1; font-size:12px; padding:2px 9px; border-radius:999px; background:#000b; border:1px solid #ffffff22; }
+  .chip { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11.5px; background:#000a; border:1px solid #ffffff22; color:#ddd; }
+  .chip.b { background:#3a3108; border-color:#6a5a10; color:#ffe27a; }
+  .chip.q { background:#3a1717; border-color:#6a2a2a; color:#ffb3b3; }
+  .body { padding:12px 14px 14px; display:flex; flex-direction:column; gap:8px; flex:1; }
+  .t { font-size:16px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .meta { color:var(--faint); font-size:12px; display:flex; gap:10px; flex-wrap:wrap; }
+  .pipe { display:flex; align-items:center; gap:0; font-size:12px; color:var(--faint); }
+  .pipe .s { display:flex; align-items:center; gap:5px; }
+  .pipe .d { width:9px; height:9px; border-radius:50%; background:#2c313c; }
+  .pipe .s.ok { color:var(--dim); } .pipe .s.ok .d { background:var(--ok); }
+  .pipe .s.on { color:var(--accent); } .pipe .s.on .d { background:var(--accent); box-shadow:0 0 0 3px #ffd40033; }
+  .pipe .s.warn { color:#ffb84d; } .pipe .s.warn .d { background:#ffb84d; }
+  .pipe .ln { flex:1; height:1px; background:var(--line2); margin:0 6px; min-width:10px; }
+  .state { font-size:12.5px; min-height:20px; }
+  .bar { height:5px; background:#262b35; border-radius:3px; overflow:hidden; }
+  .bar div { height:5px; background:var(--accent); border-radius:3px; transition:width .4s; }
+  .acts { display:flex; gap:6px; margin-top:auto; padding-top:4px; }
+  .acts .primary { flex:1; justify-content:center; }
+  .empty { color:var(--dim); text-align:center; padding:60px 20px; grid-column:1/-1; border:1px dashed var(--line2); border-radius:14px; }
+  #modal { position:fixed; inset:0; background:rgba(0,0,0,.72); display:none; align-items:center; justify-content:center; z-index:20; backdrop-filter:blur(3px); }
+  #box { background:var(--panel); border:1px solid var(--line2); border-radius:16px; padding:24px 26px; width:min(720px,94vw); max-height:92vh; overflow:auto; box-shadow:0 24px 70px #000c; }
+  #box h2 { margin:0 0 14px; font-size:19px; }
+  .files { background:#0b0d11; border:1px solid var(--line); border-radius:10px; padding:8px 12px; max-height:180px; overflow:auto; font-size:13px; }
+  .files div { display:flex; gap:12px; padding:3px 0; border-bottom:1px solid #1a1d24; }
+  .files span:first-child { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row { display:flex; gap:12px; margin-top:14px; align-items:center; flex-wrap:wrap; }
+  .row label { width:56px; color:var(--dim); font-size:13.5px; }
+  .row input, .row select { flex:1; }
+  .pills { display:flex; gap:6px; flex-wrap:wrap; flex:1; }
+  .pills button { height:32px; border-radius:999px; }
+  .pills button.on { background:var(--accent); color:#16130a; border-color:var(--accent); font-weight:700; }
+  .ask { margin-top:22px; padding:16px; background:#1d1a0e; border:1px solid #4a4317; border-radius:12px; font-size:16px; }
+  .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:var(--raised); border:1px solid var(--line2); padding:10px 20px; border-radius:10px; opacity:0; transition:opacity .25s; pointer-events:none; z-index:30; box-shadow:0 10px 30px #0009; }
+  .toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><span class="m">▶</span>VideoAI <small>工作台</small></div>
+  <span class="sp"></span>
+  <div class="sys" id="sys"></div>
+  <button class="ghost" id="bReport" title="系統從你的修改學到了什麼">🧠 學習報告</button>
+  <button class="ghost" id="bLib" title="音效、背景音樂、迷因放在哪個資料夾">素材庫</button>
+  <button class="ghost" id="bShortcut" title="在桌面建立工作台圖示">🖥 桌面捷徑</button>
+</header>
+<main>
+  <div class="hero">
+    <div class="new" id="drop">
+      <div class="big">＋</div>
+      <div><h2>開始新影片</h2>
+        <p>選影片檔或整個資料夾，系統會自動辨識語音、剪掉停頓／重複／口誤、校對字幕。<br>也可以把影片直接拖到桌面的「VideoAI 工作台」圖示。DJI 的 .LRF 放同資料夾會更快。</p></div>
+      <div class="btns"><button class="primary" id="bFiles">選影片檔</button><button id="bFolder">選資料夾</button></div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="v" id="kAll">–</div><div class="k">專案</div></div>
+      <div class="kpi"><div class="v" id="kDone">–</div><div class="k">已輸出成品</div></div>
+    </div>
+  </div>
+  <div class="bar0">
+    <h3>我的專案</h3>
+    <span class="seg" id="flt"><button class="on" data-f="all">全部</button><button data-f="run">處理中</button><button data-f="edit">待剪輯</button><button data-f="done">已完成</button></span>
+    <span class="sp"></span>
+    <input id="q" placeholder="🔍 搜尋標題、品牌">
+  </div>
+  <div id="list"><div class="empty">載入中…</div></div>
+</main>
+
+<div id="modal"><div id="box">
+  <h2>新影片</h2>
+  <div class="files" id="mFiles"></div>
+  <div class="meta" id="mSum" style="margin-top:6px"></div>
+  <div class="row"><label>標題</label><input id="mTitle" placeholder="例如：2026 最貴一番賞"></div>
+  <div class="row"><label>品牌</label><div class="pills" id="mBrandP"></div><select id="mBrand" style="display:none"></select></div>
+  <div class="row"><label></label><button class="ghost" id="bBrand" type="button">＋ 新增品牌</button></div>
+  <div class="row"><label>剪輯</label><div class="pills" id="mModeP"></div><select id="mMode" style="display:none"><option value="">auto</option><option value="nocut">nocut</option></select></div>
+  <div class="row"><label>AI</label><div><div class="pills" id="mClP"></div><div id="mClS" style="font-size:12px;color:var(--dim);margin-top:4px"></div></div><input id="mCl" type="hidden"></div>
+  <div class="row"><label>類型</label><div class="pills" id="mTypeP"></div><select id="mType" style="display:none">
+    <option value="">自動</option><option value="short">短影音</option><option value="long">長片</option></select></div>
+  <div class="ask">要直接開始嗎？
+    <div style="font-size:12.5px;color:var(--dim);margin-top:4px">影片在你的電腦上辨識和剪輯。完成後打開剪輯器就能看結果。</div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px">
+      <button id="mCancel" class="ghost">取消</button>
+      <button id="mLater">先建立，晚點再剪</button>
+      <button id="mGo" class="primary">開始（Enter）</button>
+    </div>
+  </div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+let BRANDS = [], pending = [];
+const post = (u, b) => fetch(u, { method: 'POST', body: JSON.stringify(b || {}) }).then(r => r.json());
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2200); }
+function mmss(s) { s = Math.round(s || 0); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+async function newVideo(paths) {
+  const r = await post('/api/probe', { paths });
+  if (!r.files.length) return toast('沒有找到影片檔（支援 mp4 / mov / mkv）');
+  pending = r.files.map(f => f.path);
+  drawFiles(r.files);
+  const tot = r.files.reduce((a, f) => a + f.dur, 0), gb = r.files.reduce((a, f) => a + f.size, 0) / 1e9;
+  $('#mSum').textContent = `${r.files.length} 個檔案，共 ${mmss(tot)}，${gb.toFixed(1)} GB`;
+  $('#mTitle').value = r.suggest_title || '';
+  $('#mBrand').innerHTML = '<option value="">自動判斷</option>' + BRANDS.map(b => `<option>${esc(b)}</option>`).join('');
+  $('#mType').value = ''; $('#mBrand').value = '';
+  pills('#mBrandP', '#mBrand', [['', '自動判斷']].concat(BRANDS.map(b => [b, b])));
+  $('#mMode').value = '';
+  pills('#mModeP', '#mMode', [['', '✂ 自動粗剪（刪停頓、重複、口誤）'], ['nocut', '✅ 已經剪好了（不剪，只加字幕、字卡、音效、素材）']]);
+  pills('#mTypeP', '#mType', [['', '自動（直式＝短影音）'], ['short', '短影音'], ['long', '長片']]);
+  $('#modal').style.display = 'flex'; clPills(); $('#mModeP').addEventListener('click', () => setTimeout(clPills, 0));
+  fetch('/api/claude').then(x => x.json()).then(s => { CLS = s; clPills(); }).catch(() => {});
+  setTimeout(() => $('#mTitle').focus(), 50);
+}
+function drawFiles(F) {                 // 影片順序：拖曳或按箭頭
+  pending = F.map(f => f.path);
+  $('#mFiles').innerHTML = F.map((f, i) => `<div draggable="true" data-i="${i}" style="cursor:grab"><span title="${esc(f.path)}">${i + 1}. ${esc(f.name)}</span><span>${mmss(f.dur)}</span><span>${f.w}×${f.h}</span>
+    <span>${F.length > 1 ? `<button class="icon" data-m="-1" title="往前" ${i ? '' : 'disabled'} style="height:24px;width:26px">↑</button><button class="icon" data-m="1" title="往後" ${i < F.length - 1 ? '' : 'disabled'} style="height:24px;width:26px">↓</button>` : ''}</span></div>`).join('');
+  const mv = (a, b) => { const x = F.splice(a, 1)[0]; F.splice(b, 0, x); drawFiles(F); };
+  $('#mFiles').onclick = e => { const b = e.target.closest('[data-m]'); if (b) { const i = +b.closest('[data-i]').dataset.i; mv(i, i + +b.dataset.m); } };
+  let from = null; $('#mFiles').ondragstart = e => { from = +e.target.closest('[data-i]').dataset.i; }; $('#mFiles').ondragover = e => e.preventDefault();
+  $('#mFiles').ondrop = e => { e.preventDefault(); e.stopPropagation(); const t = e.target.closest('[data-i]'); if (t && from !== null) mv(from, +t.dataset.i); };
+}
+let CLS = { ok: false };
+function clPills() {
+  const n = $('#mMode').value === 'nocut'; $('#mCl').value = CLS.ok ? '1' : '';
+  pills('#mClP', '#mCl', CLS.ok ? [['1', n ? 'Claude 修字幕' : 'Claude 粗剪、修字幕'], ['', '只用本機']] : [['', '只用本機']]);
+  $('#mClS').innerHTML = CLS.ok ? `用 ${esc(CLS.email)} 的方案額度，只傳文字` : CLS.installed ? '想讓 Claude 粗剪，要先 <a href="#" data-c="login">登入 Claude</a>（只要一次）' : '想讓 Claude 粗剪，要先 <a href="#" data-c="install">安裝 Claude Code</a>（只要一次）';
+}
+document.addEventListener('click', async e => { const a = e.target.closest('[data-c]'); if (!a) return; e.preventDefault(); const r = await post('/api/claude_' + a.dataset.c); toast(r.error || '視窗開了，完成後這裡會自動更新'); let n = 0; const t = setInterval(async () => { const s = (await (await fetch('/api/claude?fresh=1')).json()); if (s.ok !== CLS.ok || s.installed !== CLS.installed || ++n > 60) { clearInterval(t); CLS = s; clPills(); } }, 5000); });
+function pills(box, sel, opts) {
+  const draw = () => $(box).innerHTML = opts.map(([v, l]) => `<button data-v="${esc(v)}" class="${$(sel).value === v ? 'on' : ''}">${esc(l)}</button>`).join('');
+  $(box).onclick = e => { const b = e.target.closest('button'); if (!b) return; $(sel).value = b.dataset.v; draw(); };
+  draw();
+}
+async function create(start) {
+  const title = $('#mTitle').value.trim();
+  if (!title) { $('#mTitle').focus(); return toast('請輸入標題'); }
+  const r = await post('/api/create', { title, brand: $('#mBrand').value, type: $('#mType').value, mode: $('#mMode').value, claude: !!$('#mCl').value, sources: pending, start });
+  if (r.error) return toast(r.error);
+  $('#modal').style.display = 'none';
+  toast(start ? '已開始粗剪，進度會顯示在下方' : '專案已建立');
+  refresh();
+}
+$('#mGo').onclick = () => create(true);
+$('#mLater').onclick = () => create(false);
+$('#mCancel').onclick = () => $('#modal').style.display = 'none';
+$('#mTitle').addEventListener('keydown', e => { if (e.key === 'Enter') create(true); });
+
+async function pickAndCreate(kind) {
+  toast('請在跳出的視窗選擇…');
+  const r = await post('/api/pick', { kind });
+  if (r.error) return toast('無法開啟選擇視窗：請改用拖到桌面圖示的方式');
+  if (r.paths && r.paths.length) newVideo(r.paths);
+}
+$('#bFiles').onclick = () => pickAndCreate('files');
+$('#bFolder').onclick = () => pickAndCreate('folder');
+$('#bReport').onclick = () => window.open('/report', '_blank');
+const pillsBrand = sel => { $('#mBrand').innerHTML = '<option value="">自動判斷</option>' + BRANDS.map(b => `<option>${esc(b)}</option>`).join(''); $('#mBrand').value = sel || ''; pills('#mBrandP', '#mBrand', [['', '自動判斷']].concat(BRANDS.map(b => [b, b]))); };
+document.body.insertAdjacentHTML('beforeend', '<div id="dlg2" style="display:none;position:fixed;inset:0;background:#000a;z-index:90;align-items:center;justify-content:center"><div style="width:520px;max-width:94vw;background:#1b1e26;border:1px solid #333947;border-radius:12px;padding:20px"></div></div>');
+const D2 = $('#dlg2'), d2 = h => { D2.firstChild.innerHTML = h; D2.style.display = 'flex'; }, d2x = () => { D2.style.display = 'none'; };
+D2.onclick = e => { if (e.target === D2 || e.target.dataset.x !== undefined) d2x(); };
+$('#bLib').onclick = async () => { const r = await (await fetch('/api/library')).json(); d2(`<h2 style="margin:0 0 10px">素材庫</h2><p>現在的位置：<b style="word-break:break-all">${esc(r.path)}</b></p><p style="color:var(--dim);line-height:1.8">資料夾裡會有三個子資料夾：<br>最常使用：音效　　BGM：背景音樂　　迷因：迷因影片和圖片</p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>關閉</button><button id="lOpen">打開資料夾</button><button id="lPick" class="primary">換位置</button></div>`);
+  $('#lOpen').onclick = () => post('/api/open_library'); $('#lPick').onclick = async () => { const p = await post('/api/pick', { kind: 'library' }); if (!p.paths || !p.paths.length) return; const s = await post('/api/library', { path: p.paths[0] }); if (s.error) return toast(s.error); toast('換好了，重新打開剪輯器就會用新的位置'); $('#bLib').click(); }; };
+$('#bBrand').onclick = () => { let logo = ''; d2('<h2 style="margin:0 0 10px">新增品牌</h2><input id="nbN" placeholder="品牌或頻道名稱" style="width:100%"><div style="margin:12px 0"><button id="nbL">選 Logo 圖片（可以不選）</button> <span id="nbS" style="color:var(--dim)"></span></div><p style="color:var(--dim)">Logo 用透明背景的 PNG 最好。片頭、結尾卡之後可以放進 brands 裡的品牌資料夾。</p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>取消</button><button id="nbOk" class="primary">新增</button></div>'); $('#nbN').focus();
+  $('#nbL').onclick = async () => { const p = await post('/api/pick', { kind: 'image' }); if (p.paths && p.paths[0]) { logo = p.paths[0]; $('#nbS').textContent = logo.split(/[\\/]/).pop(); } };
+  $('#nbOk').onclick = async () => { const r = await post('/api/brand_new', { name: $('#nbN').value, logo }); if (r.error) return toast(r.error); d2x(); BRANDS = [...BRANDS, r.name].sort(); pillsBrand(r.name); toast('品牌新增好了'); }; };
+$('#bShortcut').onclick = async () => { const r = await post('/api/shortcut'); toast(r.ok ? '已在桌面建立「VideoAI 工作台」' : '建立失敗'); };
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); toast('瀏覽器拿不到檔案位置：請把檔案拖到桌面的「VideoAI 工作台」圖示，或按「選影片檔」'); });
+
+let ALL = [], FLT = 'all';
+function bucket(p) { return p.state === 'running' || p.finishing ? 'run' : p.final && !p.final_old ? 'done' : p.state === 'ready' ? 'edit' : 'new'; }
+function stateHtml(p) {
+  const st = p.status || {};
+  if (p.finishing) return `<div class="state" style="color:var(--accent)">🎬 輸出成品中…</div><div class="bar"><div style="width:100%;opacity:.5"></div></div>`;
+  if (p.state === 'running') {
+    let pct = (st.stage === 'asr' || st.stage === 'proof') ? st.pct || 0 : st.stage === 'proxy' ? st.proxy_pct || 0 : st.stage === 'edit' ? 100 : 0;
+    const label = st.stage === 'proxy' ? `準備剪輯器影片 ${st.proxy_pct || 0}%` : st.stage === 'proof' ? `${st.msg || 'AI 校對字幕'} ${pct}%` : (st.msg || '處理中…') + (st.stage === 'asr' ? ` ${pct}%` : '');
+    return `<div class="state" style="color:var(--accent)">⏳ ${esc(label)}</div><div class="bar"><div style="width:${pct}%"></div></div>`;
+  }
+  if (p.state === 'error') return `<div class="state" style="color:var(--err)">⚠ 出錯了：${esc(st.error || '')}</div>`;
+  if (p.state === 'ready') {
+    if (p.final && !p.final_old) return `<div class="state" style="color:var(--ok)">✓ 成品已完成</div>`;
+    if (p.final_old) return `<div class="state" style="color:#ffb84d">成品是舊版本，剪輯後還沒重新輸出</div>`;
+    return `<div class="state" style="color:var(--dim)">準備好了，打開剪輯器檢查${p.missing ? `　·　<span style="color:#ffb84d">缺 ${p.missing} 項素材</span>` : ''}</div>`;
+  }
+  return `<div class="state" style="color:var(--dim)">還沒開始粗剪</div>`;
+}
+function pipe(p) {
+  const run = p.state === 'running', ready = p.state === 'ready';
+  const s = [
+    ['粗剪', run ? 'on' : ready ? 'ok' : p.state === 'error' ? 'warn' : ''],
+    ['剪輯', ready && !p.final ? 'on' : ready ? 'ok' : ''],
+    ['素材', !ready ? '' : p.missing ? 'warn' : p.assets ? 'ok' : ''],
+    ['成品', p.finishing ? 'on' : p.final_old ? 'warn' : p.final ? 'ok' : ''],
+  ];
+  return '<div class="pipe">' + s.map(([n, c], i) => `${i ? '<span class="ln"></span>' : ''}<span class="s ${c}"><span class="d"></span>${n}</span>`).join('') + '</div>';
+}
+function card(p) {
+  const brand = p.brand ? `<span class="chip b">${esc(p.brand)}</span>` :
+    (p.guess && p.guess.brand ? `<span class="chip q">猜：${esc(p.guess.brand)}？</span>` : `<span class="chip q">品牌未定</span>`);
+  const type = p.type === 'short' ? '短影音' : p.type === 'long' ? '長片' : '';
+  let main;
+  if (p.state === 'ready') main = `<button class="primary" data-a="editor">✂ 開啟剪輯器</button>`;
+  else if (p.state === 'new' || p.state === 'error') main = `<button class="primary" data-a="start">${p.state === 'error' ? '↻ 重試' : '▶ 開始粗剪'}</button>`;
+  else main = `<button class="primary" disabled>處理中…</button>`;
+  const acts = [main];
+  if (p.state === 'ready') acts.push(`<button class="icon" data-a="finish" title="直接輸出成品（原始解析度）" ${p.finishing ? 'disabled' : ''}>🎬</button>`);
+  acts.push(`<button class="icon" data-a="assets" title="素材資料夾：商品圖、海報、B 畫面都丟這裡${p.assets ? `（目前 ${p.assets} 個）` : ''}">🖼</button>`);
+  if (p.outputs.length) acts.push(`<button class="icon" data-a="output" title="成品資料夾">📤</button>`);
+  acts.push(`<button class="icon" data-a="folder" title="打開專案資料夾">📁</button>`);
+  const cov = p.thumb ? `style="background-image:url('/thumb?name=${encodeURIComponent(p.name)}&m=${Math.round(p.mtime)}')"` : '';
+  const stl = { run: '處理中', edit: '待剪輯', done: '已完成', new: '未開始' }[bucket(p)];
+  return `<div class="card" data-name="${esc(p.name)}">
+    <div class="cov" ${cov} data-a="${p.state === 'ready' ? 'editor' : ''}">${p.thumb ? '' : '🎞'}
+      <span class="st">${stl}</span><div class="tl">${brand}${type ? `<span class="chip">${type}</span>` : ''}${p.raw_min ? `<span class="chip">原始 ${p.raw_min} 分</span>` : ''}</div></div>
+    <div class="body"><div class="t" title="${esc(p.title)}">${esc(p.title)}</div>
+      <div class="meta"><span>${esc(p.created || '')}</span>${p.outputs.length ? `<span>已輸出 ${p.outputs.length} 個檔案</span>` : ''}</div>
+      ${pipe(p)}${stateHtml(p)}
+      <div class="acts">${acts.join('')}</div></div></div>`;
+}
+function draw() {
+  const q = $('#q').value.trim().toLowerCase();
+  const list = ALL.filter(p => (FLT === 'all' || bucket(p) === FLT || (FLT === 'edit' && bucket(p) === 'new'))
+    && (!q || (p.title + ' ' + (p.brand || '')).toLowerCase().includes(q)));
+  $('#list').innerHTML = list.length ? list.map(card).join('') :
+    `<div class="empty">${ALL.length ? '沒有符合的專案' : '還沒有專案。按上方「選影片檔」開始第一支影片。'}</div>`;
+  $('#kAll').textContent = ALL.length; $('#kDone').textContent = ALL.filter(p => p.final).length;
+}
+let lastJson = '';
+async function refresh() {
+  const r = await (await fetch('/api/projects')).json();
+  BRANDS = r.brands; ALL = r.projects;
+  const j = JSON.stringify(ALL); if (j !== lastJson) { lastJson = j; draw(); }
+}
+async function sysInfo() {
+  try {
+    const s = await (await fetch('/api/sys')).json();
+    $('#sys').innerHTML = `<span class="badge ok" title="語音辨識、剪輯、輸出都在你的電腦上運算">本機運算</span>` +
+      (s.gpu ? `<span class="badge ok">GPU 加速</span>` : '') +
+      (s.ai ? `<span class="badge ok">校稿 AI</span>` : `<span class="badge no" title="執行 VideoAI 資料夾裡的 install_ai.bat 安裝">校稿 AI 未安裝</span>`) +
+      (s.vlm ? `<span class="badge ok">看圖 AI</span>` : `<span class="badge no" title="執行 VideoAI 資料夾裡的 install_ai.bat 安裝（約 6GB）">看圖 AI 未安裝</span>`);
+  } catch (e) { }
+}
+$('#flt').onclick = e => { const b = e.target.closest('button'); if (!b) return; FLT = b.dataset.f; document.querySelectorAll('#flt button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
+$('#q').oninput = draw;
+$('#list').addEventListener('click', async e => {
+  const b = e.target.closest('[data-a]'); if (!b || !b.dataset.a || b.disabled) return;
+  const name = b.closest('.card').dataset.name, a = b.dataset.a;
+  if (a === 'editor') {
+    const w = window.open('about:blank', '_blank');
+    if (w) w.document.write('<body style="background:#0e1014;color:#ccc;font:16px Microsoft JhengHei,sans-serif;padding:40px">剪輯器啟動中…</body>');
+    const r = await post('/api/editor', { name });
+    if (r.url) { if (w) w.location = r.url; else window.open(r.url, '_blank'); } else { if (w) w.close(); toast(r.error || '啟動失敗'); }
+  } else if (a === 'finish') {
+    const p = ALL.find(x => x.name === name);
+    if (p && !p.brand && !confirm('還沒選品牌，成品不會加 Logo 和結尾卡。要繼續嗎？')) return;
+    await post('/api/finish', { name }); toast('開始輸出成品（原始解析度，需要一些時間）'); refresh();
+  }
+  else if (a === 'start') { await post('/api/start', { name }); toast('已開始粗剪'); refresh(); }
+  else if (a === 'folder') post('/api/open_folder', { name });
+  else if (a === 'output') post('/api/open_folder', { name, sub: 'output' });
+  else if (a === 'assets') { post('/api/open_folder', { name, sub: '素材' }); toast('素材丟進去後，到剪輯器的「素材」分頁按「分析素材」'); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#modal').style.display = 'none'; });
+async function pollIncoming() {
+  const r = await (await fetch('/api/incoming')).json();
+  if (r.paths && r.paths.length) newVideo(r.paths);
+}
+refresh(); pollIncoming(); sysInfo(); setInterval(sysInfo, 30000);
+setInterval(refresh, 2000);
+setInterval(pollIncoming, 1500);
+</script>
+</body>
+</html>

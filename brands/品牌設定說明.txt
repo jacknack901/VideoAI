@@ -1,0 +1,24 @@
+每個品牌一個資料夾。新增品牌：複製「_範本」資料夾並改名，再修改 brand.json 的 name。
+音樂、音效所有品牌共用素材庫，不用放在這裡。
+
+資料夾內要放的檔案
+  logo.png            品牌 Logo（透明背景 PNG 最好）
+  endcard_short.png   短影音結尾導流卡（QR、LINE、追蹤），直式 1080x1920
+  endcard_long.mp4    長片片尾（也可以是 png）
+  avatars\            影片中會出現的人的頭像，說話者標籤用
+
+brand.json 欄位（填 null 或留空 = 沿用共用風格）
+  logo.position       Logo 位置：top_left / top_right / bottom_left / bottom_right
+  logo.size_pct       Logo 寬度佔畫面寬的百分比
+  logo.show_on        在哪種影片顯示：short（短影音）、long（長片）
+  colors.keyword_highlight  字幕重點字顏色，例如 "#FF2A2A"
+  colors.emphasis_fill      重點字卡顏色，例如 ["#FFD400"]
+  font                字型名稱，例如 "Noto Sans TC Black"
+  handles             社群帳號，會顯示在畫面上方或結尾卡
+  intro               片頭影片檔名（沒有就 null）
+  keywords            自動判斷品牌用的關鍵字（人名、店名、頻道名），例如 ["店名","主持人"]
+  people              常出現的人，name 要和 avatars 裡的檔名一致
+  overrides           進階：只改某一種影片的設定，格式同 config\style_profile.json
+
+自動判斷品牌：系統會用「關鍵字」＋「從你確認過的影片學到的口頭禪」＋「拍攝場景」判斷是哪個品牌。
+在剪輯器上方選擇或確認品牌後，系統就會記住，之後越判斷越準。

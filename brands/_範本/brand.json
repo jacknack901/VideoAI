@@ -1,0 +1,44 @@
+{
+  "name": "品牌名稱",
+  "logo": {
+    "file": "logo.png",
+    "position": "top_left",
+    "size_pct": 12,
+    "opacity": 1.0,
+    "show_on": [
+      "short",
+      "long"
+    ]
+  },
+  "colors": {
+    "keyword_highlight": null,
+    "emphasis_fill": null
+  },
+  "font": null,
+  "handles": {
+    "youtube": "",
+    "instagram": "",
+    "threads": "",
+    "tiktok": "",
+    "line": ""
+  },
+  "endcard": {
+    "short": "endcard_short.png",
+    "long": "endcard_long.mp4"
+  },
+  "intro": {
+    "short": null,
+    "long": null
+  },
+  "people": [
+    {
+      "name": "品牌名稱",
+      "avatar": "avatars/品牌名稱.png"
+    }
+  ],
+  "overrides": {
+    "short": {},
+    "long": {}
+  },
+  "keywords": []
+}

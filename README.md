@@ -1,0 +1,54 @@
+# VideoAI
+
+在自己電腦上跑的影片剪輯工具：自動粗剪、上字幕、改錯字、字卡、動畫、插入片段、做封面、輸出成品。免費，影片不會上傳。
+
+## 安裝
+
+需要 Windows 10 或 11、約 25 GB 空間。有 NVIDIA 顯示卡會快很多，沒有也能用。
+
+**方法一：貼一行指令**
+
+按「開始」搜尋 PowerShell 打開，貼上這行，按 Enter：
+
+```powershell
+irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
+```
+
+裝好後桌面會出現「VideoAI 工作台」圖示。
+
+**方法二：叫 Claude 安裝**
+
+在自己電腦的 Claude Code 輸入：
+
+```
+幫我安裝 VideoAI：https://github.com/jacknack901/VideoAI
+```
+
+**選項**：在安裝指令前先貼其中一行。
+
+| 指令 | 作用 |
+|---|---|
+| `$env:VIDEOAI_DIR = 'D:\VideoAI'` | 裝在別的位置 |
+| `$env:VIDEOAI_NO_AI = '1'` | 不裝本機文字 AI，省約 11 GB |
+
+## 更新
+
+再執行一次安裝指令。專案、品牌、設定、素材庫都會保留。
+
+## 第一次使用
+
+1. 打開桌面的「VideoAI 工作台」。
+2. 按「素材庫」，選你放音效和音樂的資料夾。
+3. 開始新影片時，可以按「新增品牌」加上自己的 Logo。
+4. 想讓 Claude 幫忙粗剪和改字幕，到剪輯器的「AI」分頁安裝並登入自己的 Claude 帳號。不登入也能用，會改用本機 AI。
+
+## 移除
+
+刪除安裝資料夾（預設在「影片\VideoAI」）和桌面圖示。資料夾裡有你的專案，要留的先搬走。
+
+## 第三方元件
+
+- 字型：饅頭黑體、Noto Sans CJK TC，SIL Open Font License 1.1（見 `fonts/OFL.txt`）
+- 動畫：HyperFrames（Apache 2.0）、GSAP（GreenSock 標準授權）
+- 安裝時另外下載：FFmpeg、faster-whisper、Ollama、rembg 等，各依其授權
+- 選裝：Z-Image、ACE-Step 1.5、MiniMax H3、VoiceStudio。VoiceStudio 預設的 OmniVoice 模型不能商用；MiniMax H3 有地區和營收限制，使用前請看它的授權

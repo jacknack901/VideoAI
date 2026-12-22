@@ -1,0 +1,410 @@
+"""Burned-in subtitles (字幕) in the house style: 饅頭黑體, white + black outline/shadow,
+whole line yellow when it contains a key point (price / number / prize tier / product / brand name).
+
+chunks(...)   -> subtitle lines in SOURCE time (used by the editor preview and the export)
+write_ass(..) -> .ass file on the EDITED timeline, burned in by finish.py with ffmpeg/libass
+Per-line overrides from the editor live in work/subs.json: {"<c>_<s>": {"key": true|false, "hide": true}}
+"""
+import json
+import os
+import re
+import sys
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, BASE)
+
+PUNCT = "，。、！？!?,.；;：:「」『』（）()…～~\"'"
+SPLIT_AT = set("，。、！？!?,.；;：:")
+KEY_RX = re.compile(r"\d|[零一二兩三四五六七八九十百千萬]+(元|塊|日幣|台幣|臺幣)|日幣|台幣|臺幣|日圓|日元|美金|價格|售價|"
+                    r"(?<![A-Za-z])[A-La-l]\s*賞|最後賞|第[一二三四五六七八九十\d]+名|限定|最貴|最便宜|第一名")
+
+
+def style_for(kind):
+    st = json.load(open(os.path.join(BASE, "config", "style_profile.json"), encoding="utf-8"))
+    return st.get(kind, {}).get("subtitle", {})
+
+
+def key_terms(job):
+    terms = set()
+    b = job.get("brand")
+    if b:
+        p = os.path.join(BASE, "brands", b, "brand.json")
+        if os.path.exists(p):
+            bj = json.load(open(p, encoding="utf-8"))
+            terms |= {k for k in bj.get("keywords") or [] if len(k) >= 2}
+    try:
+        import proofread
+        terms |= {t for t in proofread.memory_terms() if len(t) >= 3}
+    except Exception:  # noqa: BLE001
+        pass
+    return sorted(terms, key=len, reverse=True)
+
+
+# where a subtitle line may / should not break (Taiwanese spoken Chinese)
+START_WORDS = ("然後", "所以", "但是", "可是", "因為", "如果", "而且", "不過", "還有", "那我們", "那這", "那它", "那他",
+               "那如果", "結果", "接下來", "再來", "最後", "首先", "其實", "就是說", "我覺得", "你看", "像是")
+END_PARTICLES = set("啦喔耶吧呢嗎啊欸呀囉唷哦嘛")
+NO_END = ("的", "在", "是", "跟", "和", "與", "把", "被", "給", "讓", "對", "從", "到", "這", "那", "個", "一", "很", "最",
+          "也", "就", "都", "還", "要", "會", "可以", "這個", "那個", "一個", "我們的", "他的", "它的", "了一",
+          "或者", "或是", "還是", "新", "有", "不", "沒", "只", "非常", "真的", "比較", "越", "超", "太", "好", "去", "來",
+          "我", "你", "他", "它", "她", "我們", "你們", "他們", "把它", "幫", "想", "說")
+NO_START = ("的", "了", "嗎", "吧", "啊", "喔", "呢", "啦", "耶", "嘛", "過", "著", "得", "們", "個", "元", "塊", "日幣", "台幣",
+            "臺幣", "名", "賞", "號", "月", "年", "日", "隻", "套", "萬", "千", "百", "是", "起來", "下去", "出來", "一下",
+            "到", "在", "上", "裡", "完", "好")
+
+
+_JB = {"mod": None, "words": set()}
+
+
+def _jieba(extra_words=()):
+    """free Chinese word segmentation (installed the first time) so lines never break inside a word (價|格, 浦原喜|助)."""
+    if _JB["mod"] is None:
+        try:
+            import warnings
+            warnings.filterwarnings("ignore", category=SyntaxWarning)
+            try:
+                import jieba
+            except ImportError:
+                import subprocess
+                subprocess.run([sys.executable, "-m", "pip", "install", "-q", "jieba"], capture_output=True,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                import importlib
+                importlib.invalidate_caches()
+                import jieba
+            import logging
+            jieba.setLogLevel(logging.WARNING)
+            _JB["mod"] = jieba
+        except Exception:  # noqa: BLE001
+            _JB["mod"] = False
+    jb = _JB["mod"]
+    if jb:
+        for w in extra_words:
+            if w not in _JB["words"] and len(w) >= 2:
+                jb.add_word(w, freq=200000)
+                try:
+                    import opencc
+                    jb.add_word(opencc.OpenCC("t2s").convert(w), freq=200000)
+                except Exception:  # noqa: BLE001
+                    pass
+                _JB["words"].add(w)
+    return jb
+
+
+def _word_edges(txt):
+    """character offsets where a real word ends (jieba). None = unknown (no segmentation available)."""
+    jb = _JB["mod"]
+    if not jb:
+        return None
+    text = "".join(txt)
+    if "cc" not in _JB:
+        try:
+            import opencc
+            _JB["cc"] = opencc.OpenCC("t2s")      # the word list is Simplified: segment a Simplified copy
+        except Exception:  # noqa: BLE001
+            _JB["cc"] = None
+    if _JB["cc"]:
+        simp = _JB["cc"].convert(text)
+        if len(simp) == len(text):
+            text = simp
+    edges, pos = set(), 0
+    for tok in jb.cut(text, HMM=True):
+        pos += len(tok)
+        edges.add(pos)
+    return edges
+
+
+def _clean(t):
+    return re.sub(f"[{re.escape(PUNCT)}]", "", t)
+
+
+def _otime(spans, c, t):
+    acc = 0.0
+    for sc, s0, e0 in spans:
+        if sc == c and s0 - 0.08 <= t < e0 + 0.02:
+            return acc + max(0.0, min(t, e0) - s0)
+        acc += e0 - s0
+    return None
+
+
+def _wmap(spans, c, s, e):
+    """edited-video time where word [s,e] is heard (also when the cut trims its first silent bit)."""
+    acc = 0.0
+    for sc, s0, e0 in spans:
+        if sc == c and s0 < e - 0.02 and e0 > s + 0.02:
+            return acc + max(0.0, s - s0), acc + min(e, e0) - s0
+        acc += e0 - s0
+    return None
+
+
+def _flows(phrases, spans=None, glue=frozenset()):
+    """runs of words that are heard one after another IN THE EDITED VIDEO (moved / deleted parts start a new run).
+    Words whose text was emptied by a correction are dropped; their punctuation is kept for line breaking."""
+    words = []
+    for p in phrases:
+        if p.get("status") != "K":
+            continue
+        ws = [w for w, k in zip(p["words"], p.get("wkeep") or [True] * len(p["words"])) if k]
+        idx = [k for k, keep in enumerate(p.get("wkeep") or [True] * len(p["words"])) if keep]
+        for i, w in enumerate(ws):
+            w = dict(w)
+            w["_id"] = f"{p['id']}:{idx[i]}"
+            w["_end"] = i == len(ws) - 1              # last word of the recogniser's sentence
+            t2 = w.get("t2", w["t"])
+            if not t2.strip(PUNCT):                    # emptied by a correction → give its punctuation/time to the previous word
+                if words and words[-1]["c"] == w["c"]:
+                    prev = words[-1]
+                    prev["e"] = max(prev["e"], w["e"])
+                    prev["_punct"] = (prev.get("_punct") or "") + "".join(ch for ch in w["t"] if ch in PUNCT)
+                    prev["_end"] = prev["_end"] or w["_end"]
+                continue
+            w["_punct"] = "".join(ch for ch in w["t"][-1:] if ch in PUNCT)
+            words.append(w)
+    if spans is not None:
+        tagged = []
+        for w in words:
+            m = _wmap(spans, w["c"], w["s"], w["e"])
+            if m is not None:
+                w["_o"], w["_oe"] = m
+                tagged.append(w)
+        words = sorted(tagged, key=lambda w: w["_o"])
+    flows, cur, last = [], [], None
+    for w in words:
+        if last is not None:
+            if spans is not None:
+                gap = w["_o"] - last["_oe"]
+                jump = gap > 1.0 or gap < -0.3 or w["c"] != last["c"] or w["s"] < last["s"] - 0.05
+            else:
+                jump = w["c"] != last["c"] or w["s"] - last["e"] > 1.0 or w["s"] < last["s"] - 0.05
+            if jump and w.get("_id") in glue and w["c"] == last["c"] and (spans is None or 0 <= w["_o"] - last["_oe"] < 6):
+                jump = False                           # you merged it with the line before (Backspace) → keep together
+            if jump:
+                flows.append(cur)
+                cur = []
+        cur.append(w)
+        last = w
+    if cur:
+        flows.append(cur)
+    return flows
+
+
+def _segment(ws, max_chars, target, glue=frozenset()):
+    """best line breaks by dynamic programming: lines near `target` chars, never over `max_chars`,
+    breaking at punctuation / pauses / before 然後·所以… / after 啦·喔…, never inside a number or after 的."""
+    txt = [w.get("t2", w["t"]) for w in ws]
+    ln = [len(_clean(t)) for t in txt]
+    n = len(ws)
+    edges = _word_edges(txt)
+    cum, acc = [], 0
+    for t in txt:
+        acc += len(t)
+        cum.append(acc)
+
+    def brk_cost(i):           # cost of breaking AFTER word i
+        if i == n - 1:
+            return 0.0
+        a, b = txt[i] + (ws[i].get("_punct") or ""), txt[i + 1]
+        ca, cb = _clean(a), _clean(b)
+        gap = ws[i + 1]["s"] - ws[i]["e"]
+        c = 6.0
+        if ws[i].get("_end"):
+            c -= 4                      # the recogniser ended a sentence here
+        if a and a[-1] in "。！？!?":
+            c -= 9
+        elif a and a[-1] in "，,、；;：:":
+            c -= 6
+        if gap > 0.6:
+            c -= 6
+        elif gap > 0.3:
+            c -= 3
+        if ca and ca[-1] in END_PARTICLES:
+            c -= 3
+        if any(cb.startswith(x) for x in START_WORDS):
+            c -= 3
+        if any(ca.endswith(x) for x in NO_END):
+            c += 7
+        if any(cb.startswith(x) for x in NO_START):
+            c += 7
+        if edges is not None and cum[i] not in edges:
+            c += 25                     # would cut a word in half
+        if ca[-1:].isdigit() and (cb[:1].isdigit() or cb[:1] in "萬千百元塊日年月號名"):
+            c += 30                     # 36 | 500元 → keep numbers together
+        if ca[-1:].isascii() and ca[-1:].isalpha() and cb[:1].isascii() and cb[:1].isalnum():
+            c += 15
+        return c
+    bc = [brk_cost(i) for i in range(n)]
+    INF = 1e18
+    best = [INF] * (n + 1)
+    prev = [0] * (n + 1)
+    best[0] = 0.0
+    glued = [ws[i].get("_id") in glue for i in range(n)]     # word i must stay on the same line as word i-1
+    for j in range(1, n + 1):
+        L, g = 0, False
+        for i in range(j - 1, -1, -1):          # line = words i..j-1
+            L += ln[i]
+            if i + 1 < j and glued[i + 1]:
+                g = True
+            if L > max_chars * (2 if g else 1) and i < j - 1 and not (i + 1 < n and glued[i + 1]):
+                break
+            short = 0.0 if L >= target * 0.45 else (target * 0.45 - L) * 3
+            cost = best[i] + ((L - target) / target) ** 2 * 10 + short + bc[j - 1] + (1000 if i > 0 and glued[i] else 0)
+            if L > max_chars:
+                cost += 50
+            if cost < best[j]:
+                best[j], prev[j] = cost, i
+    out, j = [], n
+    while j > 0:
+        out.append(ws[prev[j]:j])
+        j = prev[j]
+    return out[::-1]
+
+
+def chunks(phrases, job, max_chars=16, spans=None, manual=None):
+    """phrases after apply_edl (+ proofread.apply_to_phrases) -> [{id,c,s,e,text,key}] in source time."""
+    terms = key_terms(job)
+    try:
+        import proofread
+        names = proofread.glossary_terms(job, "")
+    except Exception:  # noqa: BLE001
+        names = []
+    _jieba(set(terms) | set(names))
+    target = max(5, round(max_chars * 0.7))
+    out = []
+    brk, glue = manual or (set(), set())
+    pieces = []
+    for fl in _flows(phrases, spans, glue):
+        cur = []
+        for w in fl:                                   # your Enter = always a new line here
+            if cur and w.get("_id") in brk:
+                pieces.append(cur)
+                cur = []
+            cur.append(w)
+        if cur:
+            pieces.append(cur)
+    for fl in pieces:
+        for ln in _segment(fl, max_chars, target, glue):
+            text = "".join(w.get("t2", w["t"]) for w in ln)
+            text = re.sub(r"(?<=\d)[,，](?=\d)", "\x00", text)          # 25,100 keeps its comma
+            text = re.sub(f"[{re.escape(PUNCT)}]+", " ", text).strip().replace("\x00", ",")
+            text = re.sub(r"\s{2,}", " ", text)
+            if not text:
+                continue
+            key = False          # 預設白字黑陰影；要黃色重點字就在剪輯器按「🟨 重點黃字」
+            c = ln[0]["c"]
+            it = {"id": f"{c}_{ln[0]['s']:.2f}", "c": c, "s": round(ln[0]["s"], 3), "e": round(ln[-1]["e"], 3),
+                  "text": text, "key": key, "w0": ln[0].get("_id")}
+            if "_o" in ln[0]:
+                it["o"], it["oe"] = round(ln[0]["_o"], 3), round(ln[-1]["_oe"], 3)
+            out.append(it)
+    return out
+
+
+def breaks(work):
+    """your Enter presses in the transcript: ({word ids that start a line}, {word ids glued to the line before})"""
+    p = os.path.join(work, "subs.json")
+    try:
+        ov = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+    except ValueError:
+        ov = {}
+    return set(ov.get("_breaks", [])), set(ov.get("_joins", []))
+
+
+def overrides(work):
+    p = os.path.join(work, "subs.json")
+    return json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
+
+
+def card_hides(work):
+    """字卡 made from transcript words: the subtitle of those words is hidden (no double text)."""
+    p = os.path.join(work, "marks.json")
+    try:
+        ms = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else []
+    except ValueError:
+        ms = []
+    try:                                          # 換成動畫的那句，字幕也藏起來
+        with open(os.path.join(work, "placements.json"), encoding="utf-8") as f:
+            pl = [p for p in json.load(f) if p.get("source") != "removed"]
+    except (OSError, ValueError):
+        pl = []
+    return [m["hide_sub"] for m in [x for x in ms if x.get("kind") == "text"] + pl if isinstance(m.get("hide_sub"), dict)]
+
+
+def apply_overrides(ch, work):
+    hides = card_hides(work)
+    for x in ch:
+        for h in hides:
+            ov_ = min(x["e"], h["e"]) - max(x["s"], h["s"])
+            if x["c"] == h["c"] and ov_ > 0.5 * max(0.05, min(x["e"] - x["s"], h["e"] - h["s"])):
+                x["card"] = True
+    ov = overrides(work)
+    for x in ch:
+        o = ov.get(x["id"]) or {}
+        if "key" in o:
+            x["key"] = bool(o["key"])
+        if o.get("text"):
+            x["text"] = o["text"]
+        x["hide"] = bool(o.get("hide")) or bool(x.get("card"))
+    return ch
+
+
+def _col(hexc, alpha=0):
+    h = hexc.lstrip("#")
+    return f"&H{alpha:02X}{h[4:6]}{h[2:4]}{h[0:2]}"
+
+
+def write_ass(ch, spans, kind, path, out_time):
+    """ASS on the edited timeline. out_time(spans, c, t) maps source -> edited time (None = cut)."""
+    s = style_for(kind)
+    pw, ph = (1080, 1920) if kind == "short" else (1920, 1080)
+    size = s.get("font_size", 134 if kind == "short" else 64)
+    x, y = (s.get("position") or {}).get("x", pw // 2), (s.get("position") or {}).get("y", int(ph * 0.92))
+    ol, sh = (s.get("outline") or {}).get("width", 4), (s.get("shadow") or {}).get("depth", 6)
+    white = _col(s.get("color", "#FFFFFF"))
+    yellow = _col(((s.get("keyword_highlight") or {}).get("colors") or ["#FFF200"])[0])
+    black = _col("#000000")
+    font = s.get("font", "Mantou Sans")
+    hdr = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {pw}
+PlayResY: {ph}
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Sub,{font},{size},{white},{white},{black},{black},0,0,0,0,100,100,0,0,1,{ol},{sh},2,40,40,40,1
+Style: Key,{font},{size},{yellow},{yellow},{black},{black},0,0,0,0,100,100,0,0,1,{ol},{sh},2,40,40,40,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+
+    def ts(t):
+        t = max(0.0, t)
+        return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
+    ev = []
+    for it in ch:
+        if it.get("hide"):
+            continue
+        if "o" in it:
+            a, b = it["o"], it["oe"]
+        else:
+            a, b = out_time(spans, it["c"], it["s"]), out_time(spans, it["c"], max(it["s"], it["e"] - 0.02))
+        if a is None and b is None:
+            continue
+        a = a if a is not None else b - 0.4
+        b = b if b is not None and b > a else a + 0.6
+        ev.append([a, b + 0.12, it])
+    ev.sort(key=lambda z: z[0])
+    for i in range(len(ev) - 1):          # close small gaps so lines don't flicker; never overlap
+        nxt = ev[i + 1][0]
+        if nxt - ev[i][1] < 0.35:
+            ev[i][1] = nxt
+        ev[i][1] = min(ev[i][1], nxt)
+    lines = [hdr]
+    for a, b, it in ev:
+        if b - a < 0.1:
+            continue
+        txt = it["text"].replace("{", "(").replace("}", ")")
+        lines.append(f"Dialogue: 0,{ts(a)},{ts(b)},{'Key' if it['key'] else 'Sub'},,0,0,0,,{{\\an5\\pos({x},{y})}}{txt}\n")
+    open(path, "w", encoding="utf-8-sig").writelines(lines)
+    return len(ev)

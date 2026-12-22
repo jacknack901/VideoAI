@@ -1,0 +1,80 @@
+# 給 Claude 的說明
+
+## 使用者要求安裝或更新 VideoAI 時
+只支援 Windows。
+1. 先告訴使用者會裝什麼：Python 3.12、FFmpeg、VideoAI（約 12 GB），以及本機文字 AI Ollama（約 11 GB，可以不裝）。問要不要裝本機文字 AI、要裝在哪裡（預設「影片\VideoAI」）。
+2. 用 PowerShell 執行下面的指令。會花 10 分鐘以上，請在背景執行並定期看輸出。
+
+```powershell
+$env:VIDEOAI_NO_START = '1'      # 裝好再請使用者自己打開
+# $env:VIDEOAI_NO_AI = '1'       # 使用者不要本機文字 AI 時
+# $env:VIDEOAI_DIR = 'D:\VideoAI'
+irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
+```
+
+3. 失敗時看最後的訊息，修好後重新執行同一個指令，它會接續。動畫工具的紀錄在 `tools\install.log`，測試結果在 `install_report.txt`。
+4. 完成後，請使用者打開桌面的「VideoAI 工作台」。不要代替使用者登入 Claude 或輸入密碼。
+
+更新不會動到 `projects`、`brands`、`config`、`素材庫`。
+
+## 改程式時
+### 程式
+| 檔案 | 用途 |
+|---|---|
+| hub.py、editor/hub.html | 工作台 |
+| roughcut.py | 語音辨識、粗剪、final_spans（決定最後播哪些片段） |
+| subtitles.py | 字幕斷行與 ASS |
+| proofread.py、fuzzy.py | 錯字、專有名詞、同音比對 |
+| assets.py | 素材、去背、建議 |
+| finish.py | 輸出成品，--short <id> 輸出精華短片 |
+| studio.py | 風格、配樂、精華、檢查 |
+| claude_pack.py | 「交給 Claude」的匯出、解析、套用、還原 |
+| claude_call.py | 從軟體呼叫 Claude：背景執行 claude -p（不給工具、只傳文字、拿掉 API 金鑰），帳號 2 用 ~/.claude-videoai-2 |
+| motion.py | B 畫面動畫：num、rank、bars、list |
+| cover.py | 封面與封面風格字卡 |
+| automarks.py、brand_id.py、learn.py | 品牌標籤、品牌判斷、學習 |
+| ai_tools.py | 本機 AI 工具的安裝、啟動、呼叫：HyperFrames、ComfyUI（Z-Image、ACE-Step 1.5、MiniMax H3）、VoiceStudio |
+| aigen.py | 專案端：排隊製作圖片、影片、配樂、動畫、配音，輸出時換聲音（voice_filters） |
+| hyper.py、hf_templates | HyperFrames 動畫範本。anim.js 是畫面和動作，預覽和輸出共用 |
+| insert.py | 插入片段：迷因、動畫、圖片。上網抓、迷因庫、點子（do_ideas）、輸出（render_clip） |
+| cards.py | 特殊字卡（s_ 開頭）的畫法。新增樣式要同時改 cards.STYLES 和 index.html 的 STY_ZH |
+| pick.py | 長影片選片段：縮圖、鏡頭、波形、辨識說話內容、切片段 |
+| editor/ai.js | 上面這些功能的介面（素材的 AI 產生、動畫、配音、AI 作曲），在 index.html 之後載入 |
+
+## 給別人用的版本
+- python build_dist.py 輸出資料夾 GitHub帳號 倉庫名：產生不含個人資料的版本，最後會列出掃到的個人字眼，要是空的才能發佈。
+- setup_all.py 是安裝和更新程式，dist_src 是 install.ps1、README、CLAUDE.md 的原稿。
+- 素材庫位置用 studio.library_root()，不要寫死 H 槽。品牌可以在工作台新增。
+
+## 資料（work 資料夾）
+- phrases.json：逐字稿，每個字有 c（第幾段素材）、s、e、t。
+- edl_final.json：state（字的去留）、insert_after（句子順序）、extra（補回）、cuts（時間軸剪掉的範圍，最後才扣）、splits（切開的位置）、nocut。
+- corrections.json：改字，優先順序 memory < glossary < ai < manual。
+- subs.json：字幕行設定，_breaks 與 _joins 是手動斷行。
+- marks.json：字卡、音效、標籤、片頭。placements.json：素材位置。
+- claude\out.txt：放進 Claude 的回答，剪輯器會自動讀出來等使用者按套用。claude\undo：每次套用前的備份，最多 10 步。
+- config\claude.json：選用的帳號與模型。config\claude_usage.json：用量紀錄。
+- marks.json 的 kind=insert：主影片停住播一段（key 是素材、ss 從第幾秒、dur、vol、sfx）。finish.py 把主體切開後用 concat 接起來，時間軸只標位置、不會變寬。
+- placements.json 的 vol、duck：蓋在畫面上的影片原音，和講話聲音剩多少。
+- work\ai\src_<id>：選片段用的長影片來源（同名檔案是原檔，資料夾是分析結果），使用者可以在插入視窗刪除。
+- YouTube 網址不做直接下載（違反 YouTube 條款），由使用者自己存檔再丟進來。
+- 加字卡的入口都走 ai.js 的 openCard（打字後當場選一般、特殊字卡或動畫）。新增動畫：anim.js 加畫法、hyper.T 加欄位、hf_templates 放縮圖 t_<代號>.webp。
+- placements.json 的 hide_sub：字幕改成動畫時，藏起那句字幕。
+- voice.json：配音。mode 是 replace（換掉 c、s 到 e 的原音）或 over（旁白）。聲音檔在 work\voice。
+- ai\list.json：AI 產生、還沒放進影片的圖片和影片。放上去之後會複製到素材資料夾。
+- assets.json 裡 alpha 是透明動畫（輸出要用 libvpx-vp9 解碼），hf 是動畫的範本和文字，claude 表示 Claude 做的。
+- config\ai_tools.json：工具裝在哪個磁碟（dir）、各品牌用的聲音。安裝紀錄是該資料夾的 install.log，ComfyUI 紀錄是 comfy.log。
+- ai_music：AI 配樂，路徑以「AI配樂\」開頭，用 studio.sound_path 換成真正位置。
+- claude_pack.TASKS 定義每個按鈕（rough、fix、first、card、short、full、ask）要送的規則和允許的指令。新增指令要同時改 RULE、parse、apply。
+
+## 注意
+- 位置以畫面比例記錄。預覽（index.html）和輸出（finish.py）的預設位置、動畫公式要一起改，兩邊才會一致。
+- 改了 editor_server.py，使用者要按「立即更新剪輯器」才生效；其他多數檔案會自動重新載入。
+- 存 JSON 一律用 dump_json 或 studio._write（寫完才換檔），避免剪輯器讀到一半的檔案。
+- 改了 hub.py，要關掉工作台的黑色視窗重開 VideoAI.bat。
+- 改程式前先讀電腦上的最新版本，不要用舊的副本覆蓋。
+- 不要改動使用者的原始影片。
+
+## 還沒做
+- 在時間軸拖動片段調換順序。
+- OmniVoice（VoiceStudio 預設模型）不允許商用，介面會優先選 VoxCPM2 或 Qwen3-TTS。MiniMax H3 建議 64GB 記憶體，標示為實驗性質。

@@ -1,0 +1,10 @@
+@font-face{font-family:"VAI";src:url("MantouSans-Regular.ttf");font-display:block}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:transparent;overflow:hidden}
+#root{position:relative;overflow:hidden;font-family:"VAI","Microsoft JhengHei",sans-serif;color:#fff}
+#fit{position:absolute;left:0;top:0;transform-origin:0 0}
+.a{position:absolute;white-space:nowrap;line-height:1.15}
+.o{-webkit-text-stroke:var(--sw,14px) #000;paint-order:stroke fill;text-shadow:6px 8px 10px rgba(0,0,0,.55)}
+.c{left:0;right:0;text-align:center}
+.box{position:absolute;border-radius:22px}
+.dark{background:rgba(10,13,24,.88)}

@@ -1,0 +1,13 @@
+projects/
+venv/
+tools/
+models/
+ai_music/
+learning/
+analysis/
+__pycache__/
+install_*.txt
+config/settings.json
+config/ai_tools.json
+config/claude*.json
+config/learned_rules.json

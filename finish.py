@@ -1,0 +1,703 @@
+"""VideoAI final export: rough cut at full resolution + brand package (logo, intro, end card, loudness).
+Subtitles / title cards / sound effects plug into `overlay_layers()` later.
+
+python finish.py <project>/job.json [--preview]      (--preview = 1080p, faster, for checking)
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+BASE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, BASE)
+import roughcut as R  # noqa: E402
+import cards
+import studio as ST  # noqa: E402
+
+FF, FP = shutil.which("ffmpeg"), shutil.which("ffprobe")
+IMG = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def deep_merge(a, b):
+    out = dict(a)
+    for k, v in (b or {}).items():
+        out[k] = deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def settings(job, kind):
+    style = json.load(open(os.path.join(BASE, "config", "style_profile.json"), encoding="utf-8"))
+    base = style.get(kind, {})
+    brand = {}
+    if job.get("brand"):
+        bp = os.path.join(BASE, "brands", job["brand"], "brand.json")
+        if os.path.exists(bp):
+            brand = json.load(open(bp, encoding="utf-8"))
+    merged = deep_merge(base, (brand.get("overrides") or {}).get(kind, {}))
+    return merged, brand, style
+
+
+def asset(brand_name, rel):
+    if not rel or not brand_name:
+        return None
+    p = os.path.join(BASE, "brands", brand_name, rel)
+    return p if os.path.exists(p) else None
+
+
+def has_audio(p):
+    out = subprocess.run([FP, "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", p],
+                         capture_output=True, text=True).stdout
+    return bool(out.strip())
+
+
+def card_input(path, W, H, fps, seconds, push_in=True):
+    """ffmpeg input args + filter for an intro/end card (image or video), normalised to the canvas."""
+    if path.lower().endswith(IMG):
+        frames = int(seconds * fps)
+        z = f"zoompan=z='min(1+0.0006*on,1.05)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={W}x{H}:fps={fps}," \
+            if push_in else ""
+        # zoompan turns ONE input image into `frames` frames; without push-in, loop the still instead
+        args = ["-i", path] if push_in else ["-loop", "1", "-t", f"{seconds}", "-i", path]
+        vf = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,{z}setsar=1,fps={fps}," \
+             f"trim=duration={seconds},format=yuv420p"
+        return args, vf, False, seconds
+    d = float(subprocess.run([FP, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                             capture_output=True, text=True).stdout or 0)
+    vf = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p"
+    return ["-i", path], vf, has_audio(path), d
+
+
+def out_time(spans, c, t):
+    """source time (clip c, t seconds) -> time in the edited body, or None if that moment was cut"""
+    acc = 0.0
+    for sc, s0, e0 in spans:
+        if sc == c and s0 - 0.08 <= t < e0:
+            return acc + max(0.0, t - s0)
+        acc += e0 - s0
+    return None
+
+
+def asset_layers(work, phrases, spans, W, H, fps, vertical):
+    """placements.json (from the editor's 素材 tab) -> [(start, dur, path, type, mode)] on the body timeline"""
+    pl_p, ca_p = os.path.join(work, "placements.json"), os.path.join(work, "assets.json")
+    if not (os.path.exists(pl_p) and os.path.exists(ca_p)):
+        return []
+    pls = json.load(open(pl_p, encoding="utf-8"))
+    cache = {a["key"]: a for a in json.load(open(ca_p, encoding="utf-8")).values()}
+    byid = {p["id"]: p for p in phrases}
+    total = sum(e - s for _, s, e in spans)
+    out, skipped = [], []
+    for p in pls:
+        a, ph = cache.get(p["key"]), byid.get(p.get("pid"))
+        if p.get("source") == "removed" or not a or not os.path.exists(a["path"]):
+            continue
+        st = None
+        if p.get("c") is not None and p.get("t") is not None:      # free time set on the editor's track
+            st = ST.mark_time(spans, p["c"], p["t"])
+        elif ph and ph.get("status") != "drop":
+            for w, k in zip(ph["words"], ph.get("wkeep") or [True] * len(ph["words"])):
+                if k:
+                    st = out_time(spans, w["c"], w["s"])
+                    if st is not None:
+                        break
+        if st is None:
+            skipped.append(a["file"])
+            continue
+        d = min(float(p.get("dur") or 4), total - st)
+        if d > 0.4:
+            path, typ = a["path"], "alpha" if a.get("alpha") else a["type"]
+            if typ == "image" and not a.get("keep_bg"):
+                try:
+                    import assets as AS
+                    cp = AS.cut_path(work, a["key"])
+                    if not os.path.exists(cp):
+                        AS.make_cutout(work, a)
+                    if os.path.exists(cp):
+                        path, typ = cp, "cut"
+                except Exception as e:  # noqa: BLE001
+                    print(f"  去背失敗（用原圖）：{a['file']}：{e}", flush=True)
+            tf = {k: p[k] for k in ("x", "y", "w") if p.get(k) is not None}
+            out.append((st, d, path, typ, p.get("mode", "pip"), a["file"], tf if len(tf) == 3 else None, p))
+    out.sort()
+    if skipped:
+        print(f"  （{len(skipped)} 個素材放的那句已被刪掉，略過：{'、'.join(skipped[:5])}）", flush=True)
+    return out
+
+
+MARK_STYLES = {"white": "白字黑陰影", "pop": "黃色重點字", "card": "黑底字卡", "red": "紅底標籤",
+               "c_yg": "封面黃綠漸層", "c_yellow": "封面亮黃粗字", "c_white": "封面白色粗字", "c_gold": "封面金色漸層",
+               "c_cyan": "封面冰藍漸層", "c_tag": "紅色斜標籤", "c_brush": "紅色刷色底", **cards.STYLES}
+COVER_STYLE = {"c_yg": "yg", "c_yellow": "yellow", "c_white": "white", "c_gold": "gold", "c_cyan": "cyan"}
+
+
+def cover_card(text, style, px, maxw):
+    """字卡 in the thumbnail look (very bold font, thick black outline, gradients, red tag / brush)."""
+    import cover
+    from PIL import Image, ImageDraw, ImageFilter
+    if style in COVER_STYLE:
+        return cover.text_layer(None, text, int(px * 1.15), COVER_STYLE[style], stroke_ratio=0.15,
+                                skew=-0.12 if style == "c_white" else 0.0, max_w=maxw)
+    if style == "c_tag":
+        return cover.tag_layer(text, int(px * 0.9))
+    # c_brush: white bold text on a rough red brush stroke (like 「電池衰退了?」)
+    tl = cover.text_layer(None, text, int(px * 0.95), "white", stroke_ratio=0.10, skew=-0.08, max_w=maxw)
+    W_, H_ = tl.width, tl.height
+    pad = int(H_ * 0.25)
+    im = Image.new("RGBA", (W_ + 2 * pad, H_ + pad), (0, 0, 0, 0))
+    m = Image.new("L", im.size, 0)
+    d = ImageDraw.Draw(m)
+    import random
+    rnd = random.Random(len(text))
+    top, bot = int(H_ * 0.22), int(H_ * 0.95)
+    pts = [(pad * 0.3, top + rnd.randint(0, 8))]
+    for x in range(0, im.width, max(8, im.width // 18)):
+        pts.append((x, top + rnd.randint(-6, 10)))
+    pts.append((im.width - pad * 0.2, top + rnd.randint(0, 12)))
+    for x in range(im.width, 0, -max(8, im.width // 18)):
+        pts.append((x, bot + rnd.randint(-10, 6)))
+    d.polygon(pts, fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(1.2)).rotate(-3, resample=Image.BICUBIC)
+    red = Image.new("RGBA", im.size, (225, 25, 35, 255))
+    red.putalpha(m)
+    im.alpha_composite(red)
+    im.alpha_composite(tl, (pad, int(pad * 0.4)))
+    return im
+
+
+def media_size(path):
+    try:
+        if os.path.splitext(path)[1].lower() in IMG:
+            from PIL import Image
+            return Image.open(path).size
+        out = subprocess.run([FP, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", path],
+                             capture_output=True, text=True).stdout.strip().split(",")
+        return int(out[0]), int(out[1])
+    except Exception:  # noqa: BLE001
+        return 16, 9
+
+
+def default_box(typ, mode, vertical):
+    """same defaults as the editor preview (plBox in index.html)."""
+    if typ == "cut":
+        if mode == "full":
+            return {"x": .2, "y": .08, "w": .6}
+        return {"x": .19, "y": .14, "w": .62} if vertical else {"x": .56, "y": .1, "w": .4}
+    return {"x": .15, "y": .16, "w": .7} if vertical else {"x": .59, "y": .1, "w": .38}
+
+
+def mark_box(pos, pct):
+    """same as mkBox in index.html."""
+    import automarks
+    side, mx, my = automarks.POS.get(pos, automarks.POS["below_logo"])
+    w = pct / 100
+    return {"x": mx if side == "left" else (.5 - w / 2 if side == "center" else 1 - mx - w), "y": my, "w": w}
+
+
+def anim_expr(o, kind, typ, st, d):
+    """進場／出場／持續動畫 → ffmpeg expressions (same math as animState() in the editor).
+    returns (scale expr, x-offset expr, y-offset expr [share of frame], list of alpha fade filters)"""
+    di, dout = ("none", "none") if typ == "alpha" else ("pop", "fade") if kind == "tx" or (kind == "pl" and typ == "cut") else ("fade", "fade")
+    ai, ao, lp = o.get("anim_in") or di, o.get("anim_out") or dout, o.get("anim_loop") or "none"
+    AI, AO = min(.35, d / 3), min(.3, d / 3)
+    T, R = f"(t-{st:.3f})", f"({st + d:.3f}-t)"
+    pi, po = f"clip({T}/{AI:.3f},0,1)", f"clip({R}/{AO:.3f},0,1)"
+
+    def eo(x):
+        return f"(1-pow(1-{x},3))"
+
+    def back(x):
+        return f"(1+2.70158*pow({x}-1,3)+1.70158*pow({x}-1,2))"
+    S, DX, DY, fades = [], [], [], []
+    fin = {"fade": AI, "zoom": AI, "pop": .08}.get(ai, .12 if ai.startswith("slide") else 0)
+    fout = {"fade": AO, "zoom": AO, "pop": .08}.get(ao, .12 if ao.startswith("slide") else 0)
+    if ai == "pop":
+        S.append(f"(0.3+0.7*{back(pi)})")
+    elif ai == "zoom":
+        S.append(f"(0.6+0.4*{eo(pi)})")
+    elif ai.startswith("slide"):
+        k = f"(1-{eo(pi)})*0.45"
+        {"slide_l": DX, "slide_r": DX, "slide_u": DY, "slide_d": DY}[ai].append(("-" if ai in ("slide_l", "slide_d") else "") + k)
+    if ao == "pop":
+        S.append(f"(0.3+0.7*{eo(po)})")
+    elif ao == "zoom":
+        S.append(f"(0.6+0.4*{eo(po)})")
+    elif ao.startswith("slide"):
+        k = f"(1-{eo(po)})*0.45"
+        {"slide_l": DX, "slide_r": DX, "slide_u": DY, "slide_d": DY}[ao].append(("-" if ao in ("slide_l", "slide_u") else "") + k)
+    if lp == "float":
+        DY.append(f"sin(2*PI*{T}/2.4)*0.008")
+    elif lp == "pulse":
+        S.append(f"(1+0.03*sin(2*PI*{T}/1.2))")
+    elif lp == "shake":
+        DX.append(f"if(between({T},{AI:.3f},{AI + .4:.3f}),sin(2*PI*({T}-{AI:.3f})*12)*0.006*(1-({T}-{AI:.3f})/0.4),0)")
+    if fin:
+        fades.append(f"fade=t=in:st={st:.3f}:d={min(fin, d / 3):.3f}:alpha=1")
+    if fout:
+        fades.append(f"fade=t=out:st={st + d - min(fout, d / 3):.3f}:d={min(fout, d / 3):.3f}:alpha=1")
+    return ("*".join(S) or "1"), ("+".join(DX) or "0"), ("+".join(DY) or "0"), fades
+
+
+def sfx_root(style):
+    return ST.library_root()
+
+
+def mark_layers(work, spans, style):
+    """quick marks from the editor (音效 / 字卡) -> body-timeline events. Marks whose moment was cut are skipped."""
+    p = os.path.join(work, "marks.json")
+    if not os.path.exists(p):
+        return [], []
+    root = sfx_root(style)
+    total = sum(e - s for _, s, e in spans)
+    sfx, txt, skipped = [], [], 0
+    mark_layers.images, mark_layers.intro = [], None
+    for m in json.load(open(p, encoding="utf-8")):
+        st = ST.mark_time(spans, m["c"], m["t"])
+        if st is None:
+            skipped += 1
+            continue
+        if m["kind"] == "intro":
+            mark_layers.intro = st
+            continue
+        if m["kind"] == "image":
+            f = os.path.join(BASE, "brands", m.get("brand") or "", m.get("file") or "")
+            d = min(float(m.get("dur", 4.0)), total - st)
+            if os.path.exists(f) and d > 0.3:
+                tf = {k: m[k] for k in ("x", "y", "w") if m.get(k) is not None}
+                mark_layers.images.append((st, d, f, m.get("pos", "below_logo"), float(m.get("size_pct", 20)), tf if len(tf) == 3 else None, m))
+            continue
+        if m["kind"] == "sfx":
+            f = ST.sound_path(root, m["p"])
+            if os.path.exists(f):
+                sfx.append((st, f, float(m.get("vol", 0.8))))
+        elif m["kind"] == "text" and m.get("text", "").strip():
+            d = min(float(m.get("dur", 2.0)), total - st)
+            if d > 0.3:
+                tf = {k: m[k] for k in ("cx", "cy", "s") if m.get(k) is not None}
+                txt.append((st, d, m["text"].strip(), m.get("style", "white"), tf or None, m))
+    if skipped:
+        print(f"  （{skipped} 個音效／字卡所在的片段已被剪掉，略過）", flush=True)
+    return sfx, txt
+
+
+def text_card_png(text, style, W, H, vertical, path, scale=1.0):
+    """字卡 / 重點字 image (Mantou Sans, same look as the subtitles)."""
+    from PIL import Image, ImageDraw, ImageFilter
+    fp = os.path.join(BASE, "fonts", "MantouSans-Regular.ttf")
+    from PIL import ImageFont
+    px = int(((W * 0.12) if vertical else (H * 0.10)) * max(0.3, min(4.0, scale or 1.0)))
+    maxw = int(W * 0.88)
+    if style in cards.STYLES:
+        cards.draw(text, style, px, maxw).save(path)
+        return path
+    if style in COVER_STYLE or style in ("c_tag", "c_brush"):
+        cover_card(text, style, px, maxw).save(path)
+        return path
+    while True:
+        f = ImageFont.truetype(fp, px)
+        l, t, r, b = ImageDraw.Draw(Image.new("L", (1, 1))).textbbox((0, 0), text, font=f)
+        if r - l <= maxw or px < 30:
+            break
+        px = int(px * 0.92)
+    tw, th = r - l, b - t
+    pad = int(px * 0.45)
+    im = Image.new("RGBA", (tw + pad * 4, th + pad * 4), (0, 0, 0, 0))
+    org = (pad * 2 - l, pad * 2 - t)
+    d = ImageDraw.Draw(im)
+    if style in ("pop", "white"):
+        sw = max(4, px // 12)
+        sh = Image.new("L", im.size, 0)
+        ImageDraw.Draw(sh).text((org[0] + sw, org[1] + sw), text, font=f, fill=255, stroke_width=sw, stroke_fill=255)
+        im.paste((0, 0, 0, 170), (0, 0), sh.filter(ImageFilter.GaussianBlur(sw)))
+        d.text(org, text, font=f, fill=(255, 242, 0, 255) if style == "pop" else (255, 255, 255, 255), stroke_width=sw, stroke_fill=(0, 0, 0, 255))
+    else:
+        bg = (0, 0, 0, 190) if style == "card" else (225, 30, 40, 255)
+        d.rounded_rectangle((pad, pad, pad * 3 + tw, pad * 3 + th), radius=pad, fill=bg,
+                            outline=(255, 255, 255, 255) if style == "red" else None, width=max(3, px // 18))
+        d.text(org, text, font=f, fill=(255, 255, 255, 255))
+    im.save(path)
+    return path
+
+
+def overlay_layers(job, kind, W, H):
+    """future: subtitles (ASS), title cards, b-roll, stickers. Returns extra filter for the body."""
+    return ""
+
+
+def main():
+    job_path = os.path.abspath(sys.argv[1])
+    preview = "--preview" in sys.argv
+    short_id = sys.argv[sys.argv.index("--short") + 1] if "--short" in sys.argv else None   # 精華短片：只輸出這一段、改成直式
+    R.set_title("VideoAI 輸出成品中（請勿關閉）")
+    proj = os.path.dirname(job_path)
+    work, outdir = os.path.join(proj, "work"), os.path.join(proj, "output")
+    job = json.load(open(job_path, encoding="utf-8"))
+    clips = json.load(open(os.path.join(work, "clips.json"), encoding="utf-8"))
+    vertical = (clips[0]["h"] or 0) > (clips[0]["w"] or 0)
+    src_vertical, short = vertical, None
+    if short_id:
+        sj = ST._read(os.path.join(work, "shorts.json"), {})
+        short = next((x for x in sj.get("items", []) if x["id"] == short_id), None)
+        if not short:
+            print("輸出失敗：找不到這段精華短片，請重新按「找精華」。", flush=True)
+            sys.exit(1)
+        vertical = True
+        job = {**job, "type": "short"}
+    kind = job.get("type") or ("short" if vertical else "long")
+    cfg, brand, style = settings(job, kind)
+    bname = job.get("brand")
+    t0 = time.time()
+    print(f"品牌：{bname or '（未指定）'}　類型：{'短影音' if kind == 'short' else '長片'}", flush=True)
+
+    # 1) edit decisions -> spans (same as the rough cut)
+    phrases = json.load(open(os.path.join(work, "phrases.json"), encoding="utf-8"))
+    edl = json.load(open(os.path.join(work, "edl_final.json"), encoding="utf-8"))
+    R.apply_edl(phrases, edl)
+    spans = R.final_spans(phrases, clips, work, edl)
+    if not spans:
+        print("沒有東西可以輸出：所有句子都被刪掉了。", flush=True)
+        sys.exit(1)
+    if short:
+        spans = ST.slice_spans(spans, short)
+        if not spans:
+            print("輸出失敗：這段精華的開頭或結尾已經被剪掉了，請重新按「找精華」。", flush=True)
+            sys.exit(1)
+        print(f"精華短片：{short['title']}（{sum(e - s for _, s, e in spans):.0f} 秒）", flush=True)
+    studio = ST.settings(work)
+
+    # 2) body at target resolution
+    src_short = min(clips[0]["w"], clips[0]["h"])
+    canvas = cfg.get("canvas")
+    short_side = 1080 if preview or short else (min(canvas) if canvas else src_short)
+    W, H = (short_side, short_side * 16 // 9) if vertical else (short_side * 16 // 9, short_side)
+    fps = 30 if preview else (cfg.get("fps") or round(clips[0]["fps"]))
+    print(f"[1/2] 輸出主體影片 {W}x{H}…", flush=True)
+    reframe = bool(short) and not src_vertical
+    body_h = (H if short.get("frame") != "blur" else W) if reframe else short_side      # 橫式裁成直式要用高的那邊，畫質才夠
+    body = R.render(spans, clips, work, work, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18)
+
+    # 3) brand package
+    logo_cfg = brand.get("logo") or {}
+    logo = asset(bname, logo_cfg.get("file")) if kind in (logo_cfg.get("show_on") or []) else None
+    intro = asset(bname, (brand.get("intro") or {}).get(kind))
+    endcard = asset(bname, (brand.get("endcard") or {}).get(kind))
+    end_sec = (cfg.get("end_card") or {}).get("seconds", 3)
+    missing = [n for n, v in (("logo", logo_cfg.get("file") and kind in (logo_cfg.get("show_on") or []) and not logo),
+                              ("intro", (brand.get("intro") or {}).get(kind) and not intro),
+                              ("endcard", (brand.get("endcard") or {}).get(kind) and not endcard)) if v]
+    yn = lambda x: "有" if x else "無"  # noqa: E731
+    zh = {"logo": "Logo", "intro": "片頭", "endcard": "結尾卡"}
+    print(f"  Logo：{yn(logo)}　片頭：{yn(intro)}　結尾卡：{yn(endcard)}" +
+          (f"（brand.json 有設定但找不到檔案：{'、'.join(zh[m] for m in missing)}）" if missing else ""), flush=True)
+
+    inputs, fc, seq = [], [], []
+    card_len = {}
+    idx = 0
+
+    def add_card(path, seconds, push):
+        nonlocal idx
+        a, vf, aud, dur = card_input(path, W, H, fps, seconds, push)
+        card_len[path] = dur
+        inputs.extend(a)
+        fc.append(f"[{idx}:v]{vf}[v{idx}]")
+        if aud:
+            fc.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo[a{idx}]")
+        else:
+            fc.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{dur:.3f}[a{idx}]")
+        seq.append(idx)
+        idx += 1
+
+    intro_mark = False
+    try:
+        mk = json.load(open(os.path.join(work, "marks.json"), encoding="utf-8")) if os.path.exists(os.path.join(work, "marks.json")) else []
+        intro_mark = any(m.get("kind") == "intro" for m in mk)
+    except ValueError:
+        pass
+    if intro and not intro_mark:
+        add_card(intro, 3, False)
+    inputs += ["-i", body]
+    b = idx
+    layers = asset_layers(work, phrases, spans, W, H, fps, vertical)
+    print(f"  素材：{len(layers)} 個" + ("（子母畫面 {} / 全螢幕 {}）".format(
+        sum(x[4] != "full" for x in layers), sum(x[4] == "full" for x in layers)) if layers else "（素材分頁沒有放任何素材）"), flush=True)
+    if reframe:
+        xs = ST.face_x(work, clips, spans) if short.get("frame") != "blur" else []
+        fc.append(ST.reframe_filter(short, spans, xs, W, H, clips[0]["w"] / clips[0]["h"], fps).replace("[IN]", f"[{b}:v]").replace("[OUT]", "[rfout]"))
+        chain = "[rfout]null"
+        layers = [(*l_[:6], None, {k: v for k, v in l_[7].items() if k not in ("x", "y", "w")}) for l_ in layers]   # 橫式的位置不適合直式 → 用直式預設
+    else:
+        chain = f"[{b}:v]scale={W}:{H},setsar=1,fps={fps},format=yuv420p"
+    look = ST.LOOKS[studio["look"]]
+    if look[1]:
+        chain += "," + look[1] + ",format=yuv420p"
+        print(f"  畫面風格：{look[0]}", flush=True)
+    pz = ST.punch_expr(spans, studio["punch"])
+    if pz:
+        zw, zh = int(W * pz[0] / 2) * 2, int(H * pz[0] / 2) * 2
+        fc.append(chain + "[pz0]")
+        fc.append(f"[pz0]split[pza][pzb];[pzb]scale={zw}:{zh},crop={W}:{H}:{(zw - W) // 2}:{int((zh - H) * .38)}[pzz]")
+        chain = f"[pza][pzz]overlay=0:0:enable='{pz[1]}',format=yuv420p"
+        print(f"  剪接點推近：{ST.PUNCH[studio['punch']][0]}", flush=True)
+    extra = overlay_layers(job, kind, W, H)
+    if extra:
+        chain += "," + extra
+    fc.append(chain + f"[body{b}]")
+    last = f"body{b}"
+    nxt = b + 1
+    bw = max(6, round(min(W, H) * 0.008))  # white border
+    try:
+        import automarks
+        n_auto = automarks.generate(job_path)
+        if n_auto:
+            print(f"  自動放上品牌標籤 {n_auto} 個（例如講到 A賞 就出現 A賞 標籤）", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("  品牌自動標籤略過：", e, flush=True)
+    sfx, txt = mark_layers(work, spans, style)
+    imgs, intro_at = getattr(mark_layers, "images", []), getattr(mark_layers, "intro", None)
+    if imgs:
+        print(f"  品牌標籤／圖片：{len(imgs)} 個", flush=True)
+    for st, d, f, pos, pct, tf, m in imgs:
+        tf = None if reframe else tf
+        layers.append((st, d, f, "mimg", pos, pct, tf, m))
+    if sfx or txt:
+        print(f"  標記：音效 {len(sfx)} 個、字卡 {len(txt)} 個", flush=True)
+    if short and short.get("show_title") and short.get("title"):
+        txt.append((0.0, sum(e - s for _, s, e in spans), short["title"], "c_yellow", {"cx": .5, "cy": .11, "s": .82},
+                    {"anim_in": "pop", "anim_out": "none"}))
+    for k, (st, d, text, sty, tf, m) in enumerate(txt):
+        png = text_card_png(text, sty, W, H, vertical, os.path.join(work, f"_card{k}.png"), (tf or {}).get("s", 1.0))
+        layers.append((st, d, png, "card", sty, text, tf, m))
+    for n_, (st, d, path, typ, mode, _f, *rest) in enumerate(layers):
+        tf = rest[0] if rest else None   # your position/size from the editor preview (x,y = top-left, w = width; share of the frame)
+        src = (rest[1] if len(rest) > 1 else None) or {}
+        if typ == "video":
+            inputs += ["-t", f"{d:.3f}", "-i", path]
+        elif typ == "alpha":                             # 透明動畫：要用 libvpx 解碼才讀得到透明度
+            inputs += ["-c:v", "libvpx-vp9", "-t", f"{d:.3f}", "-i", path]
+        else:
+            inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{d:.3f}", "-i", path]
+        if mode == "full" and typ in ("image", "video") and not tf:      # 滿版海報 / B 畫面：固定全螢幕
+            fd = min(0.25, d / 4)
+            fc.append(f"[{nxt}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black,"
+                      f"setsar=1,fps={fps},format=rgba,fade=t=in:st=0:d={fd:.2f}:alpha=1,fade=t=out:st={d - fd:.2f}:d={fd:.2f}:alpha=1,"
+                      f"setpts=PTS-STARTPTS+{st:.3f}/TB[as{n_}]")
+            fc.append(f"[{last}][as{n_}]overlay=0:0:eof_action=pass:enable='between(t,{st:.3f},{st + d:.3f})'[ao{n_}]")
+            last = f"ao{n_}"
+            nxt += 1
+            continue
+        iw0, ih0 = media_size(path)
+        akind = {"card": "tx", "mimg": "mk"}.get(typ, "pl")
+        border = typ in ("image", "video")
+        if typ == "card":                                 # text card: centre + its own size
+            tb = tf or {}
+            tw = iw0 // 2 * 2
+            cx, cy = W * tb.get("cx", .5), H * tb.get("cy", .17 if mode == "card" else .26)
+            base = ""
+        else:
+            box = tf or (default_box(typ, mode, vertical) if typ != "mimg" else mark_box(mode, _f))
+            tw = max(16, int(W * box["w"]) // 2 * 2)
+            th = tw * ih0 / max(1, iw0)
+            cx, cy = W * box["x"] + tw / 2, H * box["y"] + th / 2
+            base = (f"scale={tw - 2 * bw}:-2,pad=iw+{2 * bw}:ih+{2 * bw}:{bw}:{bw}:white," if border else f"scale={tw}:-2,")
+        S, DX, DY, fades = anim_expr(src, akind, typ, st, d)
+        chain = f"[{nxt}:v]{base}setsar=1,fps={fps},format=rgba,setpts=PTS-STARTPTS+{st:.3f}/TB"
+        if S != "1":
+            chain += f",scale=w='max(2,trunc(iw*({S})/2)*2)':h=-2:eval=frame"
+        chain += "".join("," + f_ for f_ in fades)
+        fc.append(chain + f"[as{n_}]")
+        fc.append(f"[{last}][as{n_}]overlay=x='{cx:.1f}-w/2+({DX})*{W}':y='{cy:.1f}-h/2+({DY})*{H}':eval=frame:eof_action=pass:"
+                  f"enable='between(t,{st:.3f},{st + d:.3f})'[ao{n_}]")
+        last = f"ao{n_}"
+        nxt += 1
+    if logo:
+        inputs += ["-i", logo]
+        li = nxt
+        lw = int(W * logo_cfg.get("size_pct", 12) / 100)
+        m = int(W * 0.03)
+        pos = {"top_left": f"{m}:{m}", "top_right": f"W-w-{m}:{m}", "bottom_left": f"{m}:H-h-{m}",
+               "bottom_right": f"W-w-{m}:H-h-{m}"}.get(logo_cfg.get("position", "top_left"), f"{m}:{m}")
+        fc.append(f"[{li}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa={logo_cfg.get('opacity', 1.0)}[lg]")
+        fc.append(f"[{last}][lg]overlay={pos}[vb]")
+        last = "vb"
+        nxt += 1
+    for k, ov in enumerate(brand.get("overlays") or []):
+        f = asset(bname, ov.get("file"))
+        if not f or kind not in (ov.get("show_on") or []):
+            continue
+        inputs += ["-i", f]
+        ow_ = int(W * ov.get("size_pct", 15) / 100)
+        m = int(W * 0.03)
+        pos = {"top_left": f"{m}:{m}", "top_right": f"W-w-{m}:{m}", "bottom_left": f"{m}:H-h-{m}",
+               "bottom_right": f"W-w-{m}:H-h-{m}"}.get(ov.get("position", "top_right"), f"W-w-{m}:{m}")
+        fc.append(f"[{nxt}:v]scale={ow_}:-1,format=rgba,colorchannelmixer=aa={ov.get('opacity', 1.0)}[ov{k}]")
+        fc.append(f"[{last}][ov{k}]overlay={pos}[vo{k}]")
+        last = f"vo{k}"
+        nxt += 1
+        print(f"  固定圖示：{ov.get('file')}（{ov.get('position', 'top_right')}）", flush=True)
+    if job.get("subtitles", True):
+        try:
+            import copy
+            import subtitles as SB
+            ph2 = copy.deepcopy(phrases)
+            try:
+                import proofread
+                proofread.apply_to_phrases(ph2, work)
+            except Exception:  # noqa: BLE001
+                pass
+            ch = SB.apply_overrides(SB.chunks(ph2, job, (SB.style_for(kind) or {}).get("max_chars_per_line", 16), spans, None if reframe else SB.breaks(work)), work)
+            n_sub = SB.write_ass(ch, spans, kind, os.path.join(work, "_subs.ass"), out_time)
+            os.makedirs(os.path.join(work, "_fonts"), exist_ok=True)
+            shutil.copy(os.path.join(BASE, "fonts", "MantouSans-Regular.ttf"), os.path.join(work, "_fonts", "MantouSans-Regular.ttf"))
+            fc.append(f"[{last}]subtitles=_subs.ass:fontsdir=_fonts[vsub]")
+            last = "vsub"
+            print(f"  字幕：{n_sub} 行（饅頭黑體，重點句黃色）", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print("  字幕略過：", e, flush=True)
+    else:
+        print("  字幕：關閉", flush=True)
+    fc.append(f"[{last}]format=yuv420p[v{b}]")
+    import aigen
+    snd = [(l_[0], l_[1], l_[2], float(l_[7]["vol"]), float(l_[7].get("duck", 1))) for l_ in layers if l_[3] == "video" and float((l_[7] or {}).get("vol") or 0) > 0 and has_audio(l_[2])]
+    vin, vfc, vsrc, n_vo = aigen.voice_filters(work, spans, f"[{b}:a]", nxt, snd)
+    if n_vo:
+        inputs += vin
+        fc += vfc
+        nxt += n_vo
+        print(f"  配音：{n_vo - len(snd)} 段，素材原音：{len(snd)} 段", flush=True)
+    vox = ST.VOICES[studio["voice"]]
+    af0 = "aresample=48000,aformat=channel_layouts=stereo" + ("," + vox[1] + ",aresample=48000,aformat=channel_layouts=stereo" if vox[1] else "")
+    if vox[1]:
+        print(f"  人聲處理：{vox[0]}", flush=True)
+    if sfx:
+        labs = []
+        for k, (st, f, vol) in enumerate(sfx):
+            inputs += ["-i", f]
+            ms = int(st * 1000)
+            fc.append(f"[{nxt}:a]aresample=48000,aformat=channel_layouts=stereo,volume={vol:.2f},adelay={ms}|{ms}[sx{k}]")
+            labs.append(f"[sx{k}]")
+            nxt += 1
+        fc.append(f"{vsrc}{af0}[ab{b}]")
+        fc.append(f"[ab{b}]{''.join(labs)}amix=inputs={len(labs) + 1}:duration=first:normalize=0[a{b}]")
+    else:
+        fc.append(f"{vsrc}{af0}[a{b}]")
+    idx = nxt
+    import insert
+    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, os.path.join(work, "_body_short.mp4" if short else "_body.mp4"), W, H, fps, sfx_root(style), lambda x: print(x, flush=True))]
+    if cuts:
+        print(f"  插入片段：{len(cuts)} 個，成品多 {sum(x[2] for x in cuts):.1f} 秒", flush=True)
+    ins_at = [(t, d, m) for t, _, d, m in cuts]
+    if intro and intro_mark:
+        if intro_at and intro_at > 0.5:
+            cuts.append((intro_at, intro, 0, None))
+            print(f"  片頭過場：放在 {int(intro_at // 60)}:{int(intro_at % 60):02d}（你在剪輯器指定的位置）", flush=True)
+        else:                        # 片頭標記落在被剪掉的地方 → 放最前面
+            cuts.insert(0, (0.0, intro, 0, None))
+    cuts.sort(key=lambda x: x[0])
+    total_b = sum(e - s for _, s, e in spans)
+    pts = sorted({round(t, 3) for t, *_ in cuts if 0.05 < t < total_b - 0.05})
+    if not pts:
+        parts = [(0.0, b)]
+    else:                            # 主體切成幾段，中間放插入的片段
+        ns = len(pts) + 1
+        fc.append(f"[v{b}]split={ns}" + "".join(f"[vs{k}]" for k in range(ns)))
+        fc.append(f"[a{b}]asplit={ns}" + "".join(f"[as{k}s]" for k in range(ns)))
+        parts = []
+        for k, (x, y) in enumerate(zip([0.0] + pts, pts + [None])):
+            r_ = f"{x:.3f}" + (f":{y:.3f}" if y is not None else "")
+            fc.append(f"[vs{k}]trim={r_},setpts=PTS-STARTPTS[v{b}p{k}]")
+            fc.append(f"[as{k}s]atrim={r_},asetpts=PTS-STARTPTS[a{b}p{k}]")
+            parts.append((x, f"{b}p{k}"))
+    for k, (x, lab) in enumerate(parts):
+        for t, f, _, m in cuts:
+            tt = round(t, 3) if 0.05 < t < total_b - 0.05 else (0.0 if t <= 0.05 else None)
+            if tt == x:
+                add_card(f, 3, False)
+        seq.append(lab)
+    for t, f, _, m in cuts:
+        if t >= total_b - 0.05:
+            add_card(f, 3, False)
+    if endcard:
+        add_card(endcard, end_sec, True)
+
+    n = len(seq)
+    fc.append("".join(f"[v{i}][a{i}]" for i in seq) + f"concat=n={n}:v=1:a=1[vc][ac]")
+    lufs = cfg.get("loudness_lufs", -14)
+    bgm = ST.sound_path(sfx_root(style), studio["bgm"]) if studio["bgm"] else None
+    if bgm and os.path.exists(bgm):
+        # 人聲先定在 -16，配樂定在固定的小聲，講話時再自動壓低
+        total = sum(e - s for _, s, e in spans) + sum(card_len.values())
+        bi, blv = idx, ST.BGM_LUFS[studio["bgm_vol"]][1]
+        inputs += ["-stream_loop", "-1", "-t", f"{total:.3f}", "-i", bgm]
+        idx += 1
+        fc.append("[ac]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,asplit[vx1][vx2]")
+        fc.append(f"[{bi}:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-24:TP=-3:LRA=7,aresample=48000,volume={blv + 24}dB,"
+                  f"afade=t=in:d=0.8,afade=t=out:st={max(0, total - 2):.3f}:d=2[bg0]")
+        fc.append("[bg0][vx2]sidechaincompress=threshold=0.03:ratio=3:attack=30:release=500[bg1]")
+        fc.append("[vx1][bg1]amix=inputs=2:duration=first:normalize=0[ac2]")
+        fc.append(f"[ac2]loudnorm=I={lufs}:TP=-1.5:LRA=11[ao]")
+        print(f"  背景音樂：{os.path.basename(bgm)}（{ST.BGM_LUFS[studio['bgm_vol']][0]}，講話時自動變小）", flush=True)
+    else:
+        if bgm:
+            print(f"  （找不到背景音樂檔，略過：{studio['bgm']}）", flush=True)
+        fc.append(f"[ac]loudnorm=I={lufs}:TP=-1.5:LRA=11[ao]")
+
+    nv = R.has_nvenc()
+    venc = ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "18" if not preview else "23", "-b:v", "0"] if nv else \
+           ["-c:v", "libx264", "-preset", "medium" if not preview else "veryfast", "-crf", "18" if not preview else "23"]
+    title = R.re.sub(r'[\\/:*?"<>|]+', "_", job.get("title") or "成品")
+    out = os.path.join(outdir, f"成品{'_預覽' if preview else ''}_{title}.mp4")
+    if short:
+        outdir = os.path.join(outdir, "精華短片")
+        out = os.path.join(outdir, R.re.sub(r'[\\/:*?"<>|\s]+', "_", short["title"]) + f"_{short['id']}.mp4")
+    os.makedirs(outdir, exist_ok=True)
+    print("[2/2] 加上品牌素材並輸出成品…", flush=True)
+    cmd = [FF, "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(fc), "-map", "[vc]", "-map", "[ao]",
+           *venc, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", out]
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=work)
+    if r.returncode != 0:
+        print("輸出失敗：", r.stderr[-1500:].strip() or "程式被中斷（可能是記憶體不夠，先關掉其他程式再試一次）", flush=True)
+        sys.exit(1)
+    try:                                     # 成品自我檢查：真的把輸出的影片看過一遍
+        print("檢查成品…", flush=True)
+        g = ST.fix_loudness(out, lufs)
+        if g:
+            print(f"  整體音量自動調整 {g:+.1f} dB", flush=True)
+        body_len = sum(e - s for _, s, e in spans)
+        at_start = bool(intro) and not (intro_mark and intro_at and intro_at > 0.5)
+        qs = [list(x) for x in spans]
+        for t_, d_, m_ in reversed(ins_at):          # 讓檢查結果的時間對得上（插入的那幾秒算在插入點）
+            acc = 0.0
+            for i_, (c_, s_, e_) in enumerate(qs):
+                if acc <= t_ <= acc + e_ - s_:
+                    x_ = s_ + t_ - acc
+                    qs[i_:i_ + 1] = [[c_, s_, x_], [m_["c"], m_["t"], m_["t"] + d_], [c_, x_, e_]]
+                    break
+                acc += e_ - s_
+        off, quiet = card_len.get(intro, 0.0) if intro else 0.0, []
+        if not at_start and off:
+            off = 0.0
+        for t_, d_, m_ in ins_at:
+            quiet.append((off + t_, off + t_ + d_))
+            off += d_
+        q = ST.qc(out, body_len + sum(card_len.values()), qs, card_len.get(intro, 0.0) if at_start else 0.0, vertical, quiet)
+        if not short:
+            ST._write(os.path.join(work, "qc.json"), q)
+        for it in q["items"]:
+            print(f"  {'✓' if it['ok'] else '⚠'} {it['msg']}" + (f"（{int(it['o'] // 60)}:{int(it['o'] % 60):02d}）" if "o" in it else ""), flush=True)
+        if short:
+            sj = ST._read(os.path.join(work, "shorts.json"), {})
+            for x in sj.get("items", []):
+                if x["id"] == short["id"]:
+                    x["file"], x["qc"], x["done"] = os.path.relpath(out, proj), [i["msg"] for i in q["items"] if not i["ok"]], time.strftime("%m-%d %H:%M")
+            ST._write(os.path.join(work, "shorts.json"), sj)
+    except Exception as e:  # noqa: BLE001
+        print("  成品檢查略過：", e, flush=True)
+    msg = f"成品完成！花了 {time.time() - t0:.0f} 秒\n檔案：{out}"
+    open(os.path.join(work, "FINISH_DONE.txt"), "w", encoding="utf-8").write(msg + "\n")
+    print(msg, flush=True)
+
+
+if __name__ == "__main__":
+    main()

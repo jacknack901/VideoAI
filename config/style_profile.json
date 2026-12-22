@@ -1,0 +1,248 @@
+{
+ "short": {
+  "canvas": [
+   1080,
+   1920
+  ],
+  "fps": 30,
+  "target_duration_s": [
+   30,
+   60
+  ],
+  "pacing": {
+   "avg_shot_s": 1.6,
+   "cuts_per_min": 36,
+   "hook_first_cut_s": 1.5,
+   "max_pause_s": 0.15,
+   "speech_chars_per_s": 5.6,
+   "allow_silence": false
+  },
+  "subtitle": {
+   "font": "Mantou Sans",
+   "font_file": "fonts/MantouSans-Regular.ttf",
+   "color": "#FFFFFF",
+   "outline": {
+    "color": "#000000",
+    "width": 4
+   },
+   "shadow": {
+    "color": "#000000",
+    "depth": 6
+   },
+   "keyword_highlight": {
+    "mode": "whole_line",
+    "colors": [
+     "#FFF200"
+    ],
+    "style": "yellow fill, same black outline+shadow",
+    "use_for": [
+     "product/series name",
+     "prize tier",
+     "price/number",
+     "key claim",
+     "punchline"
+    ]
+   },
+   "strip_punctuation": true,
+   "lines": 1,
+   "animation": "none",
+   "_units": "ASS PlayRes 1080x1920, scales to any output size",
+   "font_size": 134,
+   "position": {
+    "x": 540,
+    "y": 1185
+   },
+   "position_y_pct": 61.7,
+   "max_chars_per_line": 10
+  },
+  "emphasis_card": {
+   "when": "punchline / reaction / number / price",
+   "font": "Mantou Sans",
+   "size_scale_vs_subtitle": 1.9,
+   "fill": [
+    "#FFF200",
+    "#FFFFFF"
+   ],
+   "outline": {
+    "color": "#000000",
+    "width": 8
+   },
+   "shadow": true,
+   "replaces_subtitle": true,
+   "animation": "scale_bounce_150ms",
+   "sfx": "字卡音效",
+   "max_per_30s": 3
+  },
+  "overlays": [
+   "channel_logo_top_left",
+   "social_handles_top",
+   "product_image_card_white_border",
+   "info_graphic_card",
+   "picture_in_picture_with_small_yellow_aside_text"
+  ],
+  "end_card": {
+   "seconds": 2.5,
+   "type": "CTA (QR / LINE / follow)"
+  },
+  "loudness_lufs": -14
+ },
+ "long": {
+  "canvas": [
+   1920,
+   1080
+  ],
+  "fps": 30,
+  "pacing": {
+   "avg_shot_s": 4.2,
+   "cuts_per_min": 14,
+   "max_pause_s": 0.25,
+   "speech_chars_per_s": 5.0,
+   "allow_silence": false
+  },
+  "subtitle": {
+   "font": "Mantou Sans",
+   "font_file": "fonts/MantouSans-Regular.ttf",
+   "color": "#FFFFFF",
+   "outline": {
+    "color": "#000000",
+    "width": 4
+   },
+   "shadow": {
+    "color": "#000000",
+    "depth": 6
+   },
+   "keyword_highlight": {
+    "mode": "whole_line",
+    "colors": [
+     "#FFF200"
+    ],
+    "style": "yellow fill, same black outline+shadow",
+    "use_for": [
+     "product/series name",
+     "prize tier",
+     "price/number",
+     "key claim",
+     "punchline"
+    ]
+   },
+   "strip_punctuation": true,
+   "lines": 1,
+   "animation": "none",
+   "_note": "font/colours confirmed by user; size/position not yet confirmed for long-form",
+   "_units": "ASS PlayRes 1920x1080",
+   "font_size": 64,
+   "position": {
+    "x": 960,
+    "y": 1000
+   },
+   "position_y_pct": 92,
+   "max_chars_per_line": 16
+  },
+  "speaker_tag": {
+   "when": "off-camera or secondary speaker",
+   "style": "round avatar + name chip, left of subtitle"
+  },
+  "emphasis_card": {
+   "when": "punchline / gag / key point",
+   "font": "Mantou Sans",
+   "size_scale_vs_subtitle": 2.2,
+   "fill": [
+    "#FFF200",
+    "#FFFFFF"
+   ],
+   "outline": {
+    "color": "#000000",
+    "width": 8
+   },
+   "position": "lower_third_or_center",
+   "animation": "scale_bounce_150ms",
+   "sfx": "字卡音效",
+   "max_per_min": 2
+  },
+  "effects": [
+   "punch_zoom_on_reaction",
+   "speed_lines_burst",
+   "cartoon_prop_popup",
+   "split_screen_reactions",
+   "location_pin_top_right",
+   "vs_title_card"
+  ],
+  "persistent": [
+   "show_logo_corner"
+  ],
+  "end_card": {
+   "seconds": 8,
+   "type": "thanks for watching + subscribe + next video"
+  },
+  "loudness_lufs": -16
+ },
+ "audio": {
+  "bgm_duck_db_under_voice": -18,
+  "bgm_blocklist": [
+   "021_Cold Sun"
+  ],
+  "sfx_map": {
+   "emphasis_card": [
+    "010_字幕卡音效 1",
+    "011_字幕卡音效 2",
+    "012_字幕卡音效 3"
+   ],
+   "punchline": [
+    "001_咚",
+    "002_咚咚",
+    "028_登 登 登!!!!!!"
+   ],
+   "transition": [
+    "003_咻 1",
+    "004_咻 2",
+    "030_揮動音效_咻"
+   ],
+   "surprise": [
+    "004_突然",
+    "013_WOW",
+    "018_Surprise",
+    "025_緊張_驚訝_難以置信"
+   ],
+   "idea": [
+    "024_想到點子了",
+    "006_叮 1"
+   ],
+   "fail": [
+    "036_失敗音效",
+    "037_失敗 1",
+    "040_NOPE"
+   ],
+   "win": [
+    "011_獲勝配樂",
+    "001_天使合唱"
+   ],
+   "sad": [
+    "023_悲傷音效 悲傷音樂"
+   ],
+   "awkward": [
+    "028_烏鴉飛過"
+   ],
+   "hit": [
+    "030_巴掌聲",
+    "031_拳頭聲 1"
+   ]
+  }
+ },
+ "rough_cut_rules": {
+  "filler_words": [
+   "嗯",
+   "呃",
+   "啊",
+   "那個",
+   "就是",
+   "然後",
+   "對",
+   "欸"
+  ],
+  "remove_repeats": "keep the last complete take of a repeated sentence",
+  "remove_false_starts": true,
+  "silence_threshold_db": -35,
+  "keep_padding_ms": 60
+ },
+ "_confirmed_by_user": "2026-12-18: all brands share subtitle position/size; font 饅頭黑體 (Mantou Sans, SIL OFL); white text + black shadow; keywords yellow + black shadow"
+}

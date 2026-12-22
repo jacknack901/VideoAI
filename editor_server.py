@@ -1,0 +1,1483 @@
+"""VideoAI transcript editor - local server.
+usage: python editor_server.py <project>/job.json
+Builds a 540p working copy (first run only), then opens http://localhost:<port> in the browser.
+"""
+import base64
+import http.server
+import json
+import mimetypes
+import re
+import urllib.parse
+import urllib.request
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+BASE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, BASE)
+import roughcut as R  # noqa: E402
+import learn  # noqa: E402
+import brand_id as BI  # noqa: E402
+import proofread as PR  # noqa: E402
+import assets as AS  # noqa: E402
+import ai_tools as AT  # noqa: E402
+import aigen as AG  # noqa: E402
+import hyper as HY  # noqa: E402
+import insert as IN  # noqa: E402
+import pick as PK  # noqa: E402
+import studio as ST0  # noqa: E402
+
+JOB = os.path.abspath(sys.argv[1])
+PROJ = os.path.dirname(JOB)
+AG.setup(PROJ, JOB, lambda: threading.Thread(target=run_cut, daemon=True).start(), ST0.library_root())
+WORK = os.path.join(PROJ, "work")
+EDL = os.path.join(WORK, "edl_final.json")
+HTML = os.path.join(BASE, "editor", "index.html")
+FF = shutil.which("ffmpeg")
+FP = shutil.which("ffprobe")
+
+job = json.load(open(JOB, encoding="utf-8"))
+clips = json.load(open(os.path.join(WORK, "clips.json"), encoding="utf-8"))
+AUTO = json.load(open(os.path.join(WORK, "phrases.json"), encoding="utf-8"))
+NOTES = os.path.join(WORK, "notes.json")
+NOTEDIR = os.path.join(WORK, "notes")
+STYLE = os.path.join(BASE, "config", "style_profile.json")
+ASSETS_IDX = os.path.join(BASE, "analysis", "assets.json")
+_style = json.load(open(STYLE, encoding="utf-8")) if os.path.exists(STYLE) else {}
+ASSET_ROOT = ST0.library_root()
+SFX_DIR = os.path.join(ASSET_ROOT, "最常使用")
+NOTE_LOCK = threading.Lock()
+render_proc = {"p": None, "log": os.path.join(WORK, "render_log.txt")}
+PROXY = None
+PROOF = {"running": False, "pct": 0, "msg": "", "result": None}
+ASCAN = {"running": False, "pct": 0, "msg": ""}
+CGEN = {"running": False, "pct": 0, "msg": ""}
+CLOCK = threading.Lock()
+SJOB = {"running": False, "what": "", "pct": 0, "msg": "", "err": ""}      # AI 製作 background job
+SF_SEM = threading.Semaphore(3)
+FRESH_LOCK = threading.RLock()
+CARD_LOCK = threading.Lock()
+PIPE = {"queue": []}
+
+
+MARKS = os.path.join(WORK, "marks.json")
+MARK_LOCK = threading.Lock()
+
+
+def dump_json(obj, path):
+    """寫完才換上去：別人不會讀到寫一半的檔案，當機也不會弄壞專案"""
+    tmp = f"{path}.{threading.get_ident()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+    for i in range(40):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:                # Windows：剛好有人在讀
+            time.sleep(0.05)
+    os.replace(tmp, path)
+
+
+def load_marks():
+    return json.load(open(MARKS, encoding="utf-8")) if os.path.exists(MARKS) else []
+
+
+def CV():
+    """cover module, reloaded when its file changes (updates without restarting the editor)"""
+    import importlib
+    import cover
+    m = os.path.getmtime(cover.__file__)
+    if getattr(CV, "_m", None) not in (None, m):
+        cover = importlib.reload(cover)
+    CV._m = m
+    return cover
+
+
+def run_cover_gen():
+    CGEN.update(running=True, pct=0, msg="準備中…")
+    try:
+        st = CV().run(JOB, lambda f, m: CGEN.update(pct=round(100 * f), msg=m))
+        CGEN.update(msg=f"完成：{len(st['variants'])} 個封面，點一下可以修改")
+    except Exception as e:  # noqa: BLE001
+        CGEN.update(msg=f"產生失敗：{e}")
+    CGEN["running"] = False
+EST_OFFSETS, _t = [], 0.0
+for _c in clips:
+    EST_OFFSETS.append(round(_t, 3))
+    _t += _c["duration"]
+EST_TOTAL = round(_t, 3)
+PROG = {"msg": "準備中…", "done": 0, "total": len(clips) + 1, "error": ""}
+
+
+def dur(path):
+    out = subprocess.run([FP, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                         capture_output=True, text=True).stdout
+    return float(out.strip() or 0)
+
+
+def build_proxy():
+    def cb(frac, msg):
+        if frac is not None:
+            PROG.update(done=round(frac * len(clips), 3))
+        PROG.update(msg=msg)
+    return R.build_proxy(clips, WORK, cb)
+
+
+def load_notes():
+    return json.load(open(NOTES, encoding="utf-8")) if os.path.exists(NOTES) else []
+
+
+def save_notes(n):
+    tmp = NOTES + ".tmp"
+    json.dump(n, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    os.replace(tmp, NOTES)
+
+
+def safe_name(name):
+    return re.sub(r'[\\/:*?"<>|]+', "_", name)[-120:] or "file"
+
+
+def sound_library():
+    out = []
+    if os.path.exists(ASSETS_IDX) and not ST0._read(ST0.SETTINGS, {}).get("library"):
+        for a in json.load(open(ASSETS_IDX, encoding="utf-8")):
+            if a.get("type") == "audio":
+                rel = a["path"].replace("/", "\\")
+                out.append({"p": rel, "d": a.get("dur"), "kind": "BGM" if rel.upper().startswith("BGM") else "SFX"})
+    else:
+        for root, _, files in os.walk(ASSET_ROOT):
+            for f in files:
+                if os.path.splitext(f)[1].lower() in (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"):
+                    rel = os.path.relpath(os.path.join(root, f), ASSET_ROOT)
+                    out.append({"p": rel, "d": None, "kind": "BGM" if rel.upper().startswith("BGM") else "SFX"})
+    if os.path.isdir(ST0.AI_MUSIC):
+        for f in sorted(os.listdir(ST0.AI_MUSIC), reverse=True):
+            if f.lower().endswith((".mp3", ".wav")):
+                out.append({"p": ST0.AI_PRE + f, "d": None, "kind": "BGM", "ai": True})
+    favs = {n for v in (_style.get("audio", {}).get("sfx_map") or {}).values() for n in (v if isinstance(v, list) else [v])}
+    for o in out:
+        o["fav"] = os.path.splitext(os.path.basename(o["p"].replace("\\", "/")))[0] in favs
+    return out
+
+
+AG.CTX["sounds"] = sound_library
+
+
+def learn_now(state=None, ins=None):
+    """record the user's corrections for the learning system (never blocks editing)."""
+    if NOCUT():
+        return   # 已剪好的影片不是自動粗剪的結果，不拿來學習
+    try:
+        if state is None:
+            if not os.path.exists(EDL):
+                return
+            e = json.load(open(EDL, encoding="utf-8"))
+            if "state" not in e:
+                return
+            state, ins = e["state"], e.get("insert_after", {})
+        learn.record(os.path.basename(PROJ), job.get("brand"), AUTO, state, ins, load_notes())
+    except Exception as ex:  # noqa: BLE001
+        print("學習紀錄略過：", ex, flush=True)
+
+
+def output_state():
+    """is the rough-cut / final file older than the latest edit?"""
+    out = os.path.join(PROJ, "output")
+    edl_t = os.path.getmtime(EDL) if os.path.exists(EDL) else 0
+    res = {}
+    for key, pat in (("rough", "粗剪_預覽_*.mp4"), ("final", "成品_*.mp4")):
+        fs = [f for f in __import__("glob").glob(os.path.join(out, pat)) if "_預覽_" not in f or key == "rough"]
+        if fs:
+            t = max(os.path.getmtime(f) for f in fs)
+            res[key] = {"time": time.strftime("%m/%d %H:%M", time.localtime(t)), "outdated": t < edl_t}
+    return res
+
+
+def fix_text(man, ai_mem, pid, i, orig):
+    v = man.get(str(pid), {}).get(str(i))
+    if v is None:
+        v = ai_mem.get(str(pid), {}).get(str(i))
+    return orig if v is None else v
+
+
+def reload_proofread():
+    global PR
+    t = os.path.getmtime(os.path.join(BASE, "proofread.py"))
+    if t != getattr(PR, "_loaded_mtime", None):
+        import importlib
+        PR = importlib.reload(PR)
+        PR._loaded_mtime = t
+
+
+def refresh_subtitles():
+    """rewrite output/粗剪_逐字稿.srt right away (seconds) so it always matches the edit + text fixes."""
+    try:
+        hot_reload()
+        phrases = json.loads(json.dumps(AUTO))
+        edl = json.load(open(EDL, encoding="utf-8")) if os.path.exists(EDL) else {}
+        R.apply_edl(phrases, edl)
+        PR.apply_to_phrases(phrases, WORK)
+        spans = R.final_spans(phrases, clips, WORK, edl)
+        R.write_srt(phrases, spans, os.path.join(PROJ, "output"))
+        SUBS["time"] = time.strftime("%H:%M:%S")
+    except Exception as e:  # noqa: BLE001
+        print("字幕檔更新失敗：", e, flush=True)
+
+
+SUBS = {"time": None}
+_sub_timer = [None]
+
+
+def refresh_subtitles_soon():
+    if _sub_timer[0]:
+        _sub_timer[0].cancel()
+    _sub_timer[0] = threading.Timer(1.0, refresh_subtitles)
+    _sub_timer[0].start()
+
+
+def assets_state():
+    d = AS.asset_dir(PROJ)
+    cache_p = os.path.join(WORK, "assets.json")
+    cache = json.load(open(cache_p, encoding="utf-8")) if os.path.exists(cache_p) else {}
+    files = {os.path.join(r, f) for r, _, fs in os.walk(d) for f in fs if os.path.splitext(f)[1].lower() in AS.IMG | AS.VID}
+    known = {a["path"]: a for a in cache.values() if a["path"] in files or (a.get("motion") and os.path.exists(a["path"]))}
+    new_files = sorted(f for f in files if f not in known)
+    pl_p = os.path.join(WORK, "placements.json")
+    pls = json.load(open(pl_p, encoding="utf-8")) if os.path.exists(pl_p) else []
+    rep_p = os.path.join(WORK, "asset_report.json")
+    rep = json.load(open(rep_p, encoding="utf-8")) if os.path.exists(rep_p) else None
+    for a in known.values():
+        a["cut"] = a.get("type") == "image" and not a.get("keep_bg") and os.path.exists(AS.cut_path(WORK, a["key"]))
+    return {"assets": sorted(known.values(), key=lambda a: a["file"]), "new_files": [os.path.basename(f) for f in new_files],
+            "cutting": CUT,
+            "placements": [p for p in pls if p.get("source") != "removed"], "removed": [p["key"] for p in pls if p.get("source") == "removed"],
+            "report": rep, "scan": ASCAN, "folder": d, "vlm": AS.vlm_ok()}
+
+
+CUT = {"running": False, "msg": ""}
+
+
+def run_cut():
+    """remove backgrounds of all image assets in the background (the editor keeps working)."""
+    if CUT["running"]:
+        return
+    CUT.update(running=True, msg="去背中…")
+    try:
+        import importlib
+        importlib.reload(AS)
+        n = AS.cut_all(PROJ, lambda f, m: CUT.update(msg=m))
+        CUT.update(msg=f"去背完成（{n} 張）" if n else "")
+    except Exception as e:  # noqa: BLE001
+        CUT.update(msg=f"去背失敗：{e}")
+    CUT["running"] = False
+
+
+def run_assets():
+    global AS
+    ASCAN.update(running=True, pct=0, msg="準備中…")
+    try:
+        import importlib
+        AS = importlib.reload(AS)
+        r = AS.run(JOB, lambda f, m: ASCAN.update(pct=round(100 * f), msg=m))
+        ASCAN.update(msg=f"完成：素材 {r['assets']} 個，配好 {r['placed']} 個，還缺 {len(r['missing'])} 項")
+    except Exception as e:  # noqa: BLE001
+        ASCAN.update(msg=f"分析失敗：{e}")
+    ASCAN["running"] = False
+
+
+def run_proofread():
+    PROOF.update(running=True, pct=0, msg="AI 校稿中…", result=None)
+    try:
+        reload_proofread()
+        r = PR.run(JOB, lambda f: PROOF.update(pct=round(100 * f)))
+        refresh_subtitles()
+        PROOF.update(result=r, msg="完成" if r.get("ai") else f"專有名詞修正 {r.get('glossary', 0)} 處（本機 AI 沒啟動，只用專有名詞表）")
+    except Exception as e:  # noqa: BLE001
+        PROOF.update(msg=f"校稿失敗：{e}")
+    PROOF["running"] = False
+
+
+def current_state():
+    phrases = json.loads(json.dumps(AUTO))
+    edl = json.load(open(EDL, encoding="utf-8")) if os.path.exists(EDL) else {}
+    R.apply_edl(phrases, edl)
+    return phrases, edl.get("insert_after", {})
+
+
+_RC_MTIME = [os.path.getmtime(os.path.join(BASE, "roughcut.py"))]
+def fresh(name):
+    """import a helper module, reloading it when its file was updated (no editor restart needed)."""
+    import importlib
+    with FRESH_LOCK:
+        mod = importlib.import_module(name)
+        f = getattr(mod, "__file__", None)
+        if f and os.path.exists(f):
+            m = os.path.getmtime(f)
+            if getattr(mod, "_va_mtime", m) != m:
+                mod = importlib.reload(mod)
+            mod._va_mtime = m
+        return mod
+
+
+CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py")   # roughcut.py / proofread.py reload by themselves
+
+
+def code_mtime():
+    return max(os.path.getmtime(os.path.join(BASE, f)) for f in CODE_FILES if os.path.exists(os.path.join(BASE, f)))
+
+
+STARTED_CODE = code_mtime()
+
+
+def hot_reload():
+    """pick up a fixed roughcut.py without restarting the editor."""
+    global R
+    t = os.path.getmtime(os.path.join(BASE, "roughcut.py"))
+    if t != _RC_MTIME[0]:
+        import importlib
+        R = importlib.reload(R)
+        _RC_MTIME[0] = t
+        print("已載入更新後的剪輯程式。", flush=True)
+
+
+def run_studio(what):
+    """AI 導演／找精華／檢查 — 都在本機背景執行"""
+    try:
+        ST = fresh("studio")
+        ctx = ST.context(JOB)
+        cb = lambda f, m: SJOB.update(pct=round(100 * f), msg=m)  # noqa: E731
+        if what == "direct":
+            r = ST.direct(ctx, sound_library(), cb)
+            SJOB.update(msg=f"找到 {len(r['items'])} 個適合加字卡的地方" + ("" if r["ai"] else "（本機 AI 沒啟動，只用規則找）"))
+        elif what == "shorts":
+            r = ST.find_shorts(ctx, progress=cb)
+            SJOB.update(msg=f"找到 {len(r['items'])} 段精華" + ("" if r["ai"] else "（本機 AI 沒啟動，只用規則評分）"))
+        elif what == "precheck":
+            r = ST.precheck(ctx, ASSET_ROOT)
+            ST._write(os.path.join(WORK, "precheck.json"), {"items": r, "time": time.strftime("%m-%d %H:%M")})
+            SJOB.update(msg="檢查完成")
+    except Exception as e:  # noqa: BLE001
+        SJOB.update(err=str(e), msg=f"沒有完成：{e}")
+    SJOB.update(running=False, pct=100)
+
+
+CLJ = {"running": False, "id": 0}
+
+
+def run_claude(jid, task, say):
+    try:
+        text, use = fresh("claude_pack").run(JOB, task, [], say, apply_now=False)
+        res = {"text": text, "use": use}
+    except Exception as e:  # noqa: BLE001
+        res = {"error": str(e)}
+    if CLJ["id"] == jid:                     # 按過取消的就不理它
+        CLJ.update(running=False, task=task, **res)
+
+
+def run_short_queue():
+    """精華短片一支一支輸出"""
+    ids = PIPE["queue"]
+    while ids:
+        sid = ids[0]
+        with open(render_proc["log"], "w", encoding="utf-8") as log:
+            p = subprocess.Popen([sys.executable, os.path.join(BASE, "finish.py"), JOB, "--short", sid], stdout=log, stderr=subprocess.STDOUT,
+                                 env=dict(os.environ, PYTHONIOENCODING="utf-8"), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            render_proc["p"] = p
+            p.wait()
+        if p.returncode:
+            PIPE.setdefault("failed", {})[sid] = open(render_proc["log"], encoding="utf-8", errors="replace").read()[-300:]
+        ids.pop(0)
+
+
+STRIP = {"running": False, "failed": False}
+
+
+def strip_state():
+    """時間軸縮圖：整支工作檔每 2 秒一格，拼成一張圖（只做一次）"""
+    fp, mp = os.path.join(WORK, "strip.jpg"), os.path.join(WORK, "strip.json")
+    if os.path.exists(fp) and os.path.exists(mp):
+        return {"ready": True, **json.load(open(mp))}
+    if PROXY and not STRIP["running"] and not STRIP["failed"]:
+        STRIP["running"] = True
+
+        def job_():
+            try:
+                total = PROXY["total"]
+                step = max(2.0, total / 1500)
+                n, cols = int(total / step) + 1, 40
+                rows = -(-n // cols)
+                vert = (clips[0].get("h") or 0) > (clips[0].get("w") or 0)
+                tw, th = (30, 54) if vert else (96, 54)
+                tmp = fp + ".tmp.jpg"
+                r = subprocess.run([FF, "-v", "error", "-y", "-skip_frame", "nokey" if total > 3600 else "default", "-i", os.path.join(WORK, "proxy.mp4"), "-an", "-frames:v", "1",
+                                    "-vf", f"fps=1/{step:.4f}:round=up,scale={tw}:{th},tile={cols}x{rows}", "-q:v", "4", tmp], capture_output=True,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                if r.returncode or not os.path.exists(tmp):
+                    raise RuntimeError(r.stderr.decode("utf-8", "replace")[-200:])
+                os.replace(tmp, fp)
+                json.dump({"step": step, "cols": cols, "tw": tw, "th": th, "n": n}, open(mp, "w"))
+            except Exception as e:  # noqa: BLE001
+                STRIP["failed"] = True
+                print("時間軸縮圖略過：", e, flush=True)
+            STRIP["running"] = False
+        threading.Thread(target=job_, daemon=True).start()
+    return {"ready": False, "failed": STRIP["failed"]}
+
+
+def line_text(ids, text):
+    """整行字幕直接改：把新文字對回這一行的每個字（時間不變），標點留著，斷行才不會亂"""
+    PUN = "，。！？、,.!?；;：:"
+    byid = {str(p["id"]): p for p in AUTO}
+    corr = PR.load_corr(WORK)
+    man = corr.setdefault("manual", {})
+    shown = PR.merged(corr)
+    ws, tails = [], []
+    for pid, k in ids:
+        t = byid[str(pid)]["words"][k]["t"]
+        core = t.rstrip(PUN + " ")
+        ws.append({"t": core or t})
+        tails.append(t[len(core):] if core else "")
+    before = "".join(shown.get(str(pid), {}).get(str(k), byid[str(pid)]["words"][k]["t"]) for pid, k in ids)
+    pids = list(dict.fromkeys(str(pid) for pid, _ in ids))
+    prev = {pid: dict(man.get(pid, {})) for pid in pids}
+    ch = PR.align(ws, text)
+    for i, (pid, k) in enumerate(ids):
+        pid, k = str(pid), str(k)
+        orig, new = byid[pid]["words"][int(k)]["t"], ch.get(i, ch.get(str(i)))
+        val = orig if new is None else (new.rstrip(PUN) + tails[i] if new else "")
+        auto = PR.merged({x: corr.get(x, {}) for x in ("memory", "glossary", "ai")}).get(pid, {}).get(k)
+        m = man.setdefault(pid, {})
+        if val == (auto if auto is not None else orig):
+            m.pop(k, None)
+        else:
+            m[k] = val
+    for pid in pids:
+        if not man.get(pid):
+            man.pop(pid, None)
+    import difflib
+    strip = lambda x: re.sub(f"[{re.escape(PUN)}\\s]", "", x)  # noqa: E731
+    a, b = strip(before), strip(text)
+    terms = None
+    for op, a1, a2, b1, b2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op == "replace" and a2 - a1 == b2 - b1 and a2 - a1 <= 6:        # 同長度的替換才學（真的是錯字，不是改寫）
+            lo, hi = a1, a2
+            while hi - lo < 2 and hi < len(a):
+                hi += 1
+            w, r = a[lo:hi], b[b1:b1 + hi - lo]
+            terms = PR.glossary_terms(job, WORK) if terms is None else terms
+            if a2 - a1 >= 3 or any(r in t for t in terms):                 # 太短又不是專有名詞就不記，免得下次改錯
+                PR.remember(w, r)
+    PR.save_corr(WORK, corr)
+    refresh_subtitles_soon()
+    return {"ok": True, "prev": prev, "next": {pid: dict(man.get(pid, {})) for pid in pids}}
+
+
+def scene_frame(t):
+    """分鏡縮圖（從工作檔抓，存起來下次就快）"""
+    d = os.path.join(WORK, "_frames")
+    os.makedirs(d, exist_ok=True)
+    fp = os.path.join(d, f"{int(t * 100)}.jpg")
+    if not os.path.exists(fp):
+        with SF_SEM:
+            subprocess.run([FF, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", os.path.join(WORK, "proxy.mp4"), "-frames:v", "1", "-vf", "scale=-2:200",
+                            "-q:v", "5", fp], capture_output=True)
+    return fp
+
+
+def NOCUT():
+    """「已剪好」project: nothing is cut automatically (only what the user deletes)."""
+    if job.get("mode") == "nocut":
+        return True
+    try:
+        return bool(json.load(open(EDL, encoding="utf-8")).get("nocut")) if os.path.exists(EDL) else False
+    except ValueError:
+        return False
+
+
+def spans_for(state, insert_after, extra=None, cuts=None):
+    hot_reload()
+    phrases = json.loads(json.dumps(AUTO))
+    R.apply_edl(phrases, {"state": state})
+    return R.final_spans(phrases, clips, WORK, {"insert_after": insert_after, "extra": extra or [], "cuts": cuts or [], "nocut": NOCUT()})
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj, code=200):
+        b = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length", 0))
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/":
+            b = open(HTML, "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+        elif path == "/ai.js":
+            b = open(os.path.join(BASE, "editor", "ai.js"), "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+        elif path == "/api/proxy_status":
+            self._json({"ready": PROXY is not None, "proxy": PROXY, **PROG})
+        elif path == "/api/data":
+            reload_proofread()
+            phrases, ins = current_state()
+            corr = PR.load_corr(WORK)
+            man, ai_mem = corr.get("manual", {}), PR.merged({"memory": corr.get("memory", {}), "glossary": corr.get("glossary", {}), "ai": corr.get("ai", {})})
+            self._json({
+                "proof": {"has_ai": bool(corr.get("ai_time")), "ai_time": corr.get("ai_time"),
+                          "available": None},
+                "title": job.get("title", ""), "nocut": NOCUT(), "subtitles": job.get("subtitles", True), "proxy": PROXY or {"offsets": EST_OFFSETS, "total": EST_TOTAL},
+                "proxy_ready": PROXY is not None, "outputs": output_state(),
+                "insert_after": ins, **{k: (json.load(open(EDL, encoding="utf-8")).get(k, []) if os.path.exists(EDL) else []) for k in ("extra", "cuts", "splits")},
+                "phrases": [{"id": p["id"], "c": p["c"], "why": p.get("why", ""), "flag": p.get("flag", ""),
+                             "auto": p.get("why", "") if p["status"] == "D" else "",
+                             "w": [[round(w["s"], 2), round(w["e"], 2),
+                                    fix_text(man, ai_mem, p["id"], i, w["t"]),
+                                    1 if (p["status"] == "K" and k) else 0,
+                                    w["t"] if fix_text(man, ai_mem, p["id"], i, w["t"]) != w["t"] else "",
+                                    "manual" if str(i) in man.get(str(p["id"]), {}) else
+                                    ("ai" if str(i) in ai_mem.get(str(p["id"]), {}) else "")]
+                                   for i, (w, k) in enumerate(zip(p["words"], p["wkeep"]))]} for p in phrases]})
+        elif path == "/favicon.ico":
+            self.send_response(204)
+            self.end_headers()
+        elif path == "/proxy.mp4":
+            self._file(os.path.join(WORK, "proxy.mp4"), "video/mp4")
+        elif path == "/report":
+            rp = learn.REPORT
+            txt = open(rp, encoding="utf-8").read() if os.path.exists(rp) else "還沒有學習紀錄。在剪輯器按「儲存」之後就會開始累積。"
+            b = ("<!DOCTYPE html><meta charset='utf-8'><title>學習報告</title><body style='background:#16171b;color:#e6e6ea;"
+                 "font:16px/1.8 Microsoft JhengHei,sans-serif;max-width:900px;margin:30px auto;padding:0 20px'><pre style="
+                 "'white-space:pre-wrap;font:inherit'>" + txt.replace("&", "&amp;").replace("<", "&lt;") + "</pre>").encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+        elif path == "/api/assets":
+            self._json(assets_state())
+        elif path.startswith("/athumb/"):
+            fp = os.path.realpath(os.path.join(WORK, "asset_thumbs", urllib.parse.unquote(path[8:])))
+            if not fp.startswith(os.path.realpath(os.path.join(WORK, "asset_thumbs"))) or not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, "image/jpeg")
+        elif path == "/afile":
+            key = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("key", [""])[0]
+            a = next((x for x in assets_state()["assets"] if x["key"] == key), None)
+            if not a:
+                return self.send_error(404)
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            cp = AS.cut_path(WORK, key)
+            if q.get("cut") and a.get("cut") and os.path.exists(cp):
+                return self._file(cp, "image/png")
+            self._file(a["path"], mimetypes.guess_type(a["path"])[0] or "application/octet-stream")
+        elif path == "/cardpng":
+            # exact preview of a 字卡 (same drawing code as the export)
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            text, style, vert = q.get("text", [""])[0][:60], q.get("style", ["white"])[0], q.get("v", ["0"])[0] == "1"
+            import hashlib
+            F_ = fresh("finish")
+            d = os.path.join(WORK, "_cardcache")
+            os.makedirs(d, exist_ok=True)
+            fp = os.path.join(d, hashlib.md5(f"{text}|{style}|{vert}|{os.path.getmtime(F_.__file__)}|{os.path.getmtime(F_.cards.__file__)}".encode()).hexdigest() + ".png")
+            if not os.path.exists(fp):
+                try:
+                    with CARD_LOCK:                      # one at a time: the drawing code is loaded on first use
+                        if not os.path.exists(fp):
+                            F_.text_card_png(text or " ", style, 1080 if vert else 1920, 1920 if vert else 1080, vert, fp + ".tmp.png", 1.0)
+                            os.replace(fp + ".tmp.png", fp)
+                except Exception as e:  # noqa: BLE001
+                    print("字卡預覽失敗：", e, flush=True)
+                    return self.send_error(500)
+            self._file(fp, "image/png")
+        elif path == "/api/card_styles":
+            self._json(fresh("finish").MARK_STYLES)
+        elif path.startswith("/font/"):
+            fp = os.path.join(BASE, "fonts", "MantouSans-Regular.ttf")
+            self._file(fp, "font/ttf")
+        elif path == "/api/suggestions":
+            reload_proofread()
+            import importlib
+            importlib.reload(AS)
+            self._json(AS.suggestions(PROJ, job))
+        elif path == "/api/glossary":
+            reload_proofread()
+            self._json({"terms": PR.read_glossary(), "auto": [t for t in PR.glossary_terms(job, WORK) if t not in PR.read_glossary()]})
+        elif path == "/api/subs":
+            import copy
+            SB = fresh("subtitles")
+            phrases, _ins = current_state()
+            ph2 = copy.deepcopy(phrases)
+            PR.apply_to_phrases(ph2, WORK)
+            kind = job.get("type") or ("short" if (clips[0].get("h") or 0) > (clips[0].get("w") or 0) else "long")
+            st = SB.style_for(kind)
+            edl = json.load(open(EDL, encoding="utf-8")) if os.path.exists(EDL) else {}
+            sp = R.final_spans(copy.deepcopy(phrases), clips, WORK, {**edl, "nocut": NOCUT()})
+            ch = SB.apply_overrides(SB.chunks(ph2, job, st.get("max_chars_per_line", 16), sp, SB.breaks(WORK)), WORK)
+            self._json({"on": job.get("subtitles", True), "kind": kind, "lines": ch,
+                        "style": {"size": st.get("font_size"), "x": (st.get("position") or {}).get("x"),
+                                  "y": (st.get("position") or {}).get("y")}})
+        elif path == "/api/marks":
+            try:
+                automarks = fresh("automarks")
+                with MARK_LOCK:
+                    n = automarks.generate(JOB)
+                if n:
+                    print(f"自動放上品牌標籤 {n} 個（例如講到 A賞 就出現 A賞 標籤）", flush=True)
+            except Exception as e:  # noqa: BLE001
+                print("品牌自動標籤略過：", e, flush=True)
+            self._json(load_marks())
+        elif path == "/brandfile":
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            root = os.path.realpath(os.path.join(BASE, "brands"))
+            fp = os.path.realpath(os.path.join(root, q.get("b", [""])[0], q.get("f", [""])[0]))
+            if not fp.startswith(root) or not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, mimetypes.guess_type(fp)[0] or "application/octet-stream")
+        elif path == "/api/covers":
+            C = CV()
+            st = C.load_state(PROJ)
+            st["products"] = C.products(PROJ)
+            st["gen"] = CGEN
+            st["styles"] = C.STYLES
+            self._json(st)
+        elif path.startswith("/cimg/"):
+            fp = os.path.realpath(os.path.join(WORK, "covers", urllib.parse.unquote(path[6:])))
+            if not fp.startswith(os.path.realpath(os.path.join(WORK, "covers"))) or not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, "image/jpeg")
+        elif path == "/api/ping":
+            self._json({"started": STARTED_CODE, "current": code_mtime(), "project": os.path.basename(PROJ)})
+        elif path == "/api/proofread_status":
+            self._json({**PROOF, "available": PR.ollama_ok(), "subs": SUBS["time"]})
+        elif path == "/api/brand":
+            self._json({"brand": job.get("brand"), "auto": job.get("brand_auto", False),
+                        "guess": job.get("brand_guess"), "options": BI.brand_names()})
+        elif path == "/api/notes":
+            self._json(load_notes())
+        elif path == "/api/sounds":
+            self._json(sound_library())
+        elif path == "/asset":
+            rel = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("p", [""])[0]
+            fp = os.path.realpath(ST0.sound_path(ASSET_ROOT, rel))
+            if not fp.startswith((os.path.realpath(ASSET_ROOT), os.path.realpath(ST0.AI_MUSIC))) or not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, mimetypes.guess_type(fp)[0] or "application/octet-stream")
+        elif path.startswith("/notes/"):
+            fp = os.path.realpath(os.path.join(NOTEDIR, urllib.parse.unquote(path[7:])))
+            if not fp.startswith(os.path.realpath(NOTEDIR)) or not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, mimetypes.guess_type(fp)[0] or "application/octet-stream")
+        elif path == "/api/peaks":
+            # 時間軸波形：每段素材每 40ms 一個 0~99 的音量
+            import numpy as np
+            fp = os.path.join(WORK, "peaks.json")
+            if not os.path.exists(fp):
+                out = []
+                for i in range(len(clips)):
+                    try:
+                        r = np.asarray(R.load_rms(os.path.join(WORK, f"clip{i}.wav")))
+                        r = r[:len(r) // 4 * 4].reshape(-1, 4).max(1)
+                        out.append(np.clip((r / max(1.0, np.percentile(r, 98))) ** 0.6 * 99, 0, 99).astype(int).tolist())
+                    except Exception:  # noqa: BLE001
+                        out.append([])
+                if all(out):
+                    json.dump(out, open(fp, "w"))
+                return self._json({"hz": 25, "clips": out})
+            self._json({"hz": 25, "clips": json.load(open(fp))})
+        elif path == "/api/strip":
+            self._json(strip_state())
+        elif path == "/strip.jpg":
+            fp = os.path.join(WORK, "strip.jpg")
+            if not os.path.exists(fp):
+                return self.send_error(404)
+            self._file(fp, "image/jpeg")
+        elif path == "/api/studio":
+            ST = fresh("studio")
+            rd = lambda n: ST._read(os.path.join(WORK, n), None)  # noqa: E731
+            self._json({"set": ST.settings(WORK), "opt": ST.options(), "job": SJOB, "ai": ST.ai_ok(), "director": rd("director.json"),
+                        "shorts": rd("shorts.json"), "qc": rd("qc.json"), "precheck": rd("precheck.json"), "queue": list(PIPE["queue"]),
+                        "failed": PIPE.get("failed", {}), "bgm": [{"p": s["p"], "d": s.get("d")} for s in ST.usable_bgm(sound_library())]})
+        elif path == "/api/claude":
+            CP = fresh("claude_pack")
+            d = os.path.join(WORK, "claude")
+            op = os.path.join(d, "out.txt")
+            CC = fresh("claude_call")
+            rd = lambda n: fresh("studio")._read(os.path.join(WORK, n), None)  # noqa: E731
+            self._json({"st": CC.status(), "models": CC.MODELS, "month": CC.month_use(), "tasks": {k: x[0] for k, x in CP.TASKS.items()},
+                        "tokens": {k: CP.export(JOB, k)["tokens"] for k in CP.TASKS if k != "ask"}, "applied": rd("claude/applied.json"),
+                        "can_restore": CP.can_restore(WORK), "auto": rd("claude_auto.json"),
+                        "out": open(op, encoding="utf-8-sig").read() if os.path.exists(op) else ""})
+        elif path == "/api/claude_status":
+            self._json(fresh("claude_call").status(fresh=True))
+        elif path == "/api/claude_job":
+            self._json(CLJ)
+        elif path == "/api/studio_job":
+            self._json({**SJOB, "queue": list(PIPE["queue"])})
+        elif path == "/api/scenes":
+            ST = fresh("studio")
+            ctx = ST.context(JOB)
+            self._json({"scenes": ST.scenes(ctx), "total": ctx["total"]})
+        elif path == "/sframe":
+            try:
+                fp = scene_frame(max(0.0, float(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("t", ["0"])[0])))
+            except ValueError:
+                return self.send_error(400)
+            if not os.path.exists(fp):
+                return self.send_error(404)
+            self._file(fp, "image/jpeg")
+        elif path == "/shortfile":
+            sid = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("id", [""])[0]
+            it = next((x for x in fresh("studio")._read(os.path.join(WORK, "shorts.json"), {}).get("items", []) if x["id"] == sid), None)
+            fp = os.path.join(PROJ, it["file"]) if it and it.get("file") else ""
+            if not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, "video/mp4")
+        elif path == "/api/ai":
+            self._json({"tools": AT.status(), "gallery": AG.gallery(), "jobs": AG.jobs(), "anim": HY.catalog(), "vert": AG.vertical(), "patches": AG.voice_data()["patches"],
+                        "sizes": {k: x[0] for k, x in AT.SIZES.items()}, "styles": {k: x[0] for k, x in AT.IMG_STYLE.items()}, "moods": list(AT.MOODS)})
+        elif path == "/api/ai_jobs":
+            self._json({"jobs": AG.jobs(), "install": AT.running() or {}})
+        elif path == "/api/memes":
+            self._json({"items": IN.library(), "dir": IN.lib_dir(), "claude": bool(fresh("claude_call").status().get("ok"))})
+        elif path == "/api/sources":
+            self._json({"items": PK.sources()})
+        elif path.startswith("/api/src/"):
+            try:
+                self._json(PK.view(path[9:]))
+            except ValueError as e:
+                self._json({"error": str(e)})
+        elif path.startswith("/src/"):                      # /src/<id>/play|strip.jpg|sc_0001.jpg
+            try:
+                _, _, i_, f_ = path.split("/", 3)
+                d_ = PK.info(i_)
+                if f_ == "play":
+                    fp = os.path.join(PK.sdir(i_), d_["play"]) if d_["play"] else PK.src_path(i_)
+                elif re.fullmatch(r"(strip|sc_\d+)\.jpg", f_):
+                    fp = os.path.join(PK.sdir(i_), f_)
+                else:
+                    raise ValueError
+                if not os.path.isfile(fp):
+                    raise ValueError
+            except ValueError:
+                return self.send_error(404)
+            self._file(fp, {".mov": "video/mp4", ".m4v": "video/mp4"}.get(os.path.splitext(fp)[1].lower()) or mimetypes.guess_type(fp)[0] or "application/octet-stream")
+        elif path == "/meme":
+            try:
+                fp = IN.lib_path(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("f", [""])[0])
+            except ValueError:
+                return self.send_error(404)
+            self._file(fp, mimetypes.guess_type(fp)[0] or "application/octet-stream")
+        elif path == "/api/voice":
+            st_ = AT.voice_state()
+            st_["profiles"], st_["voice"] = {}, None
+            if st_["up"]:
+                try:
+                    st_["profiles"] = AT.voice_profiles()
+                    st_["voice"] = AG.cur_voice(st_["profiles"])
+                except Exception as e:  # noqa: BLE001
+                    st_["note"] = f"讀不到聲音清單：{e}"
+            self._json({**st_, "patches": AG.voice_data()["patches"]})
+        elif path == "/aigen":
+            i_ = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("id", [""])[0]
+            it = next((x for x in AG.gallery() if x["id"] == i_), None)
+            if not it:
+                return self.send_error(404)
+            fp = os.path.join(AG.adir(), it["file"])
+            self._file(fp, mimetypes.guess_type(fp)[0] or "application/octet-stream")
+        elif path.startswith("/voice/"):
+            f_ = os.path.basename(urllib.parse.unquote(path[7:]))
+            fp = os.path.join(WORK, "voice", f_)
+            if not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, "audio/wav")
+        elif path.startswith("/hf/"):
+            f_ = os.path.basename(path)
+            fp = os.path.join(BASE, "fonts", f_) if f_.endswith(".ttf") else os.path.join(HY.TDIR, f_)
+            if not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, {".js": "text/javascript", ".css": "text/css", ".ttf": "font/ttf", ".webp": "image/webp"}.get(os.path.splitext(f_)[1], "application/octet-stream"))
+        elif path == "/hfprev":
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                k_ = q["kind"][0]
+                b = HY.page(k_, HY.clean(k_, json.loads(q["p"][0])), max(1.0, min(20.0, float(q.get("sec", ["3"])[0]))), live=True, base="/hf/").encode("utf-8")
+            except (KeyError, ValueError) as e:
+                b = f"<meta charset=utf-8><body style='color:#999;font:14px sans-serif'>{e}".encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+        elif path == "/api/render_status":
+            p = render_proc["p"]
+            log = open(render_proc["log"], encoding="utf-8", errors="replace").read()[-1500:] \
+                if os.path.exists(render_proc["log"]) else ""
+            self._json({"running": bool(p and p.poll() is None), "log": log})
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        if path == "/api/upload":
+            name = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", ["file"])[0]
+            n = int(self.headers.get("Content-Length", 0))
+            os.makedirs(os.path.join(NOTEDIR, "files"), exist_ok=True)
+            fn = f"{int(time.time() * 1000)}_{safe_name(name)}"
+            with open(os.path.join(NOTEDIR, "files", fn), "wb") as f:
+                left = n
+                while left > 0:
+                    chunk = self.rfile.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    left -= len(chunk)
+            return self._json({"file": "files/" + fn, "name": name})
+        if path == "/api/ins_upload":
+            ext = os.path.splitext(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", [""])[0])[1].lower()
+            n = int(self.headers.get("Content-Length", 0))
+            if ext not in IN.EXT or n > 12_000_000_000 or n < 50:
+                self.close_connection = True
+                return self._json({"error": "只能放圖片或影片（12 GB 以內）"})
+            if shutil.disk_usage(AG.adir()).free < n + 3e9:
+                self.close_connection = True
+                return self._json({"error": "磁碟空間不夠，放不下這支影片"})
+            fn = f"up_{AG.new_id()}{ext}"
+            with open(os.path.join(AG.adir(), fn), "wb") as f:
+                while n > 0:
+                    chunk = self.rfile.read(min(1 << 20, n))
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    n -= len(chunk)
+            return self._json({"f": fn})
+        body = self._body()
+        if path == "/api/correct":
+            pid, k0, k1, text = str(body["pid"]), int(body["k0"]), int(body["k1"]), body["text"].strip()
+            p = next(x for x in AUTO if str(x["id"]) == pid)
+            corr = PR.load_corr(WORK)
+            man = corr.setdefault("manual", {}).setdefault(pid, {})
+            prev_manual = dict(man)                 # for 復原 (Ctrl+Z)
+            orig = "".join(w["t"] for w in p["words"][k0:k1 + 1])
+            shown_m = PR.merged(corr)
+            before = "".join(shown_m.get(pid, {}).get(str(k), p["words"][k]["t"]) for k in range(k0, k1 + 1))
+            for k in range(k0, k1 + 1):
+                man.pop(str(k), None)
+            if text != orig:                     # empty edit or back to original = revert
+                # map the new text back onto the words char by char, so every word keeps its own time
+                # (line breaks / Enter still work inside the sentence)
+                if text:
+                    ch = PR.align(p["words"][k0:k1 + 1], text)
+                    for rk, v in ch.items():
+                        man[str(k0 + int(rk))] = v
+                else:
+                    for k in range(k0, k1 + 1):
+                        man[str(k)] = "" if k > k0 else p["words"][k]["t"]
+                import difflib
+                for op, a1, a2, b1, b2 in difflib.SequenceMatcher(None, orig, text, autojunk=False).get_opcodes():
+                    if op == "replace" and a2 - a1 <= 10:        # learn the small fix (假修→賈修), not the whole sentence
+                        lo, hi = a1, a2
+                        while hi - lo < 2 and hi < len(orig):
+                            hi += 1
+                        PR.remember(orig[lo:hi], text[b1:b1 + (hi - lo) + (b2 - b1) - (a2 - a1)])
+            if not man:
+                corr["manual"].pop(pid, None)
+            PR.save_corr(WORK, corr)
+            refresh_subtitles_soon()
+            return self._json({"ok": True, "before": before, "prev_manual": prev_manual,
+                               "manual": corr.get("manual", {}).get(pid, {})})
+        if path == "/api/line_text":
+            return self._json(line_text(body["ids"], str(body.get("text") or "").strip()))
+        if path == "/api/correct_multi":         # 復原／重做一整行
+            corr = PR.load_corr(WORK)
+            for pid, m in body["set"].items():
+                if m:
+                    corr.setdefault("manual", {})[pid] = m
+                else:
+                    corr.setdefault("manual", {}).pop(pid, None)
+            PR.save_corr(WORK, corr)
+            refresh_subtitles_soon()
+            return self._json({"ok": True})
+        if path == "/api/correct_set":           # 復原／重做 an edit exactly
+            pid = str(body["pid"])
+            corr = PR.load_corr(WORK)
+            if body.get("manual"):
+                corr.setdefault("manual", {})[pid] = {str(k): v for k, v in body["manual"].items()}
+            else:
+                corr.setdefault("manual", {}).pop(pid, None)
+            PR.save_corr(WORK, corr)
+            refresh_subtitles_soon()
+            return self._json({"ok": True, "manual": corr["manual"].get(pid, {})})
+        if path == "/api/cut_all":
+            threading.Thread(target=run_cut, daemon=True).start()
+            return self._json({"ok": True})
+        if path == "/api/suggest_dismiss":
+            dp = os.path.join(WORK, "suggest_dismissed.json")
+            d = set(json.load(open(dp, encoding="utf-8"))) if os.path.exists(dp) else set()
+            d.add(str(body["id"]))
+            json.dump(sorted(d), open(dp, "w", encoding="utf-8"))
+            return self._json({"ok": True})
+        if path == "/api/asset_add":
+            # a picture for a suggestion: pasted / dropped file (base64) or an image link dragged from the browser
+            import importlib
+            importlib.reload(AS)
+            name = re.sub(r'[\\/:*?"<>|]+', "_", (body.get("name") or "素材").strip())[:40] or "素材"
+            raw, ext = None, ".jpg"
+            try:
+                if body.get("data"):
+                    head, b64 = body["data"].split(",", 1) if "," in body["data"] else ("", body["data"])
+                    raw = base64.b64decode(b64)
+                    ext = "." + (re.search(r"image/(\w+)", head).group(1) if re.search(r"image/(\w+)", head) else "jpg")
+                elif body.get("url"):
+                    u = body["url"]
+                    q = urllib.parse.parse_qs(urllib.parse.urlparse(u).query)
+                    u = q.get("imgurl", [u])[0]          # Google's /imgres?imgurl=… link → the real picture
+                    if u.startswith("data:"):
+                        head, b64 = u.split(",", 1)
+                        raw = base64.b64decode(b64)
+                        ext = "." + (re.search(r"image/(\w+)", head).group(1) if re.search(r"image/(\w+)", head) else "jpg")
+                    else:
+                        req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})
+                        with urllib.request.urlopen(req, timeout=20) as r:
+                            ct = r.headers.get("Content-Type", "")
+                            if not ct.startswith("image/"):
+                                return self._json({"error": "這個連結不是圖片。請在 Google 圖片點開大圖後，再把大圖拖進來（或按右鍵複製圖片、再貼上）"})
+                            raw = r.read(25_000_000)
+                            ext = "." + ct.split("/")[1].split(";")[0]
+            except Exception as e:  # noqa: BLE001
+                return self._json({"error": f"拿不到這張圖片：{e}。可以改用：在圖片上按右鍵「複製圖片」，再點這格按 Ctrl+V"})
+            if not raw or len(raw) < 500:
+                return self._json({"error": "圖片太小或是空的"})
+            ext = {".jpeg": ".jpg", ".svg+xml": ".png"}.get(ext.lower(), ext.lower())
+            if ext not in AS.IMG:
+                ext = ".jpg"
+            d = AS.asset_dir(PROJ)
+            path_ = os.path.join(d, name + ext)
+            k = 2
+            while os.path.exists(path_):
+                path_ = os.path.join(d, f"{name}_{k}{ext}")
+                k += 1
+            open(path_, "wb").write(raw)
+            try:
+                from PIL import Image
+                Image.open(path_).verify()
+            except Exception:  # noqa: BLE001
+                os.remove(path_)
+                return self._json({"error": "這不是可以用的圖片格式"})
+            a = AS.add_file(PROJ, path_, name)
+            pp = os.path.join(WORK, "placements.json")
+            pls = json.load(open(pp, encoding="utf-8")) if os.path.exists(pp) else []
+            np_ = {"key": a["key"], "pid": int(body["pid"]), "mode": "pip", "dur": float(body.get("dur") or 4.0),
+                   "how": body.get("how") or "你從建議加的", "source": "manual"}
+            if body.get("c") is not None and body.get("t") is not None:
+                np_.update(c=int(body["c"]), t=float(body["t"]))
+            pls.append(np_)
+            json.dump(pls, open(pp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            threading.Thread(target=run_cut, daemon=True).start()
+            return self._json({"ok": True, "file": os.path.basename(path_), "key": a["key"]})
+        if path == "/api/asset_edit":
+            reload_proofread()
+            import importlib
+            importlib.reload(AS)
+            cp = os.path.join(WORK, "assets.json")
+            cache = json.load(open(cp, encoding="utf-8")) if os.path.exists(cp) else {}
+            a = next((v for v in cache.values() if v["key"] == body["key"]), None)
+            if not a:
+                return self._json({"error": "找不到這個素材，請先按「分析素材」"})
+            if "keep_bg" in body:
+                a["keep_bg"] = bool(body["keep_bg"])
+                a.pop("cut_fail", None)
+            for k, f in (("title", "user_title"), ("kind", "user_kind"), ("note", "user_note")):
+                if k in body:
+                    v = (body[k] or "").strip()
+                    if v and not (k == "title" and v == a.get("title")) and not (k == "kind" and v == a.get("kind")):
+                        a[f] = v
+                    else:
+                        a.pop(f, None)
+            json.dump(cache, open(cp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            logf = os.path.join(WORK, "assets_log.txt")
+
+            def alog(m):
+                with open(logf, "a", encoding="utf-8") as f:
+                    f.write(time.strftime("%H:%M:%S ") + m + "\n")
+            try:   # the corrected name also fixes the subtitles (sound-alike typos of it)
+                PR.quick(JOB)
+                refresh_subtitles_soon()
+            except Exception as e:  # noqa: BLE001
+                alog(f"字幕同步略過：{e!r}")
+            sents = AS.sentences(PROJ)
+            pp = os.path.join(WORK, "placements.json")
+            pls = [x for x in (json.load(open(pp, encoding="utf-8")) if os.path.exists(pp) else []) if x["key"] != a["key"]]
+            title, _k, _n, note = AS.eff(a)
+            if AS.note_rules(note).get("skip"):
+                pls.append({"key": a["key"], "source": "removed"})
+                msg, pl = "好，這個素材不會用。", None
+            else:
+                pl = AS.place_one(a, sents, alog)
+                if pl:
+                    pl["source"] = "manual"
+                    pls.append(pl)
+                    s0 = next((x for x in sents if x["id"] == pl["pid"]), {})
+                    msg = f"已放到 #{pl['pid']}「{s0.get('text', '')[:20]}」（{pl['how']}）"
+                else:
+                    msg = f"逐字稿裡找不到講到「{title}」的地方。可以在說明寫要放哪（例如：講到某某時放、開頭、結尾），或先點逐字稿那句再按「放到選取的句子」。"
+            json.dump(pls, open(pp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            threading.Thread(target=run_cut, daemon=True).start()
+            return self._json({"ok": True, "msg": msg, "placement": pl})
+        if path == "/api/glossary":
+            reload_proofread()
+            PR.write_glossary(body.get("terms") or [])
+            ch = PR.quick(JOB)
+            refresh_subtitles()
+            return self._json({"ok": True, "changes": len(ch), "examples": [f"{a}→{b}" for a, b in ch[:12]]})
+        if path == "/api/subset":
+            # set line-break / glue flags for several words at once (Enter / Backspace in the transcript) → exact lines
+            sp = os.path.join(WORK, "subs.json")
+            ov = json.load(open(sp, encoding="utf-8")) if os.path.exists(sp) else {}
+            br, jn = set(ov.get("_breaks", [])), set(ov.get("_joins", []))
+            prev = {}
+            for wid, st in (body.get("set") or {}).items():
+                prev[wid] = {"br": wid in br, "jn": wid in jn}
+                (br.add if st.get("br") else br.discard)(wid)
+                (jn.add if st.get("jn") else jn.discard)(wid)
+            ov["_breaks"], ov["_joins"] = sorted(br), sorted(jn)
+            dump_json(ov, sp)
+            refresh_subtitles_soon()
+            return self._json({"ok": True, "prev": prev})
+        if path == "/api/subbreak":
+            # Enter in the transcript: start a new subtitle line at this word / or join it back to the line before
+            sp = os.path.join(WORK, "subs.json")
+            ov = json.load(open(sp, encoding="utf-8")) if os.path.exists(sp) else {}
+            br, jn = set(ov.get("_breaks", [])), set(ov.get("_joins", []))
+            wid = body["w"]
+            prev = {"br": wid in br, "jn": wid in jn}
+            if body.get("op") == "set":
+                (br.add if body.get("br") else br.discard)(wid)
+                (jn.add if body.get("jn") else jn.discard)(wid)
+            elif body.get("op") == "break":
+                br.add(wid)
+                jn.discard(wid)
+            else:
+                br.discard(wid)
+                jn.add(wid)
+            ov["_breaks"], ov["_joins"] = sorted(br), sorted(jn)
+            dump_json(ov, sp)
+            refresh_subtitles_soon()
+            return self._json({"ok": True, "prev": prev})
+        if path == "/api/sub":
+            sp = os.path.join(WORK, "subs.json")
+            ov = json.load(open(sp, encoding="utf-8")) if os.path.exists(sp) else {}
+            o = ov.get(body["id"], {})
+            for k in ("key", "hide", "text"):
+                if k in body:
+                    o[k] = body[k]
+            ov[body["id"]] = o
+            dump_json(ov, sp)
+            return self._json({"ok": True})
+        if path == "/api/claude_set":
+            return self._json(fresh("claude_call").set_conf(body))
+        if path in ("/api/claude_install", "/api/claude_login"):
+            try:
+                getattr(fresh("claude_call"), path.rsplit("_", 1)[1])()
+                return self._json({"ok": True})
+            except Exception as e:  # noqa: BLE001
+                return self._json({"error": str(e)})
+        if path == "/api/claude_run":
+            if CLJ["running"]:
+                return self._json({"error": "Claude 還在處理上一件事"})
+            CLJ.clear()
+            CLJ.update(running=True, id=int(time.time() * 1000), t0=time.time())
+            threading.Thread(target=run_claude, args=(CLJ["id"], body["task"], str(body.get("say") or "")), daemon=True).start()
+            return self._json({"ok": True})
+        if path == "/api/claude_cancel":
+            CLJ.update(running=False, id=0)
+            return self._json({"ok": True})
+        if path == "/api/claude_export":
+            return self._json(fresh("claude_pack").export(JOB))
+        if path == "/api/claude_parse":
+            r = fresh("claude_pack").parse(JOB, str(body.get("text") or ""), body.get("task") or "full")
+            return self._json({"ops": [{"op": o["op"], "id": o["id"], "label": o["label"]} for o in r["ops"]], "bad": r["bad"]})
+        if path in ("/api/claude_apply", "/api/claude_restore"):
+            CP = fresh("claude_pack")
+            try:
+                if path.endswith("restore"):
+                    CP.restore(JOB)
+                    r = {}
+                else:
+                    r = CP.apply(JOB, str(body.get("text") or ""), sound_library(), task=body.get("task") or "full")
+                    op = os.path.join(WORK, "claude", "out.txt")
+                    if os.path.exists(op):
+                        os.replace(op, os.path.join(WORK, "claude", "out_done.txt"))
+                refresh_subtitles_soon()
+                return self._json({"ok": True, **r})
+            except Exception as e:  # noqa: BLE001
+                import traceback
+                traceback.print_exc()
+                return self._json({"error": str(e)})
+        if path == "/api/studio_set":
+            return self._json({"ok": True, "set": fresh("studio").save_settings(WORK, body)})
+        if path == "/api/studio_run":
+            if not SJOB["running"]:
+                SJOB.update(running=True, what=body.get("what"), pct=0, msg="準備中…", err="")
+                threading.Thread(target=run_studio, args=(body.get("what"),), daemon=True).start()
+            return self._json({"ok": True})
+        if path == "/api/studio_ask":
+            ST = fresh("studio")
+            try:
+                return self._json(ST.ask(ST.context(JOB), str(body.get("text") or ""), sound_library(), bool(body.get("rules_only"))))
+            except Exception as e:  # noqa: BLE001
+                return self._json({"reply": f"沒有成功：{e}", "actions": []})
+        if path == "/api/short_edit":
+            ST = fresh("studio")
+            sp = os.path.join(WORK, "shorts.json")
+            sj = ST._read(sp, {"items": []})
+            for x in sj["items"]:
+                if x["id"] == body.get("id"):
+                    x.update({k: body[k] for k in ("title", "frame", "show_title") if k in body})
+            ST._write(sp, sj)
+            return self._json({"ok": True})
+        if path == "/api/short_render":
+            p = render_proc["p"]
+            if not PIPE["queue"] and p and p.poll() is None:
+                return self._json({"error": "正在輸出別的影片，等它完成再按一次"})
+            start = not PIPE["queue"]
+            PIPE["failed"] = {k: v_ for k, v_ in PIPE.get("failed", {}).items() if k not in body["ids"]}
+            PIPE["queue"].extend(i for i in body["ids"] if i not in PIPE["queue"])
+            if start:
+                threading.Thread(target=run_short_queue, daemon=True).start()
+            return self._json({"ok": True})
+        if path == "/api/open_output":
+            d = os.path.join(PROJ, "output", "精華短片") if body.get("what") == "shorts" else os.path.join(PROJ, "output")
+            os.makedirs(d, exist_ok=True)
+            if hasattr(os, "startfile"):
+                os.startfile(d)
+            return self._json({"ok": True})
+        if path == "/api/job_opt":
+            j = json.load(open(JOB, encoding="utf-8"))
+            for k in ("subtitles",):
+                if k in body:
+                    j[k] = body[k]
+                    job[k] = body[k]
+            dump_json(j, JOB)
+            return self._json({"ok": True})
+        if path.startswith("/api/ai_") or path.startswith("/api/voice_"):
+            try:
+                return self._json(ai_post(path[5:], body))
+            except (RuntimeError, ValueError, KeyError, OSError) as e:
+                return self._json({"error": str(e) or type(e).__name__})
+        if path == "/api/mark":
+            m = body["mark"]
+            m["id"] = m.get("id") or f"m{int(time.time() * 1000)}"
+            if m.get("auto"):
+                m["edited"] = True
+            with MARK_LOCK:
+                ms = [x for x in load_marks() if x["id"] != m["id"] and not (m["kind"] == "intro" and x["kind"] == "intro")] + [m]
+                ms.sort(key=lambda x: (x["c"], x["t"]))
+                dump_json(ms, MARKS)
+            return self._json({"ok": True, "mark": m})
+        if path == "/api/mark_delete":
+            old = next((x for x in load_marks() if x["id"] == body["id"]), None)
+            if old and old.get("auto"):
+                automarks = fresh("automarks")
+                automarks.forget(WORK, old["id"])
+            with MARK_LOCK:
+                dump_json([x for x in load_marks() if x["id"] != body["id"]], MARKS)
+            return self._json({"ok": True})
+        if path == "/api/cover_gen":
+            if not CGEN["running"]:
+                threading.Thread(target=run_cover_gen, daemon=True).start()
+            return self._json({"ok": True})
+        if path == "/api/cover_frame":
+            t = float(body.get("t", 0))
+            offs = (PROXY or {}).get("offsets") or EST_OFFSETS
+            c = max(i for i, o in enumerate(offs) if o <= t + 1e-6)
+            fr = CV().frame_at(PROJ, c, t - offs[c])
+            if not fr:
+                return self._json({"error": "抓不到這個畫面"})
+            C = CV()
+            with CLOCK:
+                st = C.load_state(PROJ)
+                st["frames"] = [fr] + [f for f in st.get("frames", []) if f["id"] != fr["id"]]
+                C.save_state(PROJ, st)
+            return self._json({"ok": True, "frame": fr})
+        if path == "/api/cover_render":
+            C = CV()
+            spec = body["spec"]
+            vid = body.get("id") or f"c{int(time.time() * 1000)}"
+            out = os.path.join(WORK, "covers", f"{vid}.jpg")
+            try:
+                C.need_libs()
+                C.render(PROJ, spec, out)
+            except Exception as e:  # noqa: BLE001
+                return self._json({"error": f"排版失敗：{e}"})
+            v = {"id": vid, "spec": spec, "file": os.path.relpath(out, WORK), "time": time.time()}
+            with CLOCK:
+                st = C.load_state(PROJ)
+                vs = st.get("variants", [])
+                st["variants"] = [v if x["id"] == vid else x for x in vs] + ([] if any(x["id"] == vid for x in vs) else [v])
+                C.save_state(PROJ, st)
+            return self._json({"ok": True, "variant": v})
+        if path == "/api/cover_delete":
+            C = CV()
+            with CLOCK:
+                st = C.load_state(PROJ)
+                st["variants"] = [x for x in st.get("variants", []) if x["id"] != body["id"]]
+                C.save_state(PROJ, st)
+            return self._json({"ok": True})
+        if path == "/api/cover_export":
+            C = CV()
+            st = C.load_state(PROJ)
+            v = next((x for x in st.get("variants", []) if x["id"] == body["id"]), None)
+            if not v:
+                return self._json({"error": "找不到這個封面"})
+            p = C.export(PROJ, v["spec"], os.path.join(WORK, v["file"]), json.load(open(JOB, encoding="utf-8")))
+            if body.get("open") and hasattr(os, "startfile"):
+                os.startfile(os.path.dirname(p))  # noqa: S606
+            return self._json({"ok": True, "path": p, "name": os.path.basename(p)})
+        if path == "/api/assets_scan":
+            if not ASCAN["running"]:
+                threading.Thread(target=run_assets, daemon=True).start()
+            return self._json({"ok": True})
+        if path == "/api/assets_folder":
+            d = AS.asset_dir(PROJ)
+            if hasattr(os, "startfile"):
+                os.startfile(d)  # noqa: S606
+            return self._json({"ok": True, "folder": d})
+        if path == "/api/placement_set":          # 復原／重做: put a placement back exactly as it was (or remove it)
+            pl_p = os.path.join(WORK, "placements.json")
+            pls = [p for p in (json.load(open(pl_p, encoding="utf-8")) if os.path.exists(pl_p) else []) if p["key"] != body["key"]]
+            if body.get("pl"):
+                pls.append(body["pl"])
+            dump_json(pls, pl_p)
+            return self._json({"ok": True})
+        if path == "/api/placement":
+            pl_p = os.path.join(WORK, "placements.json")
+            pls = json.load(open(pl_p, encoding="utf-8")) if os.path.exists(pl_p) else []
+            key = body["key"]
+            cur = next((p for p in pls if p["key"] == key), None)
+            a = next((x for x in assets_state()["assets"] if x["key"] == key), {})
+            if body.get("remove"):
+                pls = [p for p in pls if p["key"] != key] + [{"key": key, "source": "removed"}]
+            else:
+                if cur is None or cur.get("source") == "removed":
+                    pls = [p for p in pls if p["key"] != key]
+                    cur = {"key": key, "mode": AS.MODE.get(a.get("kind"), "pip"),
+                           "dur": (a.get("dur") or 4) if a.get("type") == "video" else 4, "how": "手動"}
+                    pls.append(cur)
+                for k in ("pid", "mode", "dur", "x", "y", "w", "c", "t", "anim_in", "anim_out", "anim_loop", "vol", "duck", "hide_sub", "hide_sub_off"):
+                    if k in body:
+                        if body[k] is None:
+                            cur.pop(k, None)          # 回到預設位置
+                        else:
+                            cur[k] = body[k]
+                cur["source"] = "manual"
+            dump_json(pls, pl_p)
+            return self._json({"ok": True})
+        if path == "/api/proofread":
+            if not PROOF["running"]:
+                threading.Thread(target=run_proofread, daemon=True).start()
+            return self._json({"ok": True})
+        if path == "/api/brand":
+            b = body.get("brand") or None
+            BI.set_brand(JOB, b)
+            job.update(json.load(open(JOB, encoding="utf-8")))
+            job["brand_auto"] = False
+            dump_json(job, JOB)
+            learn_now()
+            return self._json({"ok": True, "brand": b})
+        if path == "/api/note":
+            with NOTE_LOCK:
+                notes = load_notes()
+                os.makedirs(NOTEDIR, exist_ok=True)
+                nid = body.get("id") or (max([x["id"] for x in notes], default=0) + 1)
+                img = body.pop("image", None)
+                if img and img.startswith("data:image"):
+                    fn = f"note_{nid:03d}.jpg"
+                    open(os.path.join(NOTEDIR, fn), "wb").write(base64.b64decode(img.split(",", 1)[1]))
+                    body["image"] = fn
+                else:
+                    old = next((x for x in notes if x["id"] == nid), {})
+                    body["image"] = old.get("image")
+                body["id"] = nid
+                body["updated"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                notes = [x for x in notes if x["id"] != nid] + [body]
+                notes.sort(key=lambda x: (x.get("c", 0), x.get("t", 0)))
+                save_notes(notes)
+            learn_now()
+            return self._json(body)
+        if path == "/api/note_delete":
+            with NOTE_LOCK:
+                save_notes([x for x in load_notes() if x["id"] != body["id"]])
+            return self._json({"ok": True})
+        if path == "/api/spans":
+            self._json({"spans": spans_for(body["state"], body.get("insert_after", {}), body.get("extra"), body.get("cuts"))})
+        elif path == "/api/save":
+            old = json.load(open(EDL, encoding="utf-8")) if os.path.exists(EDL) else {}
+            if os.path.exists(EDL):
+                shutil.copy(EDL, EDL + f".bak{int(time.time())}")
+                for f_ in sorted(x for x in os.listdir(WORK) if x.startswith("edl_final.json.bak"))[:-20]:      # 只留最近 20 份備份
+                    os.remove(os.path.join(WORK, f_))
+            new = {"_saved_by": "transcript editor", "_saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                   "state": body["state"], "insert_after": body.get("insert_after", {}),
+                   "extra": body.get("extra", old.get("extra", [])), "cuts": body.get("cuts", old.get("cuts", [])),
+                   "splits": body.get("splits", old.get("splits", [])), "_notes": old.get("_notes", {}),
+                   "nocut": NOCUT()}
+            dump_json(new, EDL)
+            if not NOCUT():
+                learn_now(body["state"], body.get("insert_after", {}))
+            refresh_subtitles_soon()
+            if job.get("brand"):
+                try:
+                    BI.enroll(JOB, job["brand"])
+                except Exception as ex:  # noqa: BLE001
+                    print("品牌學習略過：", ex, flush=True)
+            if body.get("render"):
+                p = render_proc["p"]
+                if (p and p.poll() is None) or PIPE["queue"]:
+                    return self._json({"ok": True, "render": "already running"})
+                log = open(render_proc["log"], "w", encoding="utf-8")
+                env = dict(os.environ, PYTHONIOENCODING="utf-8")
+                script = "finish.py" if body.get("render") == "finish" else "roughcut.py"
+                render_proc["p"] = subprocess.Popen([sys.executable, os.path.join(BASE, script), JOB],
+                                                    stdout=log, stderr=subprocess.STDOUT, env=env,
+                                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self._json({"ok": True, "outputs": output_state()})
+        else:
+            self.send_error(404)
+
+    def _file(self, fp, ctype):
+        size = os.path.getsize(fp)
+        rng = self.headers.get("Range")
+        start, end = 0, size - 1
+        if rng and rng.startswith("bytes="):
+            a, b = rng[6:].split("-")[:2]
+            start = int(a) if a else 0
+            end = int(b) if b else size - 1
+            end = min(end, size - 1, start + 8 * 1024 * 1024 - 1)
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        with open(fp, "rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            try:
+                while left > 0:
+                    chunk = f.read(min(262144, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+            except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+                pass
+
+
+def ai_post(op, b):
+    """本機 AI 工具（圖片、影片、配樂、動畫、配音）"""
+    if op == "ai_install":
+        AT.start_install(b["what"])
+    elif op == "ai_install_cancel":
+        AT.cancel_install()
+    elif op == "ai_dir":
+        AT.set_root(b["dir"])
+    elif op == "ai_make":
+        return {"ok": True, "id": AG.push(b["kind"], b.get("p") or {})}
+    elif op == "ai_cancel":
+        AG.cancel(b["id"])
+    elif op == "ai_dismiss":
+        AG.dismiss()
+    elif op == "ai_use":
+        return {"ok": True, "key": AG.use(b["id"], b, b.get("title", ""))}
+    elif op == "ai_del":
+        AG.delete(b["id"])
+    elif op == "ai_src_del":
+        PK.delete(b["id"])
+    elif op == "ai_memes_open":
+        os.makedirs(IN.lib_dir(), exist_ok=True)
+        if os.name == "nt":
+            os.startfile(IN.lib_dir())
+    elif op == "voice_start":
+        AT.voice_start()
+    elif op == "voice_pick":
+        if b.get("voice") is not None:
+            AG.set_voice(b["voice"])
+        if b.get("engine"):
+            AT._write(AT.CONF, {**AT._read(AT.CONF, {}), "voice_engine": b["engine"]})
+    elif op == "voice_samples":
+        return {"ok": True, "items": AG.samples((int(b["c"]), float(b["t"])) if b.get("c") is not None else None)}
+    elif op == "voice_set":
+        AG.voice_set(b["patches"])
+    else:
+        raise ValueError("沒有這個功能")
+    return {"ok": True}
+
+
+def free_port(p=8765):
+    while True:
+        with socket.socket() as s:
+            if s.connect_ex(("127.0.0.1", p)) != 0:
+                return p
+        p += 1
+
+
+def prepare():
+    global PROXY
+    try:
+        meta = build_proxy()
+        PROG.update(msg="完成", done=len(clips))
+        if not job.get("brand") and not job.get("brand_guess"):
+            try:
+                PROG.update(msg="判斷品牌…")
+                g = BI.detect(JOB)
+                job["brand_guess"] = {k: g[k] for k in ("brand", "confidence", "sure")}
+                if g["sure"]:
+                    job["brand"], job["brand_auto"] = g["brand"], True
+                dump_json(job, JOB)
+            except Exception as ex:  # noqa: BLE001
+                print("品牌判斷略過：", ex, flush=True)
+        phrases, ins = current_state()
+        R.tighten(R.build_spans(phrases, clips, WORK, ins), WORK)
+        PROXY = meta
+        print("剪輯器影片準備完成。", flush=True)
+    except Exception as e:  # noqa: BLE001
+        PROG.update(error=str(e), msg="準備失敗")
+        print("準備失敗：", e, flush=True)
+
+
+if __name__ == "__main__":
+    R.set_title(f"VideoAI 剪輯器 - {job.get('title', '')}（剪輯時請勿關閉）")
+    port = free_port()
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
+    url = f"http://localhost:{port}/"
+    threading.Thread(target=prepare, daemon=True).start()
+    print(f"剪輯器網址：{url}\n剪輯時請保持這個視窗開著，剪完再關掉。\n修改會自動儲存。\n", flush=True)
+    if "--no-browser" not in sys.argv:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    srv.serve_forever()
