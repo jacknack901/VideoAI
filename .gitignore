@@ -13,6 +13,7 @@ remote_check.txt
 config/settings.json
 config/ai_tools.json
 config/output.json
+config/hw.json
 config/claude*.json
 config/post.json
 config/dj_index.json

@@ -671,9 +671,62 @@ def build_proxy(clips, work, progress=None):
             pass
 
 
+_HW = {}
+
+
+def hw():
+    """這台電腦能用哪種顯示卡編碼：nvenc（NVIDIA）、mf（Windows 內建，驅動比較舊也能用）、cpu。
+    → {"use", "why"}；結果也寫進 config\\hw.json，查問題用"""
+    if _HW:
+        return _HW
+    why = {}
+    t = ["-f", "lavfi", "-i", "color=s=1280x720:r=30:d=0.3", "-pix_fmt", "yuv420p"]
+    tries = [("nvenc", ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20", "-b:v", "0"])]
+    if os.name == "nt":
+        tries.append(("mf", ["-c:v", "h264_mf", "-hw_encoding", "true", "-rate_control", "u_vbr", "-b:v", "20M"]))
+    use = "cpu"
+    for k, a in tries:
+        r = sh([FF, "-hide_banner", "-v", "error", *t, *a, "-f", "null", "-"])
+        if r.returncode == 0:
+            use = k
+            break
+        why[k] = r.stderr.strip()[:700]
+    _HW.update(use=use, why=why)
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "hw.json"), "w", encoding="utf-8") as f:
+            json.dump(_HW, f, ensure_ascii=False, indent=1)
+    except OSError:
+        pass
+    return _HW
+
+
+def hw_note():
+    """給使用者看的一行"""
+    h = hw()
+    if h["use"] == "nvenc":
+        return "顯示卡編碼：有在用"
+    m = re.search(r"driver for nvenc is ([\d.]+)", h["why"].get("nvenc", ""))
+    tip = f"NVIDIA 驅動太舊，到 NVIDIA 官網更新到 {m.group(1)} 版以上會快很多" if m else ""
+    if h["use"] == "mf":
+        return "顯示卡編碼：用 Windows 內建的方式" + (f"。{tip}" if tip else "")
+    return "⚠ 顯示卡編碼不能用，改用 CPU，會慢很多" + (f"。{tip}" if tip else "")
+
+
 def has_nvenc():
-    r = sh([FF, "-hide_banner", "-f", "lavfi", "-i", "color=s=256x256:d=0.1", "-c:v", "h264_nvenc", "-f", "null", "-"])
-    return r.returncode == 0
+    return hw()["use"] == "nvenc"
+
+
+def venc_for(cq, side, fps, mid=False):
+    """編碼參數。cq 是品質（越小越好）；mid 是中間檔：求快、檔案大一點沒關係"""
+    u = hw()["use"]
+    if u == "nvenc":
+        return ["-c:v", "h264_nvenc", "-preset", "p4" if mid else "p5", "-cq", str(cq), "-b:v", "0"]
+    if u == "mf":
+        m = side * side * 16 / 9 * fps * (.16 if mid else .12) * 2 ** ((18 - cq) / 6) / 1e6
+        return ["-c:v", "h264_mf", "-hw_encoding", "true", "-rate_control", "u_vbr", "-b:v", f"{max(8, min(200, m)):.0f}M"]
+    if mid:
+        return ["-c:v", "libx264", "-preset", "ultrafast", "-crf", str(cq - 3), "-threads", "3"]
+    return ["-c:v", "libx264", "-preset", "veryfast" if side >= 1800 else "medium", "-crf", str(cq - 1 if side >= 1800 else cq)]
 
 
 def _exact_wav(f, d):
@@ -692,9 +745,8 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
     global HW
     HW = ["-hwaccel", "cuda"] if nv else []
     fps = fps or clips[0]["fps"]
-    soft = ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(cq)]
-    venc = ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", str(cq), "-b:v", "0"] if nv else \
-           ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(cq)]
+    soft = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", str(cq - 3), "-threads", "3"]
+    venc = venc_for(cq, height, fps, True)
     vert = (clips[0]["h"] or 0) > (clips[0]["w"] or 0)
     scale = f"scale=-2:{height}" if not vert else f"scale={height}:-2"
     # 每段剛好幾格：從整支的累計時間算，不是一段一段進位。不然每剪一刀多出不到一格，越後面字幕和聲音差越多
@@ -726,8 +778,8 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
         code, why = onejob.run(cmd, limit)
         if code != 0 and HW:                                     # 顯示卡解碼不行或停住：改用 CPU 解碼
             code, why = onejob.run([x for x in cmd if x not in HW], limit)
-        if code != 0 and nv:                                     # 顯示卡編碼也不行：整段都用 CPU
-            k = cmd.index("h264_nvenc") - 1
+        if code != 0 and hw()["use"] != "cpu":                   # 顯示卡編碼也不行：整段都用 CPU
+            k = cmd.index(venc[1]) - 1
             code, why = onejob.run([x for x in cmd[:k] if x not in HW] + soft + cmd[k + len(venc):], limit * 4)
         if code != 0:
             raise RuntimeError(f"第 {i + 1} 段切不出來（{os.path.basename(clips[c]['path'])} 第 {int(s // 60)}:{s % 60:04.1f}）：{why.strip()[-200:]}")

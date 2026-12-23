@@ -444,6 +444,7 @@ def main():
     pro = onejob.Progress([("cut", 12)] + ([("face", 55)] if beauty.active(studio["beauty"]) else []) + [("out", 30), ("check", 3)])
     # 下面算時間都用 bfps：                      # 主體是原片的格數（roughcut.render）；成品可以不一樣，例如 60 格的原片輸出 30 格，算時間一定要用這個
     print(f"[1/2] 輸出主體影片 {W}x{H}，一秒 {fps} 格…", flush=True)
+    print("  " + R.hw_note(), flush=True)
     small = [t for t in ((f"{src_short}p 放大的" if src_short < short_side * .7 else ""), (f"一秒 {clips[0]['fps']:.0f} 格，畫面會補成 {fps} 格，動作不會變得更順" if clips[0]["fps"] < fps * .9 else "")) if t]
     if small:
         print("  原片是 " + "，".join(small), flush=True)
@@ -765,9 +766,8 @@ def main():
             print(f"  （找不到背景音樂檔，略過：{studio['bgm']}）", flush=True)
         fc.append(f"[ac]{ST.LIMIT}[ao]")
 
-    nv = R.has_nvenc()
-    venc = ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "18" if not preview else "23", "-b:v", "0"] if nv else \
-           ["-c:v", "libx264", "-preset", "medium" if not preview else "veryfast", "-crf", "18" if not preview else "23"]
+    nv = R.hw()["use"] != "cpu"
+    venc = R.venc_for(23 if preview else 18, short_side, fps)
     title = R.re.sub(r'[\\/:*?"<>|]+', "_", job.get("title") or "成品")
     out = os.path.join(outdir, f"成品{'_預覽' if preview else ''}_{title}.mp4")
     if short:
@@ -783,7 +783,7 @@ def main():
     code, why = go(cmd)
     if code != 0 and nv:                                     # 顯示卡編碼失敗或停住：改用 CPU 再做一次，不要整支重來
         print(f"  顯示卡編碼沒有成功（{why[-160:]}），改用 CPU 再做一次，會比較慢…", flush=True)
-        k = cmd.index("h264_nvenc") - 1
+        k = cmd.index(venc[1]) - 1
         code, why = go(cmd[:k] + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18" if not preview else "23"] + cmd[k + len(venc):])
     if code != 0:
         if os.path.exists(part):
