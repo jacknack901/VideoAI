@@ -2820,7 +2820,7 @@ async function askNow() {
   try { askPlan = await post2('/api/studio_ask', { text, rules_only: cl }); if (cl && askPlan.miss) { askPlan = null; $('#askGo').disabled = false; showPlan(); return runClaude('ask', text); } } catch (e) { askPlan = { reply: '沒有成功，再試一次', actions: [] }; }
   if ($('#askGo')) $('#askGo').disabled = false; showPlan();
 }
-const chatHtml = () => { const L = (CL && CL.chat) || []; return L.length ? `<div class="cchat">${L.map(h => `<div class="me">${esc2(h.say)}</div><div class="ai">${esc2(h.reply).replace(/\n/g, '<br>')}${h.did ? `<small>${esc2(h.did)}</small>` : ''}</div>`).join('')}</div>` : ''; };
+const chatHtml = () => { const L = (CL && CL.chat) || []; return L.length ? `<div class="cchat">${L.map(h => `<div class="me">${esc2(h.say)}</div><div class="ai">${esc2(h.reply).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>')}${h.did ? `<small>${esc2(h.did)}</small>` : ''}</div>`).join('')}</div>` : ''; };
 function showPlan() {
   const o = $('#askOut'); if (!o) return; if (!askPlan) { o.innerHTML = chatHtml(); o.scrollTop = 1e6; return; }
   const A_ = askPlan.actions;
