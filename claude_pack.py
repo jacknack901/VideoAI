@@ -752,6 +752,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
                 q["dur"] = round(max(.5, min(60, num(o["f"][2]))), 1)
             q.update(style_of(o.get("ex") or {}, "pl", vert, _ratio(work, cache.get(k) or {}, AS)))
             q["source"] = "manual"
+    was = {p["key"] for p in pls}
     mine = set()                                                 # 這次已經放過的：同一張圖放第二個地方要另外記一份
     acts = [o for o in ops if o["op"] in "PA"]
     for i, o in enumerate(acts):
@@ -793,6 +794,12 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
             pls.append({**pos, "key": a["key"], "mode": "full", "dur": sec})
         except Exception as e:  # noqa: BLE001
             bad.append({"line": o["label"], "why": f"動畫沒做成：{e}"})
+    try:
+        import fixed
+        jb = ST._read(job_path, {})
+        fixed.dodge(pls, jb.get("brand"), work, ST._read(os.path.join(work, "clips.json"), []), jb, {p["key"] for p in pls} - was)
+    except Exception as e:  # noqa: BLE001  （移不開不影響套用）
+        print("避開固定圖示略過：", e, flush=True)
     ST._write(os.path.join(work, "placements.json"), pls)
     # 5) 缺圖 → 素材分頁的建議
     need = [{"id": o["id"], "need": o["f"][0], "keywords": [o["f"][0]]} for o in ops if o["op"] == "N"]

@@ -3,6 +3,14 @@ let FI = null, fiSel = '', fiT = {}, fiDrag = null, fiPick = false, fiBusy = '';
 const FI_E = .01, fiFit = x => ({ w: +(Math.min(.15, .05 / x.ar) * (v.videoHeight > v.videoWidth ? 1.8 : 1)).toFixed(4), mx: FI_E, my: FI_E });      // 建議大小和離邊，和 fixed.size 一樣
 const fiOn = () => CUR === 'assets' && AVIEW === 'fix', fiUrl = x => `/fixedfile?id=${x.id}&v=${x.v}_${encodeURIComponent(x.f)}`, fiShown = x => FI && x.show.includes(FI.kind) && !x.off;
 $('#ovlI').insertAdjacentHTML('afterend', '<div id="fixL"></div>');
+// 上面兩個角落的圖示占的範圍；素材蓋到就往下移（和 fixed.tops、fixed.clear 一樣）
+const fiTops = () => { const k = (v.videoWidth || 16) / (v.videoHeight || 9); return (FI ? FI.items : []).filter(x => fiShown(x) && x.pos.startsWith('top')).map(x => { const L = x.pos.endsWith('left'); return [L ? x.mx : 1 - x.mx - x.w, L ? x.mx + x.w : 1 - x.mx, (x.my + x.w * x.ar) * k]; }); };
+function fiClear(b) { if (b.x == null || b.w > .6) return null; const low = Math.max(0, ...fiTops().filter(t => b.y < t[2] - .005 && Math.min(b.x + b.w, t[1]) - Math.max(b.x, t[0]) > .25 * (t[1] - t[0])).map(t => t[2])); return low ? +(low + .015).toFixed(4) : null; }
+async function fiDodge() {
+  const L = A.placements.map(p => [p, fiClear(p)]).filter(x => x[1] !== null).map(([p, y]) => [clone(p), { ...clone(p), y }]); if (!L.length) return toast('沒有疊在一起的圖了');
+  const go = async i => { for (const x of L) await post2('/api/placement_set', { key: x[0].key, pl: x[i] }); await loadAssets(); ovlKey = null; tlSig = ''; renderInsp(); }; await go(1); pushAction('移開疊在一起的圖', () => go(0), () => go(1)); toast(`移開了 ${L.length} 張，按 Ctrl+Z 可以復原`); fiDraw();
+}
+document.addEventListener('click', async e => { const b = e.target.closest('[data-dodge]'); if (!b) return; e.preventDefault(); await fiDodge(); const r = b.closest('.chkl > div'); if (r) r.remove(); });
 async function fiLoad() { const r = await jget('/api/fixed').catch(() => null); FI = r || { old: true, items: [] }; fiStage(); fiDraw(); }
 // 位置：哪個角落＋離邊多遠，都是畫面寬度的比例（和 fixed.overlay 一樣）
 function fiCss(x) { const [a, b] = x.pos.split('_'), k = (v.videoWidth || 16) / (v.videoHeight || 9); return `${b}:${x.mx * 100}%;${a}:${x.my * k * 100}%;width:${x.w * 100}%;opacity:${x.op}`; }
@@ -16,6 +24,7 @@ function fiDraw() {
   const im = A.assets.filter(a => a.type === 'image' && !a.dup_of && !a.hf), g = (s, h) => { const L = FI.items.filter(x => x.scope === s); return L.length ? `<h4 class="grp">${h}</h4>${L.map(fiRow).join('')}` : ''; };
   keepIn(B, () => { B.innerHTML = `<div class="pogo"><button class="primary" data-f="up" ${fiBusy ? 'disabled' : ''}>加入圖片</button><button data-f="pick" class="${fiPick ? 'on' : ''}">從我的素材選</button><button data-f="swap" ${FI.items.some(fiShown) ? '' : 'disabled'}>左右對調</button></div>
     ${fiBusy ? `<p class="phint"><i class="spn"></i> ${fiBusy}</p>` : ''}${fiPick ? im.length ? `<div class="skg fipk">${im.map(a => `<button data-fk="${a.key}"><i><img src="/afile?key=${a.key}${a.cut ? '&cut=1' : ''}" loading="lazy"></i><small>${esc2(a.user_title || a.title || '')}</small></button>`).join('')}</div>` : '<p class="phint">「我的素材」還沒有圖片。</p>' : ''}
+    ${(n => n ? `<div class="fihit"><span>${n} 張圖和角落的圖示疊在一起</span><button data-dodge>往下移開</button></div>` : '')(A.placements.filter(p => fiClear(p) !== null).length)}
     ${g('brand', `品牌「${esc2(FI.brand)}」每支影片都放`)}${g('proj', '只放這支影片')}
     <p class="phint" style="margin-top:14px">${FI.items.length ? '圖示會從頭放到尾，插入的片段、片頭和結尾卡不會放。可以直接在畫面上拖，拉小方塊改大小。' : `加入 Logo 或帳號圖，它會從頭到尾固定在角落。${FI.brand ? '' : '選了品牌，就能設定成每支影片都放。'}`}</p>`; });
 }

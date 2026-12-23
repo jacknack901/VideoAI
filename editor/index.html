@@ -623,9 +623,9 @@
   <h3>輸出影片<span style="flex:1"></span><button class="icon ghost" id="exX">✕</button></h3>
   <div id="exInfo"></div>
   <div id="exChk"></div>
-  <div id="exBar"><i></i></div>
+  <p id="exFail" class="warn" style="display:none;word-break:break-all"></p><div id="exBar"><i></i></div>
   <div id="log"></div>
-  <div class="exb"><button id="exOpen">打開輸出資料夾</button><span style="flex:1"></span><button id="exGo" class="primary">開始輸出</button></div>
+  <div class="exb"><button id="exOpen">打開輸出資料夾</button><span style="flex:1"></span><button id="exStop" style="display:none">取消輸出</button><button id="exGo" class="primary">開始輸出</button></div>
 </div></div>
 <div id="legacy" hidden>
   <nav class="steps" id="steps"><button class="step" data-s="1"></button><button class="step" data-s="2"><span id="st2"></span></button><button class="step" data-s="3"><span id="st3"></span></button><button class="step" data-s="6"></button><button class="step" data-s="5"><span id="st5"></span></button><button class="step" data-s="4"><span id="st4"></span></button></nav>
@@ -1256,6 +1256,7 @@ $('#bFinish').onclick = () => {
   if (!$('#brandSel').value && !confirm('還沒選品牌，成品不會加 Logo 和結尾卡。要繼續嗎？')) return;
   save('finish');
 };
+setTimeout(async () => { const r = await fetch('/api/render_status').then(q => q.json()).catch(() => null); if (r && r.running && !$('#bFinish').disabled) pollRender(); }, 2500);      // 輸出到一半重新整理：接著顯示進度
 async function pollRender() {
   const log = $('#log'); log.style.display = 'block'; $('#bRender').disabled = true; $('#bFinish').disabled = true;
   const r = await (await fetch('/api/render_status')).json();
@@ -1267,7 +1268,8 @@ async function pollRender() {
     if (okR) {
       await loadStudio(TAB === 'studio'); const bad = r.log.includes('成品完成') && ST && ST.qc ? ST.qc.bad : 0;
       toast(bad ? `輸出完成，但檢查到 ${bad} 個地方要看一下（在「AI 製作」分頁）` : '輸出完成！檔案在 output 資料夾');
-    } else if (r.log.includes('失敗')) toast('輸出失敗，請看左下方訊息');
+    } else if (r.log.includes('已取消')) toast('已取消輸出，上一支成品還在');
+    else if (r.ok === false) { const why = r.log.trim().split('\n').filter(x => /失敗|Error|錯誤/.test(x)).pop() || r.log.trim().split('\n').pop() || '程式中斷了'; $('#expDlg').style.display = 'flex'; $('#exFail').textContent = why.slice(0, 300); $('#exFail').style.display = 'block'; toast('沒有輸出成功'); }
     if (flowWait) { flowWait(okR); flowWait = null; }
     const d = await (await fetch('/api/data')).json(); if (d.outputs) showOutputs(d.outputs);
   }
@@ -1359,7 +1361,7 @@ function renderAssets() {
   A.placements.forEach(p => plBy[p.key] = p);
   let h = `<div class="atop"><button id="aImp" class="primary" title="圖片、影片、聲音都可以，一次選很多個也行。也能從電腦直接拖進來">匯入檔案</button><button id="aFolder" title="打開素材資料夾">資料夾</button><span class="sp"></span><span id="aCutMsg" style="font-size:12px;color:var(--dim)">${A.cutting && A.cutting.running ? esc2(A.cutting.msg) : ''}</span><button id="aScan" title="讓 AI 看過每個素材，認出是什麼並取名" ${sc.running ? 'disabled' : ''}>${sc.running ? `辨識中 ${sc.pct}%` : 'AI 辨識'}</button></div>
     <p class="phint" title="放在影片軌會插進去、後面往後推；放在圖片軌會蓋在畫面上">把縮圖拖到時間軸：影片軌是插進去，圖片軌是蓋在畫面上。${sc.running ? esc2(sc.msg || '') : ''}</p>`;
-  if (A.new_files.length) h += `<div class="miss" style="background:#14232a;border-color:#1f4a5a">有 ${A.new_files.length} 個新素材還沒分析：${A.new_files.slice(0, 6).map(esc2).join('、')}${A.new_files.length > 6 ? '…' : ''} ，按「AI 辨識」</div>`;
+  if (A.new_files.length) h += `<div class="miss" style="background:#14232a;border-color:#1f4a5a">有 ${A.new_files.length} 個新素材，AI 還沒看過。按「AI 辨識」，才會自動取名和建議放在哪裡。</div>`;
   const raw_ = A.assets.filter(a => a.raw && !a.dup_of).length; if (raw_ && !sc.running) h += `<p class="phint" style="padding:0">有 ${raw_} 個還沒辨識，不辨識也能用。</p>`;
   h += '<div class="agrid">' + A.assets.filter(a => !a.dup_of).sort((p, q) => NEWK.has(q.key) - NEWK.has(p.key)).map(a => {
     const pl = plBy[a.key], off = A.removed.includes(a.key) || !pl;
@@ -2711,7 +2713,7 @@ function renderStudio() {
   const shot = P.length ? (phraseStart(P[Math.floor(P.length / 3)].id) ?? 1) + .5 : 1;
   const opts = (key, map) => `<div class="opts" data-k="${key}">${Object.entries(map).map(([k, n]) => `<button data-v="${k}" class="${S[key] === k ? 'on' : ''}">${n.n || n}</button>`).join('')}</div>`;
   const D = ST.director, H = ST.shorts, Q = ST.qc, C = ST.precheck;
-  const chk = (it, ok) => `<div>${ok === true ? '✓' : ok === 'info' ? '<i class="wd i"></i>' : '<i class="wd"></i>'} ${esc2(it.msg)}${it.c != null && it.t != null ? ` <a data-go="${it.c},${it.t}">跳到這裡</a>` : ''}</div>`;
+  const chk = (it, ok) => `<div>${ok === true ? '✓' : ok === 'info' ? '<i class="wd i"></i>' : '<i class="wd"></i>'} ${esc2(it.msg)}${it.c != null && it.t != null ? ` <a data-go="${it.c},${it.t}">跳到這裡</a>` : ''}${it.fix === 'dodge' ? ' <a data-dodge>一次移開</a>' : ''}</div>`;
   pane.innerHTML = `
   <div class="askbar" data-sec="ai"><textarea id="askIn" rows="3" placeholder="想怎麼改，直接打字告訴 Claude">${esc2(keepAsk)}</textarea><button class="primary" id="askGo">送出</button></div>
   <div class="askex" data-sec="ai">${['講到價格的地方都加字卡', '把開頭剪得更緊湊', '聲音太吵，幫我降噪'].map(x => `<button data-ex="${x}">${x}</button>`).join('')}</div>
@@ -3538,12 +3540,12 @@ $('#bExport').onclick = async () => {
   $('#expDlg').style.display = 'flex'; $('#bExport').blur(); const f = OUT && OUT.final;
   $('#exInfo').innerHTML = `長度 ${fmt(outLen())}，${$('#brandSel').value ? '品牌「' + esc2($('#brandSel').value) + '」' : '<b style="color:#ffb84d">還沒選品牌，不會加 Logo 和結尾卡</b>'}，${$('#subOn').checked ? '有字幕' : '不上字幕'}${f ? `<br>${f.outdated ? '上次輸出之後你又改過，需要重新輸出。' : '目前的成品已經是最新的。'}` : ''}`;
   expSync(); if ($('#bFinish').disabled) return; $('#exChk').innerHTML = '<span class="dimt">檢查中…</span>';
-  try { if (!ST) await loadStudio(); await runStudio('precheck'); const L = sameMsg((ST.precheck.items || []).filter(x => x.lv !== 'info')); $('#exChk').innerHTML = L.length ? `<div class="chkl">${L.map(x => `<div><i class="wd"></i>${esc2(x.msg)}${x.c != null && x.t != null ? ` <a data-go="${x.c},${x.t}">去看</a>` : ''}</div>`).join('')}</div>` : '<span style="color:var(--ok)">檢查過了，沒有問題</span>'; } catch (e) { $('#exChk').textContent = ''; }
+  try { if (!ST) await loadStudio(); await runStudio('precheck'); const L = sameMsg((ST.precheck.items || []).filter(x => x.lv !== 'info')); $('#exChk').innerHTML = L.length ? `<div class="chkl">${L.map(x => `<div><i class="wd"></i>${esc2(x.msg)}${x.c != null && x.t != null ? ` <a data-go="${x.c},${x.t}">去看</a>` : ''}${x.fix === 'dodge' ? ' <a data-dodge>一次移開</a>' : ''}</div>`).join('')}</div>` : '<span style="color:var(--ok)">檢查過了，沒有問題</span>'; } catch (e) { $('#exChk').textContent = ''; }
 };
 $('#exChk').onclick = e => { const a = e.target.closest('[data-go]'); if (a) { const [c, t] = a.dataset.go.split(','); $('#expDlg').style.display = 'none'; goCT(+c, +t); } };
 $('#exX').onclick = () => $('#expDlg').style.display = 'none'; $('#expDlg').onclick = e => { if (e.target.id === 'expDlg') $('#expDlg').style.display = 'none'; };
-$('#exOpen').onclick = () => post2('/api/open_output', {}); $('#exGo').onclick = () => { save('finish'); $('#exGo').disabled = true; $('#exGo').textContent = '輸出中…'; };
-function expSync() { const on = $('#bFinish').disabled, log = $('#log').textContent, m = [...log.matchAll(/已輸出 (\d+)\/(\d+)/g)].pop(); $('#exGo').disabled = on; $('#exGo').textContent = on ? '輸出中…' : '開始輸出'; $('#exBar').style.display = on ? 'block' : 'none'; $('#exBar i').style.width = (log.includes('檢查成品') ? 95 : log.includes('[2/2]') ? 65 : m ? 60 * m[1] / m[2] : 3) + '%'; $('#bExport').textContent = on ? '輸出中…' : '輸出影片'; }
+$('#exOpen').onclick = () => post2('/api/open_output', {}); $('#exStop').onclick = async () => { if (!confirm('取消這次輸出？已經完成的上一支成品不受影響。')) return; $('#exStop').disabled = true; await post2('/api/render_cancel', {}); }; $('#exGo').onclick = () => { $('#exFail').style.display = 'none'; save('finish'); $('#exGo').disabled = true; $('#exGo').textContent = '輸出中…'; };
+function expSync() { const on = $('#bFinish').disabled, log = $('#log').textContent, m = [...log.matchAll(/已輸出 (\d+)\/(\d+)/g)].pop(), m2 = [...log.matchAll(/輸出 (\d+)%/g)].pop(); $('#exStop').style.display = on ? '' : 'none'; if (!on) $('#exStop').disabled = false; $('#exGo').disabled = on; $('#exGo').textContent = on ? (m2 ? `輸出中 ${Math.round(40 + m2[1] * .55)}%` : '輸出中…') : '開始輸出'; $('#exBar').style.display = on ? 'block' : 'none'; $('#exBar i').style.width = (log.includes('檢查成品') ? 95 : log.includes('[2/2]') ? 40 + (m2 ? +m2[1] * .55 : 0) : m ? 40 * m[1] / m[2] : 3) + '%'; $('#bExport').textContent = on ? '輸出中…' : '輸出影片'; }
 const _poll = pollRender; pollRender = async function () { await _poll(); expSync(); };
 
 // ---------- 沒選東西時：右邊的專案資訊 ----------

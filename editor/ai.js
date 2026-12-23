@@ -706,7 +706,7 @@ function qzBox(o) {                    // 和 claude_pack.style_of 同一個算�
   if (o.op === 'C') { const b = { cx: .5, cy: (QZ.sty[o.f[1]] || 'white') === 'card' ? .17 : .26, s: 1 }; if (sp) { b.cx = [.2, .5, .8][QSPOT[sp][0] * 2]; b.cy = [.12, .5, .86][QSPOT[sp][1] * 2]; } b.s = k; return b; }
   const t = o.op === 'A' && anT(qzKind(o)), base = t ? (vert ? t.vbox : t.box) : null, a = qzKey(o), logo = o.op === 'N' && /logo|標誌|標題/i.test(o.f[0]); let r = t ? t.size[1] / t.size[0] : o.op === 'N' ? 9 / 16 : (o.r || 1);
   if (!sp && k === 1 && !logo) return base ? { x: base[0], y: base[1], w: base[2] } : vert ? { x: .15, y: .16, w: .7 } : { x: .59, y: .1, w: .38 };
-  const [A_, B_] = QSPOT[sp || (logo ? '左上' : '右上')]; let w = Math.min(.96, (base ? base[2] : vert ? .42 : .24) * k), h = w * r * (vert ? 9 / 16 : 16 / 9); if (h > .8) { w = w * .8 / h; h = .8; } const m = Math.min(.04, (1 - w) / 2); return { x: m + A_ * (1 - w - 2 * m), y: .05 + B_ * (.9 - h), w };
+  const [A_, B_] = QSPOT[sp || (logo ? '左上' : '右上')]; let w = Math.min(.96, (base ? base[2] : vert ? .42 : .24) * k), h = w * r * (vert ? 9 / 16 : 16 / 9); if (h > .8) { w = w * .8 / h; h = .8; } const m = Math.min(.04, (1 - w) / 2); const r_ = { x: m + A_ * (1 - w - 2 * m), y: .05 + B_ * (.9 - h), w }, y_ = fiClear(r_); return y_ === null ? r_ : { ...r_, y: y_ };
 }
 function qzLay(fresh) {                 // 把選到的東西畫在影片上
   const L = $('#qzL'), o = QZ && QZ.i < QZ.items.length && qzOpt(); if (!o) { L.style.display = 'none'; L.innerHTML = ''; return; } L.style.display = 'block'; const b = qzBox(o), S = L.clientWidth, vert = v.videoHeight > v.videoWidth, pos = `left:${b.x * 100}%;top:${b.y * 100}%;width:${b.w * 100}%`;

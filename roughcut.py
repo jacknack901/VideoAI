@@ -621,6 +621,15 @@ def has_nvenc():
     return r.returncode == 0
 
 
+def _exact_wav(f, d):
+    """片段的聲音，長度剛好 d 秒"""
+    o = f + ".wav"
+    r = sh([FF, "-y", "-loglevel", "error", "-i", f, "-vn", "-af", f"aresample=48000,apad,atrim=0:{d:.6f}", "-ac", "2", "-c:a", "pcm_s16le", o])
+    if r.returncode != 0:                # 這段沒有聲音也要占位置，後面才不會往前跑
+        sh([FF, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", f"{d:.6f}", "-c:a", "pcm_s16le", o])
+    return o
+
+
 def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=None):
     segdir = os.path.join(work, "segs" if height == 1080 else f"segs{height}")
     os.makedirs(segdir, exist_ok=True)
@@ -632,11 +641,18 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
            ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(cq)]
     vert = (clips[0]["h"] or 0) > (clips[0]["w"] or 0)
     scale = f"scale=-2:{height}" if not vert else f"scale={height}:-2"
+    # 每段剛好幾格：從整支的累計時間算，不是一段一段進位。不然每剪一刀多出不到一格，越後面字幕和聲音差越多
+    edge, at = [0], 0.0
+    for _, s, e in spans:
+        at += e - s
+        edge.append(max(edge[-1] + 1, round(at * fps)))
+    frames = [b - a for a, b in zip(edge, edge[1:])]
 
     def one(i_span):
         i, (c, s, e) = i_span
-        out = os.path.join(segdir, f"c{c}_{int(s * 1000)}_{int(e * 1000)}.mp4")
-        d = e - s
+        n = frames[i]
+        out = os.path.join(segdir, f"c{c}_{int(s * 1000)}_{int(e * 1000)}_f{n}.mp4")
+        d = n / fps
         if os.path.exists(out):
             try:
                 got = float(sh([FP, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).stdout)
@@ -645,9 +661,9 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
             except ValueError:
                 pass
         tmp = out + ".part.mp4"
-        cmd = [FF, "-y", "-loglevel", "error", *HW, "-ss", f"{s:.3f}", "-i", clips[c]["path"], "-t", f"{d:.3f}",
-               "-vf", f"{scale},fps={fps},format=yuv420p",
-               "-af", f"aresample=48000,afade=t=in:d=0.012,afade=t=out:st={max(d - 0.012, 0):.3f}:d=0.012",
+        cmd = [FF, "-y", "-loglevel", "error", *HW, "-ss", f"{s:.3f}", "-i", clips[c]["path"], "-frames:v", str(n), "-t", f"{d + .5 / fps:.4f}",
+               "-vf", f"{scale},fps={fps},tpad=stop_mode=clone:stop_duration=1,format=yuv420p",
+               "-af", f"aresample=48000,apad=pad_dur=1,atrim=0:{d:.5f},afade=t=in:d=0.012,afade=t=out:st={max(d - 0.012, 0):.3f}:d=0.012",
                *venc, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", tmp]
         r = sh(cmd)
         if r.returncode != 0 and HW:
@@ -667,15 +683,33 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
             done += 1
             if done % 25 == 0 or done == total:
                 print(f"  已輸出 {done}/{total} 個片段", flush=True)
+    old, use = time.time() - 3 * 86400, set(files)
+    for f_ in os.listdir(segdir):        # 改過剪接後用不到的片段，放 3 天就清掉（要用會重新切）
+        p_ = os.path.join(segdir, f_)
+        try:
+            if p_ not in use and f_.endswith(".mp4") and os.path.getmtime(p_) < old:
+                os.remove(p_)
+        except OSError:
+            pass
+    wavs = []
+    with ThreadPoolExecutor(3) as ex:    # 聲音另外接：AAC 每段頭尾會多一點點，直接相接也會累積
+        wavs = list(ex.map(lambda x: _exact_wav(x[1], frames[x[0]] / fps), enumerate(files)))
     if post:                             # 美顏：片段切好之後再逐格處理
         files = post(files, [str(int(x) - 2) if venc[i - 1] in ("-cq", "-crf") else x for i, x in enumerate(venc)])
     lst = os.path.join(work, "concat.txt")
     with open(lst, "w", encoding="utf-8") as f:
-        for f_ in files:
+        for f_, n in zip(files, frames):
+            f.write(f"file '{f_}'\nduration {n / fps:.6f}\n")
+    lsa = os.path.join(work, "concat_a.txt")
+    with open(lsa, "w", encoding="utf-8") as f:
+        for f_ in wavs:
             f.write(f"file '{f_}'\n")
     final = os.path.join(outdir, out_name or f"粗剪_預覽_{height}p.mp4")
-    sh([FF, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-map", "0:v:0", "-map", "0:a:0", "-c", "copy",
-        "-movflags", "+faststart", final])
+    sh([FF, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-f", "concat", "-safe", "0", "-i", lsa, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+        "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", final])
+    for f_ in wavs:
+        if os.path.exists(f_):
+            os.remove(f_)
     return final
 
 

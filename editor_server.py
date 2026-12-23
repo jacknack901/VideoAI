@@ -260,13 +260,14 @@ def learn_now(state=None, ins=None):
 def output_state():
     """is the rough-cut / final file older than the latest edit?"""
     out = os.path.join(PROJ, "output")
+    import onejob
     edl_t = os.path.getmtime(EDL) if os.path.exists(EDL) else 0
     res = {}
     for key, pat in (("rough", "粗剪_預覽_*.mp4"), ("final", "成品_*.mp4")):
         fs = [f for f in __import__("glob").glob(os.path.join(out, pat)) if "_預覽_" not in f or key == "rough"]
         if fs:
             t = max(os.path.getmtime(f) for f in fs)
-            res[key] = {"time": time.strftime("%m/%d %H:%M", time.localtime(t)), "outdated": t < edl_t}
+            res[key] = {"time": time.strftime("%m/%d %H:%M", time.localtime(t)), "outdated": t < (edl_t if key == "rough" else onejob.edited(WORK))}
     return res
 
 
@@ -353,6 +354,19 @@ def assets_state():
 CUT = {"running": False, "msg": ""}
 
 
+def kill_tree(p):
+    """連同它開的 ffmpeg 一起停"""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    else:
+        p.terminate()
+        subprocess.run(["pkill", "-P", str(p.pid)])
+    try:
+        p.wait(10)
+    except subprocess.TimeoutExpired:
+        p.kill()
+
+
 def movie_kind():
     return job.get("type") or ("short" if (clips[0].get("h") or 0) > (clips[0].get("w") or 0) else "long")
 
@@ -427,7 +441,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "sakuga.py", "anime_name.py", "fixed.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -462,6 +476,11 @@ def run_studio(what):
             SJOB.update(msg=f"找到 {len(r['items'])} 段精華" + ("" if r["ai"] else "（本機 AI 沒啟動，只用規則評分）"))
         elif what == "precheck":
             r = ST.precheck(ctx, ASSET_ROOT)
+            w_, h_ = clips[0].get("w") or 16, clips[0].get("h") or 9
+            T_ = FX.tops(job.get("brand"), WORK, movie_kind(), w_ / h_)
+            hit = [p for p in ST0._read(os.path.join(WORK, "placements.json"), []) if p.get("source") != "removed" and p.get("c") is not None and FX.clear(T_, p) is not None]
+            if hit:
+                r.insert(0, {"lv": "warn", "msg": f"{len(hit)} 張圖和角落的固定圖示疊在一起", "c": hit[0]["c"], "t": hit[0]["t"], "fix": "dodge"})
             ST._write(os.path.join(WORK, "precheck.json"), {"items": r, "time": time.strftime("%m-%d %H:%M")})
             SJOB.update(msg="檢查完成")
     except Exception as e:  # noqa: BLE001
@@ -1108,7 +1127,7 @@ class H(http.server.BaseHTTPRequestHandler):
             p = render_proc["p"]
             log = open(render_proc["log"], encoding="utf-8", errors="replace").read()[-1500:] \
                 if os.path.exists(render_proc["log"]) else ""
-            self._json({"running": bool(p and p.poll() is None), "log": log})
+            self._json({"running": bool(p and p.poll() is None), "log": log, "ok": bool(p) and p.poll() == 0})
         else:
             self.send_error(404)
 
@@ -1454,6 +1473,21 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json({"name": SK.official(str(body.get("q") or ""))})
             except (RuntimeError, OSError) as e:
                 return self._json({"name": None, "error": str(e)})
+        if path == "/api/render_cancel":
+            p = render_proc["p"]
+            PIPE["queue"][1:] = []
+            if p and p.poll() is None:
+                kill_tree(p)
+                for r_, _, fs_ in os.walk(os.path.join(PROJ, "output")):
+                    for f_ in fs_:
+                        if f_.startswith("_輸出中_"):
+                            try:
+                                os.remove(os.path.join(r_, f_))
+                            except OSError:
+                                pass
+                with open(render_proc["log"], "a", encoding="utf-8") as f_:
+                    f_.write("\n已取消輸出\n")
+            return self._json({"ok": True})
         if path == "/api/fixed":
             try:
                 if body.get("op") == "asset":

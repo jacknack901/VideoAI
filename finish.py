@@ -17,6 +17,7 @@ import roughcut as R  # noqa: E402
 import cards
 import beauty  # noqa: E402
 import color  # noqa: E402
+import onejob  # noqa: E402
 import studio as ST  # noqa: E402
 
 FF, FP = shutil.which("ffmpeg"), shutil.which("ffprobe")
@@ -293,6 +294,7 @@ def mark_layers(work, spans, style):
 def text_card_png(text, style, W, H, vertical, path, scale=1.0):
     """字卡 / 重點字 image (Mantou Sans, same look as the subtitles)."""
     from PIL import Image, ImageDraw, ImageFilter
+    text = text.rstrip(" ,，、") or text                       # 從字幕帶過來的逗號不要印在字卡上
     fp = os.path.join(BASE, "fonts", "MantouSans-Regular.ttf")
     from PIL import ImageFont
     px = int(((W * 0.12) if vertical else (H * 0.10)) * max(0.3, min(4.0, scale or 1.0)))
@@ -334,6 +336,39 @@ def overlay_layers(job, kind, W, H):
     return ""
 
 
+def encode(cmd, cwd, total):
+    """跑 ffmpeg，每 5% 印一次進度。→ (代碼, 錯誤訊息)"""
+    import threading
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=cwd,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    err, last = [], 0
+    th = threading.Thread(target=lambda: err.append(p.stderr.read()), daemon=True)
+    th.start()
+    for ln in p.stdout:
+        if ln.startswith("out_time_us=") and ln[12:].strip().isdigit():
+            k = min(99, int(int(ln[12:]) / 1e4 / max(1, total)))
+            if k >= last + 5:
+                last = k - k % 5
+                print(f"  輸出 {last}%", flush=True)
+    code = p.wait()
+    th.join(10)
+    return code, "".join(err)[-1500:].strip()
+
+
+def swap(part, out):
+    """換上新的成品。舊的正在播放、換不掉時，改存成另一個檔名"""
+    for i in range(1, 30):
+        o = out if i == 1 else f"{out[:-4]}_{i}.mp4"
+        try:
+            os.replace(part, o)
+            if i > 1:
+                print(f"  舊的成品正在使用中，新的存成：{os.path.basename(o)}", flush=True)
+            return o
+        except PermissionError:
+            continue
+    return part
+
+
 def main():
     job_path = os.path.abspath(sys.argv[1])
     preview = "--preview" in sys.argv
@@ -341,6 +376,7 @@ def main():
     R.set_title("VideoAI 輸出成品中（請勿關閉）")
     proj = os.path.dirname(job_path)
     work, outdir = os.path.join(proj, "work"), os.path.join(proj, "output")
+    lock = onejob.take(work, lambda m: print(m, flush=True))  # noqa: F841   留著變數，鎖才不會放開
     job = json.load(open(job_path, encoding="utf-8"))
     clips = json.load(open(os.path.join(work, "clips.json"), encoding="utf-8"))
     vertical = (clips[0]["h"] or 0) > (clips[0]["w"] or 0)
@@ -600,8 +636,10 @@ def main():
         fc.append(f"[a{b}]asplit={ns}" + "".join(f"[as{k}s]" for k in range(ns)))
         parts = []
         for k, (x, y) in enumerate(zip([0.0] + pts, pts + [None])):
-            r_ = f"{x:.3f}" + (f":{y:.3f}" if y is not None else "")
-            fc.append(f"[vs{k}]trim={r_},setpts=PTS-STARTPTS[v{b}p{k}]")
+            g = lambda t, o=0.0: max(0.0, round(t * fps) / fps - o)  # noqa: E731   切在整格上，畫面和聲音才一樣長
+            r_ = f"{g(x):.5f}" + (f":{g(y):.5f}" if y is not None else "")
+            rv = f"{g(x, .5 / fps):.5f}" + (f":{g(y, .5 / fps):.5f}" if y is not None else "")
+            fc.append(f"[vs{k}]trim={rv},setpts=PTS-STARTPTS[v{b}p{k}]")
             fc.append(f"[as{k}s]atrim={r_},asetpts=PTS-STARTPTS[a{b}p{k}]")
             parts.append((x, f"{b}p{k}"))
     for k, (x, lab) in enumerate(parts):
@@ -674,16 +712,19 @@ def main():
         outdir = os.path.join(outdir, "精華短片")
         out = os.path.join(outdir, R.re.sub(r'[\\/:*?"<>|\s]+', "_", short["title"]) + f"_{short['id']}.mp4")
     os.makedirs(outdir, exist_ok=True)
+    part = os.path.join(outdir, f"_輸出中_{'s' if short else 'f'}.mp4")            # 先寫在旁邊，做好才換掉上一支，失敗也不會弄壞舊的成品
     print("[2/2] 加上品牌素材並輸出成品…", flush=True)
     cmd = [FF, "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(fc), "-map", "[vc]", "-map", "[ao]",
-           *venc, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", out]
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=work)
-    if r.returncode != 0:
-        print("輸出失敗：", r.stderr[-1500:].strip() or "程式被中斷（可能是記憶體不夠，先關掉其他程式再試一次）", flush=True)
+           *venc, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", part]
+    code, why = encode(cmd, work, sum(e - s for _, s, e in spans) + sum(clen.values()))
+    if code != 0:
+        if os.path.exists(part):
+            os.remove(part)
+        print("輸出失敗：", why or "程式被中斷（可能是記憶體不夠，先關掉其他程式再試一次）", flush=True)
         sys.exit(1)
     try:                                     # 成品自我檢查：真的把輸出的影片看過一遍
         print("檢查成品…", flush=True)
-        g = ST.fix_loudness(out, lufs)
+        g = ST.fix_loudness(part, lufs)
         if g:
             print(f"  整體音量自動調整 {g:+.1f} dB", flush=True)
         body_len = sum(e - s for _, s, e in spans)
@@ -703,6 +744,7 @@ def main():
         for t_, d_, m_ in ins_at:
             quiet.append((off + t_, off + t_ + d_))
             off += d_
+        out = swap(part, out)
         q = ST.qc(out, body_len + sum(clen.values()), qs, clen.get(intro, 0.0) if at_start else 0.0, vertical, quiet)
         if not short:
             ST._write(os.path.join(work, "qc.json"), q)
@@ -716,10 +758,18 @@ def main():
             ST._write(os.path.join(work, "shorts.json"), sj)
     except Exception as e:  # noqa: BLE001
         print("  成品檢查略過：", e, flush=True)
+    if os.path.exists(part):
+        out = swap(part, out)
     msg = f"成品完成！花了 {time.time() - t0:.0f} 秒\n檔案：{out}"
     open(os.path.join(work, "FINISH_DONE.txt"), "w", encoding="utf-8").write(msg + "\n")
     print(msg, flush=True)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        print(f"輸出失敗：{type(e).__name__} {e}", flush=True)
+        sys.exit(1)

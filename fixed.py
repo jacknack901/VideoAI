@@ -113,6 +113,30 @@ def state(name, work, kind):
     return {"brand": name or "", "kind": kind, "items": out}
 
 
+# ------------------------------------------------------------------ 不要蓋到別的圖
+def tops(name, work, kind, k):
+    """上面兩個角落的圖示占的範圍 → [(左, 右, 下緣)]，都是畫面的比例。k 是畫面寬除以高"""
+    return [((x["mx"] if x["pos"].endswith("left") else 1 - x["mx"] - x["w"]), (x["mx"] + x["w"] if x["pos"].endswith("left") else 1 - x["mx"]), (x["my"] + x["w"] * x["ar"]) * k)
+            for x in state(name, work, kind)["items"] if x["pos"].startswith("top") and kind in x["show"] and not x["off"]]
+
+
+def clear(T, b):
+    """素材的位置會蓋到上面的圖示 → 往下移多少才不會，不會蓋到回傳 None。fixed.js 的 fiClear 一樣"""
+    if b.get("x") is None or b.get("w", 1) > .6:
+        return None
+    low = max([t[2] for t in T if b["y"] < t[2] - .005 and min(b["x"] + b["w"], t[1]) - max(b["x"], t[0]) > .25 * (t[1] - t[0])], default=0)
+    return round(low + .015, 4) if low else None
+
+
+def dodge(pls, name, work, clips, job, only):
+    """剛放上去的素材（only 是代號）避開角落的圖示"""
+    w, h = clips[0].get("w") or 16, clips[0].get("h") or 9
+    T = tops(name, work, job.get("type") or ("short" if h > w else "long"), w / h)
+    for p in pls:
+        if p["key"] in only and (y := clear(T, p)) is not None:
+            p["y"] = y
+
+
 # ------------------------------------------------------------------ 圖片
 def trim(im):
     bb = im.split()[3].point(lambda v: 255 if v > 12 else 0).getbbox()

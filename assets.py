@@ -92,7 +92,7 @@ def ask_vision(prompt, images):
             "messages": [{"role": "user", "content": prompt + "\n/no_think",
                           "images": [base64.b64encode(open(f, "rb").read()).decode() for f in images]}]}
     last = None
-    for extra in ({"think": False, "format": "json"}, {"format": "json"}, {}):
+    for extra in ({"think": False, "format": "json"}, {"format": "json"}, {}, {"options": {"temperature": 0, "num_ctx": 8192}}):      # 最後一種：圖太多字太長，放不進預設的長度
         try:
             out = PR._post({**body, **extra})
             return re.sub(r"<think>.*?</think>", "", out, flags=re.S).strip()

@@ -55,8 +55,11 @@ def check(force=False):
 
 def busy():
     """正在粗剪或輸出就先不要更新"""
+    import glob
+    import onejob
+    if any(onejob.busy(w) for w in glob.glob(os.path.join(BASE, "projects", "*", "work"))):
+        return True
     for r in ("finish_log.txt", "render_log.txt", "roughcut_log.txt"):
-        import glob
         for p in glob.glob(os.path.join(BASE, "projects", "*", "work", r)):
             if time.time() - os.path.getmtime(p) < 40:
                 return True

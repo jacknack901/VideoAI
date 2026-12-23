@@ -302,7 +302,11 @@ def _post(body):
     body.setdefault("keep_alive", "2m")                      # 用完 2 分鐘就把顯示卡記憶體還出來，畫面才不會卡
     req = urllib.request.Request(OLLAMA + "/api/chat", data=json.dumps(body).encode("utf-8"),
                                  headers={"Content-Type": "application/json"}, method="POST")
-    return json.load(_NO_PROXY.open(req, timeout=600))["message"]["content"]
+    try:
+        return json.load(_NO_PROXY.open(req, timeout=600))["message"]["content"]
+    except urllib.error.HTTPError as e:                      # 把 Ollama 說的原因帶出來，只有代碼看不出問題
+        why = e.read(600).decode("utf-8", "replace")
+        raise urllib.error.HTTPError(e.url, e.code, f"{e.reason}：{why}", e.headers, None) from None
 
 
 def ask(prompt):

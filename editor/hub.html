@@ -195,6 +195,16 @@ async function remDlg() {
   if (r.on) { $('#rmO').onclick = () => go({ on: false }); $('#rmC').onclick = () => pw() ? go({ password: pw() }) : toast('先輸入新密碼'); } else $('#rmS').onclick = () => go({ on: true, ...(pw() ? { password: pw() } : {}) });
   D2.querySelectorAll('[data-cp]').forEach(b => b.onclick = async () => { await navigator.clipboard.writeText(b.dataset.cp); toast('已複製'); });
 }
+const manP = b => fetch('/api/manage', { method: 'POST', headers: { 'X-VA': '1' }, body: JSON.stringify(b) }).then(r => r.json()), gb = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB';
+async function manDlg(p) {
+  d2(`<h2 style="margin:0 0 14px">管理影片</h2><label style="color:var(--dim)">名稱</label><div style="display:flex;gap:8px;margin:6px 0 18px"><input id="mnT" value="${esc(p.title)}" maxlength="80" style="flex:1"><button id="mnR">改名</button></div>
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:18px"><span style="flex:1;line-height:1.7" id="mnS">計算空間…</span><button id="mnC" disabled>清出空間</button></div>
+    <div style="display:flex;gap:12px;align-items:center;border-top:1px solid #2a2e39;padding-top:16px"><span style="flex:1;line-height:1.7;color:var(--dim)">刪除後不會出現在工作台。你的原始影片不受影響。</span><button id="mnD" style="color:var(--err)">刪除影片</button></div><div style="display:flex;justify-content:flex-end;margin-top:18px"><button data-x>關閉</button></div>`);
+  const name = p.name, info = async () => { const r = await manP({ op: 'info', name }); if ($('#mnS')) { $('#mnS').innerHTML = `這個專案占 <b>${gb(r.size)}</b><br><span style="color:var(--dim)">其中 ${gb(r.cache)} 是輸出用的暫存，清掉後下次輸出會重做</span>`; $('#mnC').disabled = r.cache < 1e6; } };
+  $('#mnR').onclick = async () => { const r = await manP({ op: 'rename', name, title: $('#mnT').value }); if (r.error) return toast(r.error); toast('改好了'); d2x(); refresh(); };
+  $('#mnC').onclick = async () => { $('#mnC').disabled = true; const r = await manP({ op: 'clean', name }); toast(r.error || `清出 ${gb(r.freed)}`); info(); };
+  $('#mnD').onclick = async () => { if (!confirm(`刪除「${p.title}」？\n專案會搬到 projects 裡的「_已刪除」資料夾，後悔可以搬回來。空間要自己把那個資料夾刪掉才會釋放。`)) return; const r = await manP({ op: 'trash', name }); if (r.error) return toast(r.error); toast('已刪除'); d2x(); refresh(); }; info();
+}
 if (window.VAI_REMOTE) { $('#bRem').remove(); } else $('#bRem').onclick = remDlg;
 $('#bLib').onclick = async () => { const r = await (await fetch('/api/library')).json(); d2(`<h2 style="margin:0 0 10px">素材庫</h2><p>現在的位置：<b style="word-break:break-all">${esc(r.path)}</b></p><p style="color:var(--dim);line-height:1.8">資料夾裡會有三個子資料夾：<br>最常使用：音效　　BGM：背景音樂　　迷因：迷因影片和圖片</p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>關閉</button><button id="lOpen">打開資料夾</button><button id="lPick" class="primary">換位置</button></div>`);
   $('#lOpen').onclick = () => post('/api/open_library'); $('#lPick').onclick = async () => { const p = await post('/api/pick', { kind: 'library' }); if (!p.paths || !p.paths.length) return; const s = await post('/api/library', { path: p.paths[0] }); if (s.error) return toast(s.error); toast('換好了，重新打開剪輯器就會用新的位置'); $('#bLib').click(); }; };
@@ -216,6 +226,7 @@ function stateHtml(p) {
     return `<div class="state" style="color:var(--accent)">${esc(label)}</div><div class="bar"><div style="width:${pct}%"></div></div>`;
   }
   if (p.state === 'error') return `<div class="state" style="color:var(--err)">出錯了：${esc(st.error || '')}</div>`;
+  if (/輸出失敗/.test(p.finish_log || '') && !/成品完成/.test(p.finish_log)) return `<div class="state" style="color:var(--err)">${esc((p.finish_log.split('\n').filter(x => x.includes('輸出失敗')).pop() || '').slice(0, 120))}</div>`;
   if (p.state === 'ready') {
     if (p.final && !p.final_old) return `<div class="state" style="color:var(--ok)">✓ 成品已完成</div>`;
     if (p.final_old) return `<div class="state" style="color:var(--warn)">成品是舊版本，剪輯後還沒重新輸出</div>`;
@@ -223,7 +234,7 @@ function stateHtml(p) {
   }
   return `<div class="state" style="color:var(--dim)">還沒開始粗剪</div>`;
 }
-const HI = { film: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14M3 9.7h5M3 14.3h5M16 9.7h5M16 14.3h5"/>', out: '<path d="M12 15V4M8 8l4-4 4 4M5 14v5h14v-5"/>', img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-5 4 4 3-3 4 4"/>', done: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z"/>', dir: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>' }, hi = k => `<svg viewBox="0 0 24 24">${HI[k]}</svg>`;
+const HI = { more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>', film: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14M3 9.7h5M3 14.3h5M16 9.7h5M16 14.3h5"/>', out: '<path d="M12 15V4M8 8l4-4 4 4M5 14v5h14v-5"/>', img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-5 4 4 3-3 4 4"/>', done: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z"/>', dir: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>' }, hi = k => `<svg viewBox="0 0 24 24">${HI[k]}</svg>`;
 function card(p) {
   const brand = p.brand ? `<span>${esc(p.brand)}</span>` : p.guess && p.guess.brand ? `<span class="q">可能是${esc(p.guess.brand)}</span>` : '<span class="q">還沒選品牌</span>';
   const type = p.type === 'short' ? '短影音' : p.type === 'long' ? '長片' : '', k = bucket(p);
@@ -231,7 +242,7 @@ function card(p) {
   const acts = [main];
   if (p.state === 'ready') acts.push(`<button class="icon" data-a="finish" title="直接輸出成品（原始解析度）" ${p.finishing ? 'disabled' : ''}>${hi('out')}</button>`);
   if (p.outputs.length) acts.push(`<button class="icon" data-a="output" title="成品資料夾，${p.outputs.length} 個檔案">${hi('done')}</button>`);
-  acts.push(`<button class="icon" data-a="assets" title="素材資料夾：商品圖、海報、B 畫面都放這裡${p.assets ? `（目前 ${p.assets} 個）` : ''}">${hi('img')}</button>`, `<button class="icon" data-a="folder" title="專案資料夾">${hi('dir')}</button>`);
+  acts.push(`<button class="icon" data-a="assets" title="素材資料夾：商品圖、海報、B 畫面都放這裡${p.assets ? `（目前 ${p.assets} 個）` : ''}">${hi('img')}</button>`, `<button class="icon" data-a="folder" title="專案資料夾">${hi('dir')}</button>`, `<button class="icon" data-a="manage" title="改名、清空間、刪除">${hi('more')}</button>`);
   const cov = p.thumb ? `style="background-image:url('/thumb?name=${encodeURIComponent(p.name)}&m=${Math.round(p.mtime)}')"` : '';
   return `<div class="card" data-name="${esc(p.name)}">
     <div class="cov" ${cov} data-a="${p.state === 'ready' ? 'editor' : ''}">${p.thumb ? '' : hi('film')}<span class="st ${k}">${{ run: '處理中', edit: '待剪輯', done: '已完成', new: '未開始' }[k]}</span>${p.raw_min ? `<span class="len">${p.raw_min} 分</span>` : ''}</div>
@@ -279,6 +290,7 @@ $('#list').addEventListener('click', async e => {
   }
   else if (a === 'start') { await post('/api/start', { name }); toast('已開始粗剪'); refresh(); }
   else if (a === 'folder') post('/api/open_folder', { name });
+  else if (a === 'manage') manDlg(ALL.find(p => p.name === name));
   else if (a === 'output') post('/api/open_folder', { name, sub: 'output' });
   else if (a === 'assets') { post('/api/open_folder', { name, sub: '素材' }); toast('素材丟進去後，到剪輯器的「素材」分頁按「AI 辨識」'); }
 });

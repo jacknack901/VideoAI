@@ -112,7 +112,10 @@ def project_info(name):
     jp = os.path.join(d, "job.json")
     if not os.path.exists(jp):
         return None
-    job = json.load(open(jp, encoding="utf-8"))
+    try:
+        job = json.load(open(jp, encoding="utf-8"))
+    except (OSError, ValueError):                                # 一支壞掉，不要讓整個清單打不開
+        job = {"title": name + "（設定檔壞了）"}
     work, out = os.path.join(d, "work"), os.path.join(d, "output")
     st = {}
     if os.path.exists(os.path.join(work, "status.json")):
@@ -135,7 +138,7 @@ def project_info(name):
     clips = []
     if os.path.exists(os.path.join(work, "clips.json")):
         clips = json.load(open(os.path.join(work, "clips.json"), encoding="utf-8"))
-    outputs = sorted(os.path.basename(f) for f in glob.glob(os.path.join(out, "*.mp4")))
+    outputs = sorted(os.path.basename(f) for f in glob.glob(os.path.join(out, "*.mp4")) if not os.path.basename(f).startswith("_"))
     thumb = os.path.join(work, "thumb.jpg")
     if not os.path.exists(thumb) and name not in THUMB_TRIED and (clips or state == "ready"):
         THUMB_TRIED.add(name)
@@ -150,8 +153,8 @@ def project_info(name):
         except ValueError:
             pass
     finals = [f for f in outputs if f.startswith("成品") and "預覽" not in f]
-    edl = os.path.join(work, "edl_final.json")
-    final_old = bool(finals) and os.path.exists(edl) and os.path.getmtime(edl) > max(
+    import onejob
+    final_old = bool(finals) and onejob.edited(work) > max(
         os.path.getmtime(os.path.join(out, f)) for f in finals)
     flog = os.path.join(work, "finish_log.txt")
     return {"name": name, "title": job.get("title") or name, "brand": job.get("brand"),
@@ -195,11 +198,89 @@ def create_project(title, brand, kind, sources, start, mode=None, claude=False):
     return name
 
 
+def code_files():
+    """剪輯器會用到、改了要重開的程式"""
+    try:
+        s = open(os.path.join(BASE, "editor_server.py"), encoding="utf-8").read()
+        return ("roughcut.py", "proofread.py", *re.findall(r'"(\w+\.py)"', re.search(r"CODE_FILES = \((.*?)\)", s).group(1)))
+    except (OSError, AttributeError):
+        return ("editor_server.py", "roughcut.py", "proofread.py")
+
+
+# ------------------------------------------------------------------ 管理影片：改名、清空間、刪除
+CACHE = ("segs*", "_body*", "_ins*.mp4", "_cardcache", "_card*.png", "_subs.ass", "_new.mp4")      # 刪了會自動重做的
+
+
+def size(p):
+    if os.path.isfile(p):
+        return os.path.getsize(p)
+    n = 0
+    for r, _, fs in os.walk(p):
+        for f in fs:
+            try:
+                n += os.path.getsize(os.path.join(r, f))
+            except OSError:
+                pass
+    return n
+
+
+def caches(name):
+    return [f for g in CACHE for f in glob.glob(os.path.join(glob.escape(os.path.join(PROJECTS, name, "work")), g))]
+
+
+def in_use(name):
+    import onejob
+    return any(q.poll() is None for q in PROCS.get(name, {}).values()) or onejob.busy(os.path.join(PROJECTS, name, "work"))
+
+
+def manage(b, name):
+    op, d = b.get("op"), os.path.join(PROJECTS, name)
+    if op == "info":
+        return {"size": size(d), "cache": sum(size(f) for f in caches(name))}
+    if in_use(name):
+        raise ValueError("這支影片正在處理或輸出，等它完成再試")
+    if op == "rename":
+        t = re.sub(r"\s+", " ", str(b.get("title") or "")).strip()[:80]
+        if not t:
+            raise ValueError("請輸入名稱")
+        jp = os.path.join(d, "job.json")
+        job = json.load(open(jp, encoding="utf-8"))
+        job["title"] = t
+        with open(jp + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(job, f, ensure_ascii=False, indent=1)
+        os.replace(jp + ".tmp", jp)
+        return {"ok": True}
+    if op == "clean":
+        n = 0
+        for f in caches(name):
+            k = size(f)
+            shutil.rmtree(f, ignore_errors=True) if os.path.isdir(f) else os.remove(f)
+            n += k
+        return {"ok": True, "freed": n}
+    if op == "trash":                                            # 不真的刪，搬到另一個資料夾，後悔了搬回來就好
+        if name in EDITORS and EDITORS[name][0].poll() is None:
+            EDITORS[name][0].terminate()
+            EDITORS[name][0].wait(10)
+            time.sleep(.5)
+        EDITORS.pop(name, None)
+        t = os.path.join(PROJECTS, "_已刪除")
+        os.makedirs(t, exist_ok=True)
+        to = os.path.join(t, name)
+        if os.path.exists(to):
+            to += time.strftime("_%H%M%S")
+        try:
+            os.rename(d, to)
+        except OSError as e:
+            raise ValueError("有檔案正在使用中，請先關掉這支影片的剪輯器和播放中的影片，再試一次") from e
+        return {"ok": True, "to": to}
+    raise ValueError("不認得的動作")
+
+
 def open_editor(name):
     if name in EDITORS and EDITORS[name][0].poll() is None:
         started = EDITORS[name][2] if len(EDITORS[name]) > 2 else 0
         newest = max(os.path.getmtime(os.path.join(BASE, f)) for f in
-                     ("editor_server.py", "roughcut.py", "learn.py", "proofread.py", "brand_id.py")
+                     code_files()
                      if os.path.exists(os.path.join(BASE, f)))
         if newest <= started:
             return EDITORS[name][1]
@@ -445,9 +526,18 @@ class H(http.server.BaseHTTPRequestHandler):
         if path == "/api/shortcut":
             ok, lnk = make_shortcut()
             return self._json({"ok": ok, "path": lnk})
-        name = b.get("name", "")
-        if not os.path.exists(os.path.join(PROJECTS, name, "job.json")):
+        name = os.path.basename(str(b.get("name") or ""))
+        if not name or not os.path.exists(os.path.join(PROJECTS, name, "job.json")):
             return self._json({"error": "找不到專案"}, 404)
+        if path == "/api/manage":
+            if self.headers.get("X-VA") != "1":
+                return self._json({"error": "請重新整理工作台"}, 403)
+            try:
+                return self._json(manage(b, name))
+            except (ValueError, OSError) as e:
+                return self._json({"error": str(e)})
+        if path in ("/api/start", "/api/finish") and in_use(name):
+            return self._json({"error": "這支影片已經在處理了"})
         if path == "/api/start":
             start_rough(name)
             return self._json({"ok": True})
