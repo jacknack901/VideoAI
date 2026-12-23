@@ -393,17 +393,16 @@ def main():
     body = R.render(spans, clips, work, work, post=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18)
 
     # 3) brand package
-    logo_cfg = brand.get("logo") or {}
-    logo = asset(bname, logo_cfg.get("file")) if kind in (logo_cfg.get("show_on") or []) else None
+    import fixed
+    fix = fixed.active(bname, work, kind, brand)
     intro = asset(bname, (brand.get("intro") or {}).get(kind))
     endcard = asset(bname, (brand.get("endcard") or {}).get(kind))
     end_sec = (cfg.get("end_card") or {}).get("seconds", 3)
-    missing = [n for n, v in (("logo", logo_cfg.get("file") and kind in (logo_cfg.get("show_on") or []) and not logo),
-                              ("intro", (brand.get("intro") or {}).get(kind) and not intro),
+    missing = [n for n, v in (("intro", (brand.get("intro") or {}).get(kind) and not intro),
                               ("endcard", (brand.get("endcard") or {}).get(kind) and not endcard)) if v]
     yn = lambda x: "有" if x else "無"  # noqa: E731
-    zh = {"logo": "Logo", "intro": "片頭", "endcard": "結尾卡"}
-    print(f"  Logo：{yn(logo)}　片頭：{yn(intro)}　結尾卡：{yn(endcard)}" +
+    zh = {"intro": "片頭", "endcard": "結尾卡"}
+    print(f"  固定圖示：{len(fix)} 個　片頭：{yn(intro)}　結尾卡：{yn(endcard)}" +
           (f"（brand.json 有設定但找不到檔案：{'、'.join(zh[m] for m in missing)}）" if missing else ""), flush=True)
 
     inputs, fc, seq = [], [], []
@@ -525,31 +524,13 @@ def main():
                   f"enable='between(t,{st:.3f},{st + d:.3f})'[ao{n_}]")
         last = f"ao{n_}"
         nxt += 1
-    if logo:
-        inputs += ["-i", logo]
-        li = nxt
-        lw = int(W * logo_cfg.get("size_pct", 12) / 100)
-        m = int(W * 0.03)
-        pos = {"top_left": f"{m}:{m}", "top_right": f"W-w-{m}:{m}", "bottom_left": f"{m}:H-h-{m}",
-               "bottom_right": f"W-w-{m}:H-h-{m}"}.get(logo_cfg.get("position", "top_left"), f"{m}:{m}")
-        fc.append(f"[{li}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa={logo_cfg.get('opacity', 1.0)}[lg]")
-        fc.append(f"[{last}][lg]overlay={pos}[vb]")
-        last = "vb"
+    for k, x in enumerate(fix):                          # 固定圖示：角落的 Logo、帳號
+        inputs += ["-i", x["path"]]
+        sc, at = fixed.overlay(x, W, H)
+        fc.append(f"[{nxt}:v]{sc},format=rgba,colorchannelmixer=aa={x['op']}[fx{k}]")
+        fc.append(f"[{last}][fx{k}]overlay={at}[fo{k}]")
+        last = f"fo{k}"
         nxt += 1
-    for k, ov in enumerate(brand.get("overlays") or []):
-        f = asset(bname, ov.get("file"))
-        if not f or kind not in (ov.get("show_on") or []):
-            continue
-        inputs += ["-i", f]
-        ow_ = int(W * ov.get("size_pct", 15) / 100)
-        m = int(W * 0.03)
-        pos = {"top_left": f"{m}:{m}", "top_right": f"W-w-{m}:{m}", "bottom_left": f"{m}:H-h-{m}",
-               "bottom_right": f"W-w-{m}:H-h-{m}"}.get(ov.get("position", "top_right"), f"W-w-{m}:{m}")
-        fc.append(f"[{nxt}:v]scale={ow_}:-1,format=rgba,colorchannelmixer=aa={ov.get('opacity', 1.0)}[ov{k}]")
-        fc.append(f"[{last}][ov{k}]overlay={pos}[vo{k}]")
-        last = f"vo{k}"
-        nxt += 1
-        print(f"  固定圖示：{ov.get('file')}（{ov.get('position', 'top_right')}）", flush=True)
     if job.get("subtitles", True):
         try:
             import copy

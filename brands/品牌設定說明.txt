@@ -8,6 +8,7 @@
   avatars\            影片中會出現的人的頭像，說話者標籤用
 
 brand.json 欄位（填 null 或留空 = 沿用共用風格）
+  （Logo 和角落的圖示，現在直接在剪輯器「素材 → 固定圖示」設定。改過之後以那邊為準，下面三個 logo 欄位就不再使用）
   logo.position       Logo 位置：top_left / top_right / bottom_left / bottom_right
   logo.size_pct       Logo 寬度佔畫面寬的百分比
   logo.show_on        在哪種影片顯示：short（短影音）、long（長片）

@@ -174,3 +174,15 @@ header h1 { font-size:13.5px; font-weight:600; }
 #selbar { background:var(--card); border-radius:8px; } #selbar button.hot { background:none; color:var(--text); font-weight:400; }
 .toast { background:#2c2f36; border:0; border-radius:8px; font-size:13px; box-shadow:0 8px 24px #0008; z-index:99; }
 #qzBox .qo .im { background:#2c2f36; } #qzBox .qo button { background:var(--card); }
+
+/* ---------- 固定圖示 ---------- */
+#fixPane { display:none; } #assetsPane.fix > :not(#fixPane) { display:none !important; } #assetsPane.fix > #fixPane { display:block; } #fixPane .pogo button { flex:1; padding:0 6px; white-space:nowrap; } #fixPane .pogo button.on { background:var(--tint); color:var(--accent); }
+.fir { border:1px solid var(--line); border-radius:10px; margin-bottom:8px; background:var(--card); } .fir.on { border-color:var(--line2); } .fir.dim .fih { opacity:.5; }
+.fih { display:flex; align-items:center; gap:12px; padding:8px 12px; cursor:pointer; } .fih span { width:64px; height:36px; flex:none; border-radius:6px; background:var(--hover); display:flex; align-items:center; justify-content:center; padding:4px; } .fih img { max-width:100%; max-height:100%; display:block; } .fih b { flex:1; min-width:0; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .fih small { color:var(--faint); font-size:12px; }
+.fib { padding:4px 12px 12px; } .fic { display:grid; grid-template-columns:1fr 1fr; gap:4px; margin-bottom:12px; } .fic button { height:32px; } .fic button.on { background:var(--tint); color:var(--accent); border-color:#ffcc1a55; font-weight:600; }
+.fib > label { display:flex; align-items:center; gap:8px; height:28px; font-size:12.5px; color:var(--dim); } .fib > label { padding-left:0; } .fib > label input { flex:1; min-width:0; order:1; } .fib > label u { order:2; width:42px; text-align:right; text-decoration:none; font-variant-numeric:tabular-nums; }
+.fil { display:flex; align-items:center; gap:12px; margin-top:8px; font-size:12.5px; color:var(--dim); } .fil .opts { margin:0; } .fie { display:flex; align-items:center; gap:16px; margin-top:12px; } .fie button { margin-left:auto; } .fipk { margin-bottom:16px; } .fipk i { background:var(--hover); } .fipk i img { object-fit:contain; }
+#fixL { position:absolute; inset:0; pointer-events:none; overflow:hidden; } #fixL[hidden] { display:none; } .fi { position:absolute; } .fi img { width:100%; display:block; } .fi i { display:none; position:absolute; width:16px; height:16px; background:var(--accent); border:2px solid #000; border-radius:4px; }
+#fixL.ed2 .fi { pointer-events:auto; cursor:move; touch-action:none; outline:1px dashed #ffffff88; outline-offset:2px; } #fixL.ed2 .fi.on { outline:2px solid var(--accent); } #fixL.ed2 .fi.on i { display:block; }
+.fi.top_left i { right:-8px; bottom:-8px; cursor:nwse-resize; } .fi.top_right i { left:-8px; bottom:-8px; cursor:nesw-resize; } .fi.bottom_left i { right:-8px; top:-8px; cursor:nesw-resize; } .fi.bottom_right i { left:-8px; top:-8px; cursor:nwse-resize; }
+#fixPane .pogo button, .fic button { justify-content:center; text-align:center; }

@@ -30,6 +30,7 @@ import ai_tools as AT  # noqa: E402
 import aigen as AG  # noqa: E402
 import hyper as HY  # noqa: E402
 import insert as IN  # noqa: E402
+import fixed as FX  # noqa: E402
 import sakuga as SK  # noqa: E402
 import pick as PK  # noqa: E402
 import studio as ST0  # noqa: E402
@@ -352,6 +353,14 @@ def assets_state():
 CUT = {"running": False, "msg": ""}
 
 
+def movie_kind():
+    return job.get("type") or ("short" if (clips[0].get("h") or 0) > (clips[0].get("w") or 0) else "long")
+
+
+def fixed_state():
+    return FX.state(job.get("brand"), WORK, movie_kind())
+
+
 def run_cut():
     """remove backgrounds of all image assets in the background (the editor keeps working)."""
     if CUT["running"]:
@@ -414,7 +423,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "sakuga.py", "anime_name.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "sakuga.py", "anime_name.py", "fixed.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -694,7 +703,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b)
         elif path == "/api/presence":
             self._json({"proj": os.path.basename(PROJ)})
-        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/ui.css"):
+        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/fixed.js", "/ui.css"):
             b = open(os.path.join(BASE, "editor", path[1:]), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", ("text/css" if path.endswith(".css") else "text/javascript") + "; charset=utf-8")
@@ -1002,6 +1011,12 @@ class H(http.server.BaseHTTPRequestHandler):
             self._json({"pv": pv_state(QK.assets(WORK).values(), ST0._read(pp, []))})
         elif path == "/api/ai_jobs":
             self._json({"jobs": AG.jobs(), "install": AT.running() or {}})
+        elif path == "/api/fixed":
+            self._json(fixed_state())
+        elif path == "/fixedfile":
+            i_ = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("id", [""])[0]
+            x_ = next((x for x in FX.items(job.get("brand"), WORK) if x["id"] == i_), None)
+            self._file(x_["path"], mimetypes.guess_type(x_["path"])[0] or "image/png") if x_ else self.send_error(404)
         elif path == "/api/sakuga":
             self._json({"items": SK.library(), "used": SK.used(), "fx": SK.FX})
         elif path == "/api/sakuga_job":
@@ -1137,6 +1152,24 @@ class H(http.server.BaseHTTPRequestHandler):
             if r.get("type") == "image":
                 threading.Thread(target=run_cut, daemon=True).start()
             return self._json(r)
+        if path == "/api/fixed_upload":
+            name = os.path.basename(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", [""])[0].replace("\\", "/"))
+            stem, ext = os.path.splitext(name)
+            n = int(self.headers.get("Content-Length") or 0)
+            if ext.lower() not in FX.IMG or not 20 < n < 60_000_000:
+                self.close_connection = True
+                return self._json({"error": "只能放圖片（PNG、JPG、WebP，60 MB 以內）"})
+            tmp = os.path.join(WORK, f"_fixed_{AG.new_id()}{ext.lower()}")
+            try:
+                with open(tmp, "wb") as f:
+                    f.write(self.rfile.read(n))
+                n_ = FX.add(tmp, stem, "brand", job.get("brand"), WORK, movie_kind())
+                return self._json({**fixed_state(), "added": n_})
+            except (ValueError, OSError) as e:
+                return self._json({"error": str(e)})
+            finally:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
         if path == "/api/ins_upload":
             ext = os.path.splitext(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", [""])[0])[1].lower()
             n = int(self.headers.get("Content-Length", 0))
@@ -1417,6 +1450,18 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json({"name": SK.official(str(body.get("q") or ""))})
             except (RuntimeError, OSError) as e:
                 return self._json({"name": None, "error": str(e)})
+        if path == "/api/fixed":
+            try:
+                if body.get("op") == "asset":
+                    a_ = ST0._read(os.path.join(WORK, "assets.json"), {}).get(str(body.get("key"))) or {}
+                    if a_.get("type") != "image" or not os.path.isfile(a_.get("path", "")):
+                        raise ValueError("找不到這張圖片")
+                    n_ = FX.add(a_["path"], a_.get("user_title") or a_.get("title") or "圖示", "brand", job.get("brand"), WORK, movie_kind(), bool(a_.get("keep_bg")))
+                    return self._json({**fixed_state(), "added": n_})
+                FX.do(body, job.get("brand"), WORK, movie_kind())
+                return self._json(fixed_state())
+            except (ValueError, OSError, KeyError) as e:
+                return self._json({"error": str(e)})
         if path == "/api/sakuga_find":
             try:
                 t_, tg = str(body.get("tag") or ""), None
