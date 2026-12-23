@@ -559,8 +559,22 @@ def run_mix():
         MIX["running"] = False
 
 
-def run_claude(jid, task, say):
+def run_claude(jid, task, say, at=None):
+    alive = lambda: CLJ["id"] == jid  # noqa: E731
+    msg = lambda m: CLJ.update(msg=m) if alive() else None  # noqa: E731
     try:
+        if task == "ask":                                       # 照你說的改：看畫面 → 改 → 自己檢查。這裡直接套用，畫面重新載入就好
+            r = fresh("edit_ai").run(JOB, f"http://127.0.0.1:{port}/", say, sound_library(), at, msg, alive, refresh_subtitles_soon)
+            if alive():
+                CLJ.update(running=False, task=task, **(r or {}))
+            return
+        if task in ("cover", "cover_edit"):                     # 封面
+            q, CA = json.loads(say or "{}"), fresh("cover_ai")
+            f = (lambda: CA.make(JOB, str(q.get("say") or ""), q.get("layout"), 3, lambda _, m: msg(m), alive)) if task == "cover" else (lambda: CA.revise(JOB, str(q.get("id")), str(q.get("say") or ""), lambda _, m: msg(m), alive))
+            r = f()
+            if alive():
+                CLJ.update(running=False, task=task, **(r or {}))
+            return
         if task == "music":                                     # 一鍵配樂：不走指令，直接回傳每一段
             segs, use = fresh("music").plan(JOB, sound_library(), ASSET_ROOT, lambda m: CLJ.update(msg=m) if CLJ["id"] == jid else None)
             if CLJ["id"] == jid:
@@ -944,7 +958,7 @@ class H(http.server.BaseHTTPRequestHandler):
             rd = lambda n: fresh("studio")._read(os.path.join(WORK, n), None)  # noqa: E731
             self._json({"st": CC.status(), "models": CC.MODELS, "efforts": CC.EFFORT, "month": CC.month_use(), "tasks": {k: x[0] for k, x in CP.TASKS.items()},
                         "tokens": {k: CP.export(JOB, k, sounds=sound_library())["tokens"] for k in CP.TASKS if k != "ask"}, "quiz": len((rd("claude/quiz.json") or {}).get("items") or []), "applied": rd("claude/applied.json"),
-                        "can_restore": CP.can_restore(WORK), "auto": rd("claude_auto.json"),
+                        "can_restore": CP.can_restore(WORK), "chat": (rd("claude/chat.json") or [])[-8:], "auto": rd("claude_auto.json"),
                         "out": open(op, encoding="utf-8-sig").read() if os.path.exists(op) else ""})
         elif path == "/lut":
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -1474,7 +1488,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json({"error": "Claude 還在處理上一件事"})
             CLJ.clear()
             CLJ.update(running=True, id=int(time.time() * 1000), t0=time.time())
-            threading.Thread(target=run_claude, args=(CLJ["id"], body["task"], str(body.get("say") or "")), daemon=True).start()
+            threading.Thread(target=run_claude, args=(CLJ["id"], body["task"], str(body.get("say") or ""), body["at"] if isinstance(body.get("at"), (int, float)) else None), daemon=True).start()
             return self._json({"ok": True})
         if path == "/api/quiz_save":                             # 選到一半也記得，下次接著選
             ST, qp = fresh("studio"), os.path.join(WORK, "claude", "quiz.json")

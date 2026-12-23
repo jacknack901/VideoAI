@@ -31,6 +31,15 @@ def conf():
             "effort": c.get("effort") if c.get("effort") in EFFORT else "low"}
 
 
+def best():
+    """要用到判斷和設計的事（封面、照你說的改）：你選過模型就照你選的，沒選過就用 Opus 5.6"""
+    try:
+        c = json.load(open(CONF, encoding="utf-8"))
+    except (OSError, ValueError):
+        c = {}
+    return {"model": c["model"] if c.get("model") in MODELS else "opus", "effort": c["effort"] if c.get("effort") in EFFORT else "medium"}
+
+
 def conf_exe():
     """使用者自己指定的 claude.exe"""
     try:
@@ -277,7 +286,7 @@ def _friendly(t):
     return "Claude 沒有成功：" + (t.strip()[:240] or "沒有回應")
 
 
-def call(prompt, what="", model=None, tools=(), system=None, cwd=None):
+def call(prompt, what="", model=None, tools=(), system=None, cwd=None, effort=None):
     x = exe()
     if not x:
         raise RuntimeError("還沒安裝 Claude Code，請到「AI」分頁按「安裝」")
@@ -285,7 +294,7 @@ def call(prompt, what="", model=None, tools=(), system=None, cwd=None):
     cwd = cwd or HOME          # 空資料夾：不會讀到任何專案檔案
     os.makedirs(cwd, exist_ok=True)
     cmd = [x, "-p", "--safe-mode", "--tools", ",".join(tools), "--strict-mcp-config", "--no-session-persistence", "--model", IDS.get(model or c["model"], model or c["model"]),
-           "--effort", c["effort"],
+           "--effort", effort or c["effort"],
            "--output-format", "json", "--system-prompt", system or SYSTEM]
     if tools:
         cmd += ["--permission-mode", "dontAsk", "--allowedTools", ",".join("Read(./**)" if t == "Read" else t for t in tools)]        # 只能讀這次的資料夾

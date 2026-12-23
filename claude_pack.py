@@ -88,6 +88,10 @@ HEAD = """下面是語音辨識的逐字稿（編號|內容），[ ]裡的字、
 只輸出要改的地方，一行一個指令，用 ``` 包起來，不要解釋。沒列到的就是不用改。內容裡不要用 | 符號。
 「原文」要照抄逐字稿裡連續的字，夠長到在那一行只出現一次。所有原文都以下面給的逐字稿為準（改錯字前的樣子）。
 """
+HEAD_ASK = """下面是這支影片的資料。逐字稿是語音辨識的（編號|內容），[ ]裡的字、編號後有 x 的行是已經剪掉的。
+要改影片時，把指令寫在一個 ``` 區塊裡，一行一個，沒列到的就是不改。內容裡不要用 | 符號。用不到指令時（使用者在問問題、要意見）就直接回答。
+「原文」要照抄逐字稿裡連續的字，夠長到在那一行只出現一次。所有原文都以下面給的逐字稿為準（改錯字前的樣子）。
+"""
 PICK_OPT = """接著每行一個做法，種類盡量混著給（字卡、動畫、圖、插播），同一種也可以給兩個不同風格：
 C|字卡文字（10 字內）|樣式|@位置 動畫 音23|%分數 理由
 A|動畫代號|欄位|欄位|@音23|%分數 理由
@@ -124,7 +128,18 @@ X3 刪掉　E3|新文字|樣式|秒數（不改的留空；素材的樣式填 �
 找圖　N12|原文|搜尋關鍵字　軟體會上網找到、去背、放在講到那幾個字的時候（素材清單沒有的 LOGO、作品圖、商品圖都用這個）
 位置和動畫　C、P、N、E 最後可以多一欄 @ 開頭，用空格分開，例如 |@左上 彈出 小 3秒 叮
 　位置：左上 上 右上 左 中 右 左下 下 右下　進場：淡入 彈出 放大 左滑入 右滑入 下滑入 上滑入 不動　持續：漂浮 脈動 抖動　大小：小 大 特大　音效同上
-新增　Z12|原文|音效　I12|原文|素材編號|秒數（主影片停住，插進這段素材再繼續）""",
+新增　Z12|原文|音效　I12|原文|素材編號|秒數（主影片停住，插進這段素材再繼續）
+V3|50 時間軸第 3 個（音效、插入、素材影片）的音量改成 50%（0 是靜音）
+K14|原文|黃 這幾個字的字幕變成黃色（重點）；填 白 就變回白色。原文留空是整行；K|| 後面填 白 是整支都變白
+O57|31 第 57 行整句移到第 31 行後面講（調換順序）
+J|設定名稱|值 改整支影片的設定，名稱和現在的值看下面的「設定」
+自己設計動畫　H12|原文|名字|秒數　畫面用 HTML 和 CSS 自己畫，另外放一個區塊：
+```html 名字
+<style>…</style><div>…</div>
+```
+　現成的動畫（A）和字卡（C）做不到、或使用者要特別的設計、要有質感時才用。畫布就是整個畫面 {cw}×{ch} 像素、背景透明，蓋在影片上。
+　只能用 HTML、CSS（@keyframes）、內嵌 SVG，不能用 JavaScript 和外部網址。position:absolute 直接排位置。進場 0.3～0.6 秒、結尾前 0.3 秒淡出，都用 animation 加 forwards，整段時間要對得上秒數（2～6 秒）。
+　字型：超粗黑、粗明、饅頭黑、手寫、Anton（英文和數字）。字至少 {minpx}px。{area}""",
     "pick": """你要替剪輯師出「選擇題」：挑出 {nq} 個最值得加東西的地方（平均分散在整支影片，開頭 30 秒要有 2～3 個，時間軸已經有東西的地方不要）。每個地方給 5～8 個真的不一樣的做法和 4～6 個音效讓他選，全部都要打分數。
 每題第一行：Q12|原文|這裡適合放什麼、為什麼（20 字內，講具體）|%重要度
 """ + PICK_OPT,
@@ -137,7 +152,7 @@ TASKS = {
     "card": ("字卡和動畫", ("card",), "CAPN"),
     "short": ("挑精華短片", ("short",), "S"),
     "full": ("全部一次做", ("cut", "fix", "card", "short", "look"), "-+=G/CAPNSL"),
-    "ask": ("照你說的改", ("cut", "fix", "card", "edit", "short", "look"), "-+=G/CAPNSLXEMZI"),
+    "ask": ("照你說的改", ("cut", "fix", "card", "edit", "short", "look"), "-+=G/CAPNSLXEMZIHJVOK"),
     "pick": ("推薦選擇題", ("pick",), ""),
 }
 
@@ -259,6 +274,8 @@ def on_timeline(work, ph):
     for m in ST._read(os.path.join(work, "marks.json"), []):
         if m["kind"] in ("text", "sfx", "insert"):
             txt = m.get("text") if m["kind"] == "text" else nm(m.get("key")) if m["kind"] == "insert" else os.path.splitext(os.path.basename((m.get("p") or "").replace("\\", "/")))[0]
+            if m["kind"] != "text":
+                txt = f"{str(txt)[:16]}（音量 {round((m.get('vol') if m.get('vol') is not None else 1) * 100)}%）"
             out.append((m["c"], m["t"], {"mk": m["id"]}, {"text": "字卡", "sfx": "音效", "insert": "插入"}[m["kind"]], near(m["c"], m["t"]), txt))
     for p in ST._read(os.path.join(work, "placements.json"), []):
         if p.get("source") == "removed" or p["key"] not in al:
@@ -295,17 +312,15 @@ def export(job_path, task="full", say="", sounds=None):
     _, secs, _ = TASKS[task]
     secs = [x for x in secs if not (x == "short" and (short or mins < 1.5) and task != "short") and not (x == "cut" and nocut and task in ("first", "full"))]
     hf = AT.hyper_cmd()
-    kv = {"brk": "這支是短影音，字幕一行最多 10 個字、只有一行。10 個字以上的行都要處理：切成 4～10 個字的小句，唸起來要通順、語意完整，不要把一個詞、數字和單位、「很」「蠻」「的」和後面的詞拆開；列出每個小句開頭的 2～4 個字，照順序" if short else "只處理 30 字以上、中間沒標點的行：列出每個語意新句開頭的 2～4 個字，照順序",
+    kv = {"cw": 1080 if short else 1920, "ch": 1920 if short else 1080, "minpx": 56 if short else 48,
+          "area": "重要的東西放在 x 120～888、y 288～1248 之間，外面會被短影音平台的按鈕蓋住；字幕在 y 1100 左右，要避開。" if short else "字幕在最下面 y 900 以下，要避開。", "brk": "這支是短影音，字幕一行最多 10 個字、只有一行。10 個字以上的行都要處理：切成 4～10 個字的小句，唸起來要通順、語意完整，不要把一個詞、數字和單位、「很」「蠻」「的」和後面的詞拆開；列出每個小句開頭的 2～4 個字，照順序" if short else "只處理 30 字以上、中間沒標點的行：列出每個語意新句開頭的 2～4 個字，照順序",
           "cover": "疊在畫面上的透明動畫" if hf else "會蓋住整個畫面", "more": "\nA12|原文|vs|左邊|左邊補充|右邊|右邊補充　　A12|原文|title|段落大標|副標" if hf else "",
           "cut": "：這支已經剪好，不要用 - 和 +" if nocut else "（刪口誤重講只留最好的一次、贅詞、卡住、離題、拍攝對話；語意和語氣要完整，寧可少刪）",
           "ncard": max(4, min(25, round(mins * (5 if short else 1.8)))), "nmot": max(2, min(10, round(mins * .8))), "nq": max(5, min(30, round(mins * (7 if short else 1.8)))), "anims": anim_list() if "pick" in secs else "",
           "stys": " ".join(STY), "sfxs": snd_text(snd_list(work, sounds or [])) if "pick" in secs else "", "looks": " ".join(LOOK), "moods": " ".join(ST.MOODS)}
     rule = HEAD + "\n" + "\n".join(RULE[x].format(**kv) for x in secs)
     if task == "ask":
-        rule += "\n所有動畫（A 的第三欄可以用這些代號，欄位照順序，最後可加 @位置 秒數 音效）：" + anim_list()
-        rule += ("\n\n只做使用者要求的這件事，其他都不要動。需要圖、但素材清單沒有時用 N，圖會自動找好放上去，不要說你不能上網，也不用另外做字卡代替"
-                 "（同一張圖用在好幾句時，搜尋關鍵字要寫得一模一樣，例如「進擊的巨人 LOGO」）。使用者指定的位置、動畫、音效要用 @ 欄做到。"
-                 "使用者說之前找的圖不對時，用 X 刪掉舊的，再用 N 加 @重找。時間軸上已經做過的不要重複做。最後在 ``` 外面用一句話說明做了什麼。\n使用者說：" + say.strip()[:600])
+        rule = rule.replace(HEAD, HEAD_ASK, 1) + "\n所有動畫（A 的第三欄可以用這些代號，欄位照順序，最後可加 @位置 秒數 音效）：" + anim_list() + "\n\n設定（J）：" + set_text(work)
     al, tl = [a for a in assets(work) if not re.match(r"[0-9a-f]{8}-[0-9a-f]{4}-", a.get("user_title") or a.get("title") or a["file"])], on_timeline(work, ph) if task in ("ask", "pick") else []
     terms = [t for t in PR.glossary_terms(job, work) if 2 <= len(t) <= 16][:60]
     txt = (rule + f"\n\n影片：{job.get('title', '')}（{job.get('brand') or '未指定品牌'}，{'短影音' if short else '長片'}，{mins:.0f} 分鐘）"
@@ -344,6 +359,48 @@ def _find(p, sub):
     return lo, hi, {k: n / tot[k] if tot.get(k) else 1 for k, n in cov.items()}, a.count(b)
 
 
+def _sets():
+    """Claude 可以改的設定：名稱 → (讀, 可以填什麼)"""
+    import beauty
+    import color
+    pick = lambda d: {(v[0] if isinstance(v, tuple) else v): k for k, v in d.items()}  # noqa: E731
+    out = {"調色風格": (("look",), pick(color.LOOKS)), "風格強度": (("adj", "amt"), (0, 100)), "亮度": (("adj", "ev"), (-100, 100)), "對比": (("adj", "con"), (-100, 100)), "飽和度": (("adj", "sat"), (-100, 100)),
+           "色溫": (("adj", "temp"), (-100, 100)), "人聲處理": (("voice",), pick(ST.VOICES)), "配樂音量": (("bgm_vol",), pick(ST.BGM_LUFS)), "剪接點推近": (("punch",), pick(ST.PUNCH)),
+           "配樂避開原本有音樂的地方": (("bgm_skip",), {"開": True, "關": False})}
+    out.update({"美顏 " + v[0]: (("beauty", k), (v[2], 100)) for k, v in beauty.KEYS.items()})
+    return out
+
+
+def set_text(work):
+    s, L = ST.settings(work), []
+    for n, (p, r) in _sets().items():
+        v = s
+        for k in p:
+            v = v.get(k) if isinstance(v, dict) else None
+        if isinstance(r, dict):
+            L.append(f"{n}={next((a for a, b in r.items() if b == v), '無')}（{' '.join(r)}）")
+        else:
+            L.append(f"{n}={v or 0}" + (f"（{r[0]}～{r[1]}）" if p[0] != "beauty" else ""))
+    return "；".join(L) + "。美顏每項 0～100。"
+
+
+def set_patch(cur, name, val):
+    n = name.replace("美顏：", "美顏 ").strip()
+    if n not in _sets():
+        raise ValueError("沒有這個設定")
+    p, r = _sets()[n]
+    if isinstance(r, dict):
+        if val.strip() not in r:
+            raise ValueError("這個設定沒有這個選項")
+        v = r[val.strip()]
+    else:
+        g = re.search(r"-?\d+", val)
+        if not g:
+            raise ValueError("要填數字")
+        v = max(r[0], min(r[1], int(g.group())))
+    return (p, v)
+
+
 def parse(job_path, text, task="full"):
     """→ {ops:[...], bad:[...]}；每個 op 都有 label 可以先給你看"""
     work, job, ph, edl, _ = load(job_path)
@@ -355,12 +412,14 @@ def parse(job_path, text, task="full"):
     nocut = job.get("mode") == "nocut" or edl.get("nocut")
     ops, bad = [], []
     said = re.sub(r"[,，\s]", "", "".join(w["x"] for p in ph for w in p["words"]))
+    htm = {n.strip(): b for n, b in re.findall(r"```html[ \t]*([^\n]*)\n(.*?)```", text, re.S)}      # 自己設計的動畫
+    text = re.sub(r"```html.*?```", "", text, flags=re.S)
     m = re.findall(r"```[^\n]*\n(.*?)```", text, re.S)
     for raw in ("\n".join(m) if m else text).splitlines():
         ln = raw.strip()
         if not ln:
             continue
-        g = re.match(r"^([-+=/CAPNSGLXEMZI])\s*(\d*)\s*(?:\|(.*))?$", ln)
+        g = re.match(r"^([-+=/CAPNSGLXEMZIHJVOK])\s*(\d*)\s*(?:\|(.*))?$", ln)
         if not g:
             if "|" in ln or re.match(r"^[-+=]\d", ln):
                 bad.append((ln, "看不懂"))
@@ -370,7 +429,7 @@ def parse(job_path, text, task="full"):
         many = [x for x in f if x]
         f += [""] * (6 - len(f))
         ref = None
-        if op in "XEM":                                       # 編號是時間軸清單的，不是逐字稿的行
+        if op in "XEMV":                                       # 編號是時間軸清單的，不是逐字稿的行
             if not pid or not 1 <= int(pid) <= len(items):
                 bad.append((ln, "時間軸上沒有這個編號"))
                 continue
@@ -381,7 +440,7 @@ def parse(job_path, text, task="full"):
                     continue
                 pid, f = f[0], f[1:] + [""]
         p = byid.get(int(pid)) if pid else None
-        if op not in "GLXE" and p is None:
+        if op not in "GLXEVJ" and p is None and not (op == "K" and not pid):
             bad.append((ln, "沒有這一行"))
             continue
         o = {"op": op, "id": int(pid) if pid else None, "f": f}
@@ -389,13 +448,15 @@ def parse(job_path, text, task="full"):
             o["ref"] = ref
         if ex:
             o["ex"] = ex
+        if op == "K" and (p is None or f[0] in ("黃", "白", "黃色", "白色")):      # 沒寫原文就是整行（沒寫行號就是整支）
+            f = o["f"] = [""] + [x for x in f if x][-1:] + [""] * 5
         if op == "N":                                          # N12|關鍵字　或　N12|原文|關鍵字
             hit = _find(p, f[0]) if f[1] and f[0] else None
             o["cov"], o["f"] = hit[2] if hit else {0: 1}, [f[1] or f[0]] + [""] * 5
             f = o["f"]
-        if op in "CAMZIP" and not f[0]:                          # 沒寫原文就用那一行開頭
+        if op in "CAMZIPH" and not f[0]:                          # 沒寫原文就用那一行開頭
             o["cov"] = {0: 1}
-        elif op in "=CAPSMZI" or (op in "-+" and f[0]):
+        elif op in "=CAPSMZIH" or op == "K" and f[0] or (op in "-+" and f[0]):
             hit = _find(p, f[0])
             if not hit:
                 bad.append((ln, "逐字稿裡找不到這些字"))
@@ -489,6 +550,35 @@ def parse(job_path, text, task="full"):
             if not f[0]:
                 continue
             o["label"] = f"記住「{f[0]}」"
+        elif op == "H":
+            if not htm.get(f[1]):
+                bad.append((ln, "沒有附上這個動畫的畫面"))
+                continue
+            o["html"], o["label"] = htm[f[1]], f"設計動畫「{f[1]}」"
+        elif op == "K":
+            v = next((x for x in f if x in ("黃", "白", "黃色", "白色")), "")
+            if not v:
+                bad.append((ln, "字幕顏色只有黃和白"))
+                continue
+            o["on"], o["label"] = v[0] == "黃", f"字幕變{v[0]}色"
+        elif op == "V":
+            if not re.search(r"\d", f[0]):
+                bad.append((ln, "沒有寫音量"))
+                continue
+            o["label"] = f"音量改成 {f[0].rstrip('%')}%"
+        elif op == "O":
+            q = byid.get(int(f[0])) if f[0].isdigit() else None
+            if not q or q is p or p["status"] != "K":
+                bad.append((ln, "不能移到那裡"))
+                continue
+            o["to"], o["label"] = q["id"], "「" + "".join(w["x"] for w, k in zip(p["words"], p["wkeep"]) if k)[:12] + "」調換順序"
+        elif op == "J":
+            try:
+                o["set"] = set_patch(ST.settings(work), f[0], f[1])
+            except ValueError as e:
+                bad.append((ln, str(e)))
+                continue
+            o["label"] = f"{f[0]}：{f[1]}"
         elif op == "L":
             o["label"] = " ".join(re.sub(r"^.*?：", "", x) for x in f[:4] if x)
         if op not in TASKS[task][2]:
@@ -515,6 +605,13 @@ def backup(work):
             shutil.copy(s, os.path.join(d, os.path.basename(f)))
 
 
+def merge_undo(work):
+    """把最後兩次修改併成一步：丟掉後面那份備份"""
+    root, old = _stack(work)
+    if len(old) > 1:
+        shutil.rmtree(os.path.join(root, old[-1]), ignore_errors=True)
+
+
 def can_restore(work):
     return bool(_stack(work)[1])
 
@@ -532,6 +629,25 @@ def restore(job_path):
         elif os.path.exists(t):
             os.remove(t)
     shutil.rmtree(d, ignore_errors=True)
+
+
+def web_images(job_path, text, use, progress=lambda f, m: None):
+    """回答裡的 N：上網把圖找好，放在 claude\\web.json，apply 時才進素材庫"""
+    work, task = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work"), "ask"
+    ST._write(os.path.join(_dir(work), "web.json"), {})
+    ns = [o for o in parse(job_path, text, task)["ops"] if o["op"] == "N"]
+    if ns:
+        import webimg
+        try:
+            got, uses, note = webimg.find([o["f"][0] for o in ns], ST._read(job_path, {}).get("title", ""), {o["f"][0] for o in ns if (o.get("ex") or {}).get("again")},
+                                          lambda m: progress(.5, m))
+            ST._write(os.path.join(_dir(work), "web.json"), got)
+        except Exception as err:  # noqa: BLE001              找圖失敗，其他修改照樣套用
+            uses, note = [], f"上網找圖沒有成功：{err}"
+        for u in uses:
+            use = {**use, **{k: use[k] + u[k] for k in ("in", "out", "sec")}}
+        use["note"] = note
+    return use
 
 
 def run(job_path, task, sounds, say="", progress=lambda f, m: None, apply_now=True):
@@ -552,19 +668,7 @@ def run(job_path, task, sounds, say="", progress=lambda f, m: None, apply_now=Tr
         save_quiz(job_path, text)
         return text, use
     if task == "ask":                                           # 缺的圖上網找；找到的先放在 claude\web.json，套用時才進素材庫
-        ST._write(os.path.join(_dir(work), "web.json"), {})
-        ns = [o for o in parse(job_path, text, task)["ops"] if o["op"] == "N"]
-        if ns:
-            import webimg
-            try:
-                got, uses, note = webimg.find([o["f"][0] for o in ns], ST._read(job_path, {}).get("title", ""), {o["f"][0] for o in ns if (o.get("ex") or {}).get("again")},
-                                              lambda m: progress(.5, m))
-                ST._write(os.path.join(_dir(work), "web.json"), got)
-            except Exception as err:  # noqa: BLE001              找圖失敗，其他修改照樣套用
-                uses, note = [], f"上網找圖沒有成功：{err}"
-            for u in uses:
-                use = {**use, **{k: use[k] + u[k] for k in ("in", "out", "sec")}}
-            use["note"] = note
+        use = web_images(job_path, text, use, progress)
     if not apply_now:
         return text, use
     return apply(job_path, text, sounds, progress, task), use
@@ -779,6 +883,18 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
                     p["wkeep"][k] = False
             if not any(p["wkeep"]):
                 p["status"], p["wkeep"] = "D", [True] * len(p["words"])
+    for o in ops:                                                # 調換順序
+        if o["op"] == "O":
+            ia = {str(k): [i for i in v if i != o["id"]] for k, v in (edl.get("insert_after") or {}).items()}
+            anc = next((k for k, v in ia.items() if o["to"] in v), None)                 # 目標自己也被移過：接在它後面
+            if str(o["id"]) in ia and ia[str(o["id"])]:
+                bad.append({"line": o["label"], "why": "有別的句子接在這句後面，先移開那句"})
+                continue
+            if anc:
+                ia[anc].insert(ia[anc].index(o["to"]) + 1, o["id"])
+            else:
+                ia.setdefault(str(o["to"]), []).insert(0, o["id"])
+            edl["insert_after"] = {k: v for k, v in ia.items() if v}
     st = {"status": {str(p["id"]): p["status"] for p in ph}, "wkeep": {str(p["id"]): [int(bool(x)) for x in p["wkeep"]] for p in ph if not all(p["wkeep"])}}
     ST._write(os.path.join(work, "edl_final.json"), {**{k: v for k, v in edl.items() if k not in ("drop", "keep", "drop_words")}, "state": st,
                                                     "_saved_by": "claude", "_saved_at": time.strftime("%Y-%m-%d %H:%M:%S")})
@@ -859,6 +975,9 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
             continue
         if o["op"] == "X":
             marks.remove(m)
+        elif o["op"] == "V":
+            if m["kind"] != "text":
+                m["vol"] = round(max(0, min(200, num(o["f"][0]))) / 100, 2)
         elif o["op"] == "M":
             w0, old = at(o), m.pop("hide_sub", None)
             m.update(c=w0["c"], t=round(w0["s"], 2))
@@ -880,6 +999,21 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
             m["edited"] = True
     marks.sort(key=lambda m: (m["c"], m["t"]))
     ST._write(os.path.join(work, "marks.json"), marks)
+    ks = [o for o in ops if o["op"] == "K"]
+    if ks:                                                       # 字幕顏色
+        import roughcut as R
+        import subtitles as SB
+        ph2 = load(job_path)[2]
+        PR.apply_to_phrases(ph2, work)
+        e2 = ST._read(os.path.join(work, "edl_final.json"), {})
+        ch = SB.apply_overrides(SB.chunks(ph2, job, SB.style_for("short" if vert else "long").get("max_chars_per_line", 16), R.final_spans(ph2, clips, work, e2), SB.breaks(work)), work)
+        ov = ST._read(os.path.join(work, "subs.json"), {})
+        for o in ks:
+            ws = [byid[o["id"]]["words"][k] for k in (o.get("cov") or range(len(byid[o["id"]]["words"])))] if o["id"] is not None else None
+            for x in ch:
+                if ws is None or x["c"] == ws[0]["c"] and x["s"] < ws[-1]["e"] - .02 and x["e"] > ws[0]["s"] + .02:
+                    ov.setdefault(x["id"], {})["key"] = o["on"]
+        ST._write(os.path.join(work, "subs.json"), ov)
     # 4) 素材、動畫
     gone = {k for k, a in cache.items() if a.get("motion") and (a.get("claude") or not a.get("hf"))} if "A" in can and task != "ask" else set()
     if gone:                                                    # 上一次 Claude 做的動畫換掉
@@ -892,6 +1026,8 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
             continue
         if o["op"] == "X":
             pls = [x for x in pls if x is not q] + [{"key": k, "source": "removed"}]
+        elif o["op"] == "V":
+            q["vol"] = round(max(0, min(200, num(o["f"][0]))) / 100, 2)
         elif o["op"] == "M":
             q.update(pid=o["id"], c=at(o)["c"], t=round(at(o)["s"], 2), source="manual")
         else:
@@ -903,7 +1039,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
             q["source"] = "manual"
     was = {p["key"] for p in pls}
     mine = set()                                                 # 這次已經放過的：同一張圖放第二個地方要另外記一份
-    acts = [o for o in ops if o["op"] in "PA"]
+    acts, big = [o for o in ops if o["op"] in "PAH"], set()
     for i, o in enumerate(acts):
         progress(i / max(1, len(acts)), o["label"])
         w0 = byid[o["id"]]["words"][first(o["cov"])]
@@ -919,6 +1055,24 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
                                                                **style_of(o.get("ex") or {}, "pl", vert, _ratio(work, a, AS))}]
             continue
         try:
+            if o["op"] == "H":
+                import aigen
+                import eyes
+                aigen.setup(proj, job_path)
+                sec = max(1.0, min(8.0, num(o["f"][2]) or (o.get("ex") or {}).get("sec") or 3.5))
+                d = os.path.join(work, "motion")
+                os.makedirs(d, exist_ok=True)
+                fp = eyes.film(o["html"], *((1080, 1920) if vert else (1920, 1080)), sec, os.path.join(d, f"cl_{seq}{i}.webm"), ST.FF)
+                with open(fp[:-5] + ".html", "w", encoding="utf-8") as f:
+                    f.write(o["html"])
+                a = AS.add_file(proj, fp, o["f"][1][:24], "broll")
+                aigen.patch_asset(a["key"], motion=True, alpha=True, claude=True, html=fp[:-5] + ".html")
+                big.add(a["key"])
+                w1 = byid[o["id"]]["words"][max(o["cov"])]
+                tx = re.sub(r"\s+", "", re.sub(r"<[^>]*>", "", re.sub(r"(?is)<style.*?</style>", "", o["html"])))
+                hide = {"hide_sub": {"c": w0["c"], "s": w0["s"], "e": w1["e"]}} if len(o["f"][0]) >= 3 and ST.grounded(tx, o["f"][0]) else {}
+                pls.append({**pos, "key": a["key"], "x": 0, "y": 0, "w": 1, **hide, "mode": "pip", "dur": sec})
+                continue
             if AT.hyper_cmd():
                 import aigen
                 aigen.setup(proj, job_path)
@@ -946,7 +1100,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
     try:
         import fixed
         jb = ST._read(job_path, {})
-        fixed.dodge(pls, jb.get("brand"), work, ST._read(os.path.join(work, "clips.json"), []), jb, {p["key"] for p in pls} - was)
+        fixed.dodge(pls, jb.get("brand"), work, ST._read(os.path.join(work, "clips.json"), []), jb, {p["key"] for p in pls} - was - big)
     except Exception as e:  # noqa: BLE001  （移不開不影響套用）
         print("避開固定圖示略過：", e, flush=True)
     ST._write(os.path.join(work, "placements.json"), pls)
@@ -972,6 +1126,10 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
             items.append(it)
         if items:
             ST._write(os.path.join(work, "shorts.json"), {"items": items, "ai": True, "time": time.strftime("%m-%d %H:%M")})
+    for o in ops:                                                # 整支的設定
+        if o["op"] == "J":
+            (a, *b), v = o["set"]
+            ST.save_settings(work, {a: {**(ST.settings(work).get(a) or {}), b[0]: v} if b else v})
     # 7) 風格
     for o in ops:
         if o["op"] == "L":
@@ -993,16 +1151,16 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
             ST.save_settings(work, patch)
     cnt = {}
     for o in ops:
-        n = {"-": "刪減", "+": "救回", "=": "錯字", "/": "斷句", "C": "字卡", "A": "動畫", "P": "素材", "N": "缺圖建議", "S": "精華短片", "G": "專有名詞", "L": "風格", "X": "刪除", "E": "修改", "M": "移動", "Z": "音效", "I": "插入"}[o["op"]]
+        n = {"-": "刪減", "+": "救回", "=": "錯字", "/": "斷句", "C": "字卡", "A": "動畫", "P": "素材", "N": "缺圖建議", "S": "精華短片", "G": "專有名詞", "L": "風格", "X": "刪除", "E": "修改", "M": "移動", "Z": "音效", "H": "設計動畫", "K": "字幕顏色", "J": "設定", "V": "音量", "O": "調換順序", "I": "插入"}[o["op"]]
         cnt[n] = cnt.get(n, 0) + 1
     grp = {}
     for n in need:
         grp.setdefault(n["need"], []).append(n["id"])
-    see = [o for o in ops if o["op"] in "CAPMZI"]
+    see = [o for o in ops if o["op"] in "CAPMZIH"]
     if found:
         cnt["找到的圖"] = len(found)
     res = {"found": found, "count": cnt, "bad": bad, "time": time.strftime("%m-%d %H:%M"), "task": TASKS[task][0], "changed": any(o["op"] != "N" for o in ops),
-           "needs": [{"q": q, "ids": ids} for q, ids in grp.items()], "say": re.sub(r"```.*?```", "", text, flags=re.S).strip()[:300] if task == "ask" else "",
+           "needs": [{"q": q, "ids": ids} for q, ids in grp.items()], "say": re.sub(r"```.*?```", "", text, flags=re.S).strip()[:1500] if task == "ask" else "",
            "go": ({"c": at(see[0])["c"], "t": at(see[0])["s"]} if see else None)}
     ST._write(os.path.join(_dir(work), "applied.json"), res)
     return res

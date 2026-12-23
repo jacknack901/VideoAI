@@ -31,9 +31,12 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | finish.py | 輸出成品，--short <id> 輸出精華短片 |
 | studio.py | 風格、配樂、精華、檢查 |
 | claude_pack.py | 「交給 Claude」的匯出、解析、套用、還原 |
-| claude_call.py | 從軟體呼叫 Claude：背景執行 claude -p（平常不給工具、只傳文字、拿掉 API 金鑰；找圖時才開搜尋和讀圖），帳號 2 用 ~/.claude-videoai-2 |
+| claude_call.py | 從軟體呼叫 Claude：背景執行 claude -p（拿掉 API 金鑰；找圖時開搜尋，封面和「想怎麼改」可以讀那個資料夾裡的圖，其他只傳文字），帳號 2 用 ~/.claude-videoai-2 |
 | motion.py | B 畫面動畫：num、rank、bars、list |
 | cover.py | 封面與封面風格字卡。版型在 TPLS、render_tpl（spec.tpl），主標的空格是換行，spec.num 是天價數字，spec.more 是其他商品 |
+| eyes.py | Claude 的眼睛：用電腦本來就有的 Edge 或 Chrome 在背景開網頁截圖（自己講 DevTools 協定，不用另外裝）。safe_html 會拿掉 HTML 裡的程式碼和外部網址，film 把 CSS 動畫一格一格拍成透明 WebM |
+| cover_ai.py | Claude 設計封面：gather 準備圖（畫面、去背、商品、插入片段）→ make 設計 3 張 → _polish 看成品再修。revise 是「請 Claude 改這張」。每張在 work\covers\ai\<代號>，spec.ai=True，字在 spec.texts（元素的 data-t） |
+| edit_ai.py | 「想怎麼改」：Look 在背景打開剪輯器拍畫面（HOOK 會擋掉所有存檔），run 是看 → 改 → 套用 → 檢查改過的地方，最多再修一次。對話記在 work\claude\chat.json。登入 Claude 後每一句都走這裡，不再先用關鍵字規則 |
 | cover_pro.py | 專業風封面版型（實拍不模糊、平塗色塊、不加框和白邊）。新增：寫 t_代號(X)，再加 NAMES、DEF。底色在 PAL，spec.pal |
 | automarks.py、brand_id.py、learn.py | 品牌標籤、品牌判斷、學習 |
 | ai_tools.py | 本機 AI 工具的安裝、啟動、呼叫：HyperFrames、ComfyUI（Z-Image、ACE-Step 1.5、MiniMax H3）、VoiceStudio |
@@ -100,6 +103,9 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - studio.json 的 bgm_segs：分章節配樂 [{id,c,t,p,name,mood,alts}]，每段播到下一段開始，第一段一定從頭，p 空的是刻意不放。有值時不看 bgm；只設定 bgm 會清掉它。播的是 dj.py 混好的那一條：index.html 的 mixPoll 會等混好再換上，bgSegs、bgNow 只用來畫時間軸和分頁。介面在 ai.js 的 mx 開頭。
 - 推薦選擇題：任務 pick 讓 Claude 出題，save_quiz 檢查後存 claude\quiz.json（items、ans、done），介面在 ai.js 的 QZ。選完用任務 picked 套用：不問 Claude，直接把選好的指令走 ask 的 parse、apply，N 才會上網找圖。位置算法 style_of 和 ai.js 的 qzBox 要一起改。
 - 選擇題的格式在 claude_pack.PICK_OPT：做法和音效（S 行）最後一欄是「%分數 理由」。音效用編號，清單在 claude\sfx_order.json（只會往後加，編號不變），@ 欄寫 音23，套用時 snd_path 換成檔案。答案 ans 有 op 的是使用者自己挑的，o 是選第幾個做法。more_quiz 是「再給我更多」，新做法加在後面，畫面照分數排。
+- ask 另外有這些指令：H（自己設計動畫，HTML 放在 ```html 名字 區塊，原始碼存在素材的 html 欄）、J（整支的設定，名稱在 claude_pack._sets）、V（音量）、O（調換句子順序，寫進 insert_after）、K（字幕顏色）。
+- claude_call.best()：封面和 ask 用的模型。使用者選過就照他選的，沒選過用 Opus 5.6、思考中等。
+- finish.py 的 bfps 是主體的格數（原片），fps 是成品的格數，兩個可以不同（60 格原片輸出 30 格）。算主體的時間一定用 bfps，插入點用 en / bfps * fps 換算，不然畫面會變慢動作。
 - A 可以用 hyper.T 的所有代號，欄位照 T 的順序（anim_list）。
 - ask 的 C、A、P、N、E 最後一欄可以寫 @位置 動畫 大小 秒數 音效（extras、style_of）。
 - config\claude.json 多了 effort（思考程度）。opus 固定用 claude-opus-5-6，在 claude_call.IDS。

@@ -421,6 +421,7 @@ def main():
     short_side = 1080 if preview or short else (min(canvas) if canvas else src_short)
     W, H = (short_side, short_side * 16 // 9) if vertical else (short_side * 16 // 9, short_side)
     fps = 30 if preview else (cfg.get("fps") or round(clips[0]["fps"]))
+    bfps = clips[0]["fps"] or fps                            # 主體是原片的格數（roughcut.render）；成品可以不一樣，例如 60 格的原片輸出 30 格，算時間一定要用這個
     print(f"[1/2] 輸出主體影片 {W}x{H}…", flush=True)
     reframe = bool(short) and not src_vertical
     body_h = (H if short.get("frame") != "blur" else W) if reframe else short_side      # 橫式裁成直式要用高的那邊，畫質才夠
@@ -476,11 +477,11 @@ def main():
         sum(x[4] != "full" for x in layers), sum(x[4] == "full" for x in layers)) if layers else "（素材分頁沒有放任何素材）"), flush=True)
     if reframe:
         xs = ST.face_x(work, clips, spans) if short.get("frame") != "blur" else []
-        fc.append(ST.reframe_filter(short, spans, xs, W, H, clips[0]["w"] / clips[0]["h"], fps).replace("[IN]", f"[{b}:v]setpts=N/{fps}/TB,").replace("[OUT]", "[rfout]"))
+        fc.append(ST.reframe_filter(short, spans, xs, W, H, clips[0]["w"] / clips[0]["h"], fps).replace("[IN]", f"[{b}:v]settb=1/90000,setpts=N/{bfps}/TB,").replace("[OUT]", "[rfout]"))
         chain = "[rfout]null"
         layers = [(*l_[:6], None, {k: v for k, v in l_[7].items() if k not in ("x", "y", "w")}) for l_ in layers]   # 橫式的位置不適合直式 → 用直式預設
     else:
-        chain = f"[{b}:v]setpts=N/{fps}/TB,scale={W}:{H},setsar=1,fps={fps},format=yuv420p"
+        chain = f"[{b}:v]settb=1/90000,setpts=N/{bfps}/TB,scale={W}:{H},setsar=1,fps={fps},format=yuv420p"
     if color.active(studio["look"], studio["adj"]):
         color.write_cube(os.path.join(work, "_look.cube"), studio["look"], studio["adj"])
         chain += "," + color.lut_filter("_look.cube")           # ffmpeg 在 work 裡執行，用檔名就好，不怕路徑有特殊字
@@ -640,10 +641,11 @@ def main():
         ns = len(pts) + 1
         fc.append(f"[v{b}]split={ns}" + "".join(f"[vs{k}]" for k in range(ns)))
         fc.append(f"[a{b}]asplit={ns}" + "".join(f"[as{k}s]" for k in range(ns)))
-        edge, at = [(0.0, 0)], 0.0                       # 每個剪接點實際在第幾格：算法跟 roughcut.render 一樣，插入點才不會差 1 格
+        edge, at, en = [(0.0, 0)], 0.0, 0                       # 每個剪接點實際在第幾格：算法跟 roughcut.render 一樣，插入點才不會差 1 格
         for _, s_, e_ in spans:
             at += e_ - s_
-            edge.append((at, max(edge[-1][1] + 1, round(at * fps))))
+            en = max(en + 1, round(at * bfps))               # 主體的第幾格
+            edge.append((at, int(en / bfps * fps + .5)))      # 換成成品的第幾格，跟 ffmpeg 的 fps 濾鏡一樣四捨五入
 
         def fr(t):
             near = min(edge, key=lambda q: abs(q[0] - t))

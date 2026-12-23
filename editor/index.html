@@ -1939,11 +1939,13 @@ async function loadCovers() {
 function renderCovers() {
   const S = CV_ST, g = S.gen || {}, sel = S.variants.find(v => v.id === cvSel);
   const short = (sel ? sel.spec.layout : S.layout) === 'short';
-  let h = `<div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <button id="cGen" class="primary" ${g.running ? 'disabled' : ''}>${S.variants.length ? '重新自動產生' : '自動產生封面'}</button>
+  let h = `<div class="cvai"><textarea id="cvSay" rows="2" placeholder="想要什麼感覺？不寫也可以，Claude 會看完影片自己想。例如：質感一點、表情要大、像電影海報">${esc2($('#cvSay') ? $('#cvSay').value : '')}</textarea>
+    <div class="cr"><button id="cAI" class="primary">讓 Claude 設計 3 張</button><small>看過畫面和內容，從頭設計，畫完自己再檢查一次</small></div></div>
+    <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <button id="cGen" ${g.running ? 'disabled' : ''}>${S.variants.length ? '重新套版型' : '套現成版型'}</button>
     <span style="font-size:13px;color:${g.running ? 'var(--accent)' : 'var(--dim)'}">${g.running ? `${g.pct}%　${esc2(g.msg)}` : esc2(g.msg || '')}</span></div>
-    <div style="font-size:12.5px;color:var(--faint);margin-top:6px">一次排出十幾種版型給你挑，不用 Claude 用量。</div>`;
-  if (!S.variants.length) { $('#coverPane').innerHTML = h + (g.running ? '' : '<div class="miss" style="background:#14232a;border-color:#1f4a5a">還沒有封面。按「自動產生封面」，大約 1 分鐘（第一次會先安裝免費去背工具）。</div>'); bindCover(); return; }
+    <div style="font-size:12.5px;color:var(--faint);margin-top:6px">一次排出十幾種固定版型給你挑，不用 Claude 用量。</div>`;
+  if (!S.variants.length) { $('#coverPane').innerHTML = h + (g.running ? '' : '<div class="miss" style="background:#14232a;border-color:#1f4a5a">還沒有封面。第一次會先安裝免費的去背工具。</div>'); bindCover(); return; }
   h += `<div class="cgrid ${short ? 'short' : ''}">` + S.variants.map(v => `<div class="cv ${v.id === cvSel ? 'on' : ''}" data-id="${v.id}"><img src="${cimg(v.file, v.time)}"><button class="x" data-del="${v.id}" title="刪除這個">✕</button></div>`).join('') + '</div>';
   if (sel) {
     const sp = sel.spec;
@@ -1952,6 +1954,8 @@ function renderCovers() {
         <button id="cSave" class="primary">存成封面</button><button id="cDup">複製一份來改</button>
         <span id="cMsg" style="font-size:12.5px;color:var(--dim)"></span></div></div>
       <div>
+        <div class="cvai"><textarea id="cvFix" rows="2" placeholder="${sp.ai ? '哪裡要改，直接說。例如：人再大一點、背景換暗、主標改兩行' : '說你想怎麼改，Claude 會照這張的字重新設計'}"></textarea><div class="cr"><button id="cFix">請 Claude 改這張</button></div></div>
+        ${sp.ai ? `<p class="phint">${esc2(sp.name)}：${esc2(sp.why || '')}</p>${Object.entries(sp.texts || {}).map(([k, t]) => `<label>${esc2(k.replace(/^\d+:/, ''))}</label><textarea class="cvt" data-cvt="${esc2(k)}" rows="${t.split('\n').length}">${esc2(t)}</textarea>`).join('')}</div></div>` : `
         <label>版型</label><div id="cTpl">${[['專業', k => (S.pro || []).includes(k)], ['綜藝', k => !(S.pro || []).includes(k)]].map(([g, f]) => `<div class="cvg"><small>${g}</small><div class="pills2">${Object.entries(S.tpls || {}).filter(([k]) => f(k)).map(([k, n]) => `<button data-tpl="${k}" class="${k === (sp.tpl || 'classic') ? 'on' : ''}">${n}</button>`).join('')}</div></div>`).join('')}</div>
         ${(S.pro || []).includes(sp.tpl) ? `<label>底色</label><div class="pals" id="cPal">${Object.entries(S.pals || {}).map(([k, [n, c]]) => `<button data-pal="${k}" title="${n}" style="background:${c}" class="${k === (sp.pal || S.pal_def[sp.tpl]) ? 'on' : ''}"></button>`).join('')}</div>` : ''}
         <label>主標（大字，打空格就在那裡換行）</label><input type="text" class="main" id="cMain" value="${esc2(sp.main)}">
@@ -1965,7 +1969,7 @@ function renderCovers() {
         ${(S.products || []).length ? '' : '<div style="font-size:11.5px;color:var(--faint);margin-top:4px">把商品照片放進素材資料夾、按「AI 辨識」後就能選</div>'}
         <label ${(S.pro || []).includes(sp.tpl) ? 'style="display:none"' : ''}>字的顏色</label><div class="pills2" id="cStyle" ${(S.pro || []).includes(sp.tpl) ? 'style="display:none"' : ''}>${Object.entries(S.styles || {}).map(([k, n]) => `<button data-s="${k}" class="${k === sp.style ? 'on' : ''}">${n}</button>`).join('')}</div>
         <label>尺寸</label><div class="pills2" id="cLay"><button data-l="long" class="${sp.layout === 'long' ? 'on' : ''}">長影音 16:9</button><button data-l="short" class="${sp.layout === 'short' ? 'on' : ''}">短影音 9:16</button></div>
-      </div></div>`;
+      </div></div>`}`;
   }
   $('#coverPane').innerHTML = h; bindCover();
 }
@@ -1979,7 +1983,7 @@ async function reRender(spec, newId) {
   if (i >= 0) CV_ST.variants[i] = r.variant; else CV_ST.variants.push(r.variant);
   cvSel = r.variant.id; CV_ST.saved = false;
   const big = $('#cBig');
-  if (big && !newId && $('#cMain') && document.activeElement && document.activeElement.tagName === 'INPUT') {   // keep typing focus
+  if (big && !newId && $('#cMain') && document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) {   // keep typing focus
     big.src = cimg(r.variant.file, r.variant.time);
     const th = document.querySelector(`.cv[data-id="${cvSel}"] img`); if (th) th.src = big.src;
     if (m) m.textContent = '';
@@ -1991,6 +1995,9 @@ function bindCover() {
     await post2('/api/cover_gen'); cvSel = null;
     for (;;) { await new Promise(r => setTimeout(r, 1500)); await loadCovers(); if (!CV_ST.gen.running) { toast(CV_ST.gen.msg); break; } }
   });
+  on('#cAI', 'click', () => runClaude('cover', JSON.stringify({ say: $('#cvSay').value })));
+  on('#cFix', 'click', () => { const t = $('#cvFix').value.trim(); if (!t) return $('#cvFix').focus(); runClaude('cover_edit', JSON.stringify({ id: cvSel, say: t })); });
+  document.querySelectorAll('[data-cvt]').forEach(x => x.oninput = () => { clearTimeout(cvTimer); cvTimer = setTimeout(() => { const sp = curSpec(); sp.texts = Object.fromEntries([...document.querySelectorAll('[data-cvt]')].map(y => [y.dataset.cvt, y.value])); reRender(sp); }, 900); });
   const pane = $('#coverPane');
   pane.onclick = async e => {
     const del = e.target.closest('[data-del]');
@@ -2719,8 +2726,8 @@ function renderStudio() {
   const D = ST.director, H = ST.shorts, Q = ST.qc, C = ST.precheck;
   const chk = (it, ok) => `<div>${ok === true ? '✓' : ok === 'info' ? '<i class="wd i"></i>' : '<i class="wd"></i>'} ${esc2(it.msg)}${it.c != null && it.t != null ? ` <a data-go="${it.c},${it.t}">跳到這裡</a>` : ''}${it.fix === 'dodge' ? ' <a data-dodge>一次移開</a>' : ''}</div>`;
   pane.innerHTML = `
-  <div class="askbar" data-sec="ai"><textarea id="askIn" rows="3" placeholder="想怎麼改，直接打字告訴 Claude">${esc2(keepAsk)}</textarea><button class="primary" id="askGo">送出</button></div>
-  <div class="askex" data-sec="ai">${['講到價格的地方都加字卡', '把開頭剪得更緊湊', '聲音太吵，幫我降噪'].map(x => `<button data-ex="${x}">${x}</button>`).join('')}</div>
+  <div class="askbar" data-sec="ai"><textarea id="askIn" rows="3" placeholder="想怎麼改，直接打字告訴 Claude。它看得到畫面，說「這裡」就是你停著的地方">${esc2(keepAsk)}</textarea><button class="primary" id="askGo">送出</button></div>
+  <div class="askex" data-sec="ai">${['看完整支，幫我把最弱的地方改好', '這裡設計一個有質感的動畫', '開頭不夠抓人，幫我改', '你覺得這支片哪裡不好'].map(x => `<button data-ex="${x}">${x}</button>`).join('')}</div>
   <div id="askOut" data-sec="ai"></div>
   <div class="clbox" id="clBox" data-sec="ai"></div>
   <div id="stJob" data-sec="ai short check" style="color:var(--accent);font-size:13px;margin-top:8px;min-height:20px">${busy ? esc2(j.msg) + ' ' + j.pct + '%' : ''}</div>
@@ -2809,11 +2816,13 @@ async function askNow() {
   $('#askGo').disabled = true; $('#askOut').innerHTML = '<div class="plan">想一下…</div>';
   await save(false, true);
   if (!CL) await loadClaude(); const cl = CL && CL.st.ok;
+  if (cl) { askPlan = null; $('#askGo').disabled = false; showPlan(); return runClaude('ask', text); }      // 登入了就每一句都交給 Claude
   try { askPlan = await post2('/api/studio_ask', { text, rules_only: cl }); if (cl && askPlan.miss) { askPlan = null; $('#askGo').disabled = false; showPlan(); return runClaude('ask', text); } } catch (e) { askPlan = { reply: '沒有成功，再試一次', actions: [] }; }
   if ($('#askGo')) $('#askGo').disabled = false; showPlan();
 }
+const chatHtml = () => { const L = (CL && CL.chat) || []; return L.length ? `<div class="cchat">${L.map(h => `<div class="me">${esc2(h.say)}</div><div class="ai">${esc2(h.reply).replace(/\n/g, '<br>')}${h.did ? `<small>${esc2(h.did)}</small>` : ''}</div>`).join('')}</div>` : ''; };
 function showPlan() {
-  const o = $('#askOut'); if (!o) return; if (!askPlan) { o.innerHTML = ''; return; }
+  const o = $('#askOut'); if (!o) return; if (!askPlan) { o.innerHTML = chatHtml(); o.scrollTop = 1e6; return; }
   const A_ = askPlan.actions;
   o.innerHTML = `<div class="plan">${esc2(askPlan.reply)}${A_.map((a, i) => `<label><input type="checkbox" data-pa="${i}" checked> ${esc2(a.label)}</label>`).join('')}
     <div style="display:flex;gap:8px;margin-top:8px">${A_.length ? '<button class="primary" id="paGo">執行</button>' : ''}<button id="paNo">${A_.length ? '不要' : '關閉'}</button></div></div>`;
@@ -2833,7 +2842,7 @@ function showPlan() {
 }
 let CL = null, clText = '', clOps = null, clBusy = '';
 const CLT = [['first', '新影片從這裡開始'], ['rough', '只剪口誤、重講、贅詞'], ['fix', '錯字、斷句'], ['card', '字卡、音效、B 畫面動畫'], ['short', '挑 3 到 5 段'], ['full', '以上全部']];
-async function loadClaude() { try { CL = await jget('/api/claude'); if (CL.out && !clText) { clText = CL.out; clOps = await post2('/api/claude_parse', { text: clText }); } } catch (e) { CL = null; } renderClaude(true); }
+async function loadClaude() { try { CL = await jget('/api/claude'); if (CL.out && !clText) { clText = CL.out; clOps = await post2('/api/claude_parse', { text: clText }); } } catch (e) { CL = null; } renderClaude(true); if (!askPlan) showPlan(); }
 let clPollT = null;
 function renderClaude(no) {
   const b = $('#clBox'); if (!b) return; if (!CL) { b.style.display = 'none'; if (!no) loadClaude(); return; }
@@ -2848,7 +2857,7 @@ function renderClaude(no) {
     <div class="cltk">${CLT.map(([k, d]) => `<button data-ct="${k}"><span>${CL.tasks[k]}　<small>${d}</small></span><small>約 ${Math.max(.1, CL.tokens[k] / 1000).toFixed(1)}k</small></button>`).join('')}</div>`}
     <details class="clset" ${setOpen || clText ? 'open' : ''}><summary>${esc2((CL.models[s.model] || '').replace(/（.*/, ''))}${CL.efforts ? `，思考${CL.efforts[s.effort].replace(/（.*/, '')}` : ''}，這個月用了 ${(CL.month.tokens / 1000).toFixed(0)}k</summary><div class="g2"><span>帳號</span><div class="cr"><select id="clAcc"><option value="1" ${s.account === 1 ? 'selected' : ''}>帳號 1</option><option value="2" ${s.account === 2 ? 'selected' : ''}>帳號 2</option></select><small style="color:var(--dim)">${esc2(s.ok ? s.email + (s.plan ? '（' + s.plan + '）' : '') : '未登入')}</small></div>
       <span>模型</span><select id="clMod">${Object.entries(CL.models).map(([k, t]) => `<option value="${k}" ${k === s.model ? 'selected' : ''}>${t}</option>`).join('')}</select>${CL.efforts ? `<span>思考</span><select id="clEff">${Object.entries(CL.efforts).map(([k, t]) => `<option value="${k}" ${k === s.effort ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}</div>
-    <p>這個月用了 ${CL.month.n} 次，約 ${(CL.month.tokens / 1000).toFixed(0)}k token。只傳文字，不傳影片。</p>
+    <p>這個月用了 ${CL.month.n} 次，約 ${(CL.month.tokens / 1000).toFixed(0)}k token。「想怎麼改」和封面會傳畫面截圖，其他只傳文字。影片檔都留在你的電腦。</p>
     <details ${clText ? 'open' : ''} style="margin-top:12px"><summary style="cursor:pointer;color:var(--dim)">手動複製貼上${CL.out ? '（有一份現成的修改）' : ''}</summary>
     <div class="cr" style="margin-top:8px"><button id="clCopy">複製給 Claude</button><a href="https://claude.ai/new" target="_blank" style="color:var(--blue)">開新對話</a></div>
     <textarea id="clIn" placeholder="把 Claude 的回答整段貼在這裡">${esc2(clText)}</textarea>
@@ -2881,12 +2890,17 @@ async function clRestore() { if (!confirm('會回到上一次 Claude 修改之�
 async function runClaude(task, say) {
   if (!CL) await loadClaude(); if (!CL) return toast('請先按「立即更新剪輯器」'); if (!CL.st.ok && task !== 'music') { openTab('ai'); return toast(CL.st.installed ? '先登入 Claude，只要一次' : '先安裝 Claude Code，只要一次'); }
   await capSaving; v.pause(); await save(false, true);
-  const r = await post2('/api/claude_run', { task, say }); if (r.error) return toast(r.error);
-  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ music: '配樂', post: '寫文案' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
+  const r = await post2('/api/claude_run', { task, say, ...(task === 'ask' ? { at: nowD() } : {}) }); if (r.error) return toast(r.error);
+  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ music: '配樂', post: '寫文案', cover: '設計封面', cover_edit: '改封面' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
   for (;;) {
     $('#clwS').textContent = `${Math.round((Date.now() - t0) / 1000)} 秒，長影片會久一點`; await new Promise(q => setTimeout(q, 800)); if (off) return;
     let j; try { j = await jget('/api/claude_job'); } catch (e) { continue; } if (j.running) { $('#clwT').textContent = j.msg || `Claude 正在${nm}`; continue; }
-    $('#clwX').onclick = null; let err = j.error; if (!err && task === 'music') { W.style.display = 'none'; return mxGot(j.segs, j.use); } if (!err && task === 'post') { W.style.display = 'none'; return poGot(j.use); } if (!err && task === 'pick') { W.style.display = 'none'; return qzOpen(j.use); } if (!err) { $('#clwT').textContent = '套用中'; $('#clwS').textContent = '有動畫的話要多等幾秒'; err = await clApply(j.text, task === 'picked' ? 'ask' : task, j.use); }
+    $('#clwX').onclick = null; let err = j.error;
+    if (!err && /^cover/.test(task)) { W.style.display = 'none'; cvSel = j.first; await loadCovers(); toast(task === 'cover' ? `設計好 ${j.n} 張` : '改好了，原本那張還在'); return; }
+    if (!err && task === 'ask') {
+      if (!j.applied) { W.style.display = 'none'; $('#askIn') && ($('#askIn').value = ''); CL = await jget('/api/claude'); renderClaude(true); showPlan(); return; }
+      dirty = false; clearTimeout(saveTimer); try { sessionStorage.setItem('va_cl', JSON.stringify({ ...j.applied, use: j.use, tab: 'ai' })); } catch (e) { } location.reload(); await new Promise(() => { });
+    } if (!err && task === 'music') { W.style.display = 'none'; return mxGot(j.segs, j.use); } if (!err && task === 'post') { W.style.display = 'none'; return poGot(j.use); } if (!err && task === 'pick') { W.style.display = 'none'; return qzOpen(j.use); } if (!err) { $('#clwT').textContent = '套用中'; $('#clwS').textContent = '有動畫的話要多等幾秒'; err = await clApply(j.text, task === 'picked' ? 'ask' : task, j.use); }
     W.style.display = 'none'; if (/登入|安裝/.test(err)) openTab('ai'); alert(err); return;
   }
 }

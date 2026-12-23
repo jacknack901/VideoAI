@@ -881,6 +881,9 @@ def render_tpl(tpl, W, H, frame, person, prods, spec):
 def render(proj, spec, out_path):
     """spec: {layout, frame(file rel. to work), tag, top, main, style, product(path|None)}"""
     from PIL import Image
+    if spec.get("ai"):                                       # Claude 設計的
+        import cover_ai
+        return cover_ai.render(proj, spec, out_path)
     work = os.path.join(proj, "work")
     layout = spec.get("layout", "long")
     W, H = SIZES[layout]
@@ -1082,7 +1085,7 @@ def run(job_path, progress=None):
             variants.append({"id": f"v{k + 1}", "spec": spec, "file": os.path.relpath(f, work), "time": time.time()})
         except Exception as e:  # noqa: BLE001
             log(f"排版失敗 v{k + 1}：{e!r}")
-    st["variants"] = variants
+    st["variants"] = [v for v in load_state(proj).get("variants", []) if v["spec"].get("ai")] + variants      # Claude 設計的留著
     save_state(proj, st)
     prog(1.0, f"完成：{len(variants)} 個封面")
     log(f"完成：畫面 {len(frames)}、標題 {len(titles)}、封面 {len(variants)}")
