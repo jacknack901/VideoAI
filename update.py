@@ -79,6 +79,11 @@ def hub_open():
 def run():
     say = lambda m: print(m, flush=True)  # noqa: E731
     say("VideoAI 更新\n")
+    try:
+        import setup_all
+        setup_all.no_freeze()
+    except Exception:  # noqa: BLE001
+        pass
     t = time.time()
     while hub_open() and time.time() - t < 30:
         time.sleep(.5)

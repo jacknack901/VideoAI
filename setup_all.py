@@ -15,6 +15,7 @@ WIN = os.name == "nt"
 KEEP = ("config", "brands", "素材庫")                     # 使用者的東西：已經有的檔案不覆蓋
 SKIP = {".git", ".github", "projects", "uploads", "venv", "tools", "models", "ai_music", "learning", "analysis", "__pycache__", "install_log.txt", "install_report.txt", "remote_check.txt"}
 PKGS = ["faster-whisper", "opencc-python-reimplemented", "moviepy", "pillow", "numpy", "pysubs2", "av<16", "jieba", "pypinyin", "rembg", "onnxruntime", "opencv-python-headless<5"]
+NET = ["--disable-pip-version-check", "--timeout", "30", "--retries", "3"]
 CUDA = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12==9.*"]
 
 
@@ -53,6 +54,34 @@ def hub_open():
         return s.connect_ex(("127.0.0.1", 8760)) == 0
 
 
+def no_freeze():
+    """在黑色視窗裡點一下滑鼠，Windows 會讓程式停住（標題出現「選取」），看起來像當機。執行期間先關掉這個功能，結束再還原"""
+    if not WIN:
+        return
+    try:
+        import atexit
+        import ctypes
+        k = ctypes.windll.kernel32
+        k.GetStdHandle.restype = ctypes.c_void_p
+        h, m = ctypes.c_void_p(k.GetStdHandle(-10)), ctypes.c_uint32()
+        if k.GetConsoleMode(h, ctypes.byref(m)):
+            k.SetConsoleMode(h, (m.value & ~0x40) | 0x80)
+            atexit.register(lambda: k.SetConsoleMode(h, m.value | 0x80))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def missing(vpy):
+    """還缺哪些套件。只看電腦上裝了什麼，不連網路"""
+    code = ("import sys\nfrom importlib.metadata import version\nfrom pip._vendor.packaging.requirements import Requirement as R\n"
+            "for x in sys.argv[1:]:\n    r=R(x)\n    try:\n        ok=r.specifier.contains(version(r.name),prereleases=True)\n    except Exception:\n        ok=False\n    if not ok: print(x)")
+    try:
+        r = subprocess.run([vpy, "-c", code, *PKGS], capture_output=True, text=True, timeout=120)
+        return PKGS if r.returncode else [x for x in r.stdout.splitlines() if x.strip()]
+    except (OSError, subprocess.SubprocessError):
+        return PKGS
+
+
 def run(cmd, what, must=True, **kw):
     say(f"      {what}…")
     code = subprocess.run(cmd, **kw).returncode
@@ -66,6 +95,7 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except AttributeError:
         pass
+    no_freeze()
     ap = argparse.ArgumentParser()
     ap.add_argument("--dst", default=SRC)
     ap.add_argument("--no-ai", action="store_true", help="不裝本機文字 AI（Ollama，約 11 GB）")
@@ -97,13 +127,13 @@ def main():
         raise SystemExit("[失敗] 找不到 FFmpeg。請重新開一個視窗，再執行一次安裝指令。")
     vpy = os.path.join(dst, "venv", "Scripts" if WIN else "bin", "python.exe" if WIN else "python")
     if done:                                                # 已經裝好的：只補缺的套件，不重新下載模型，也不會多裝本機文字 AI
-        try:
-            with open(stamp(dst), encoding="utf-8") as f:
-                same = f.read().split("\n") == PKGS
-        except OSError:
-            same = False
-        if not same:
-            run([vpy, "-m", "pip", "install", "--no-input", "-q", *PKGS], "檢查 Python 套件")
+        need = missing(vpy)
+        if need:
+            if run([vpy, "-m", "pip", "install", "--no-input", *NET, *need], f"補裝 {len(need)} 個 Python 套件，下載進度會顯示在下面", must=False):
+                need = []
+            else:
+                say("      套件沒有補完整。程式已經換成新版，可以先用；之後再更新一次就會接著補。")
+        if not need:
             with open(stamp(dst), "w", encoding="utf-8") as f:
                 f.write("\n".join(PKGS))
         say("\n更新完成！專案、品牌、設定、素材庫都沒有動。")
@@ -113,14 +143,14 @@ def main():
     say("[2/6] 安裝 Python 套件（幾百 MB，畫面停一下是正常的）")
     if not os.path.exists(vpy):
         run([sys.executable, "-m", "venv", os.path.join(dst, "venv")], "建立獨立環境")
-    run([vpy, "-m", "pip", "install", "-q", "--upgrade", "pip"], "更新 pip", must=False)
-    run([vpy, "-m", "pip", "install", "--no-input", *PKGS], "下載套件")
+    run([vpy, "-m", "pip", "install", "-q", "--upgrade", *NET, "pip"], "更新 pip", must=False)
+    run([vpy, "-m", "pip", "install", "--no-input", *NET, *PKGS], "下載套件")
     with open(stamp(dst), "w", encoding="utf-8") as f:
         f.write("\n".join(PKGS))
     gpu = bool(shutil.which("nvidia-smi"))
     say("[3/6] " + ("安裝顯示卡加速" if gpu else "沒有 NVIDIA 顯示卡：會改用處理器，辨識和輸出比較慢"))
     if gpu:
-        run([vpy, "-m", "pip", "install", "--no-input", *CUDA], "下載 CUDA 元件", must=False)
+        run([vpy, "-m", "pip", "install", "--no-input", *NET, *CUDA], "下載 CUDA 元件", must=False)
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "HF_HUB_DISABLE_SYMLINKS_WARNING": "1"}
     say("[4/6] 下載語音辨識模型（約 2 GB）並測試")
     run([vpy, "selftest.py"], "下載和測試", must=False, cwd=dst, env=env)

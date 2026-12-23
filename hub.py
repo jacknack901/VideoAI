@@ -590,6 +590,11 @@ if __name__ == "__main__":
         ctypes.windll.kernel32.SetConsoleTitleW("VideoAI 工作台（請勿關閉，可縮小）")
     except Exception:  # noqa: BLE001
         pass
+    try:
+        import setup_all
+        setup_all.no_freeze()             # 不小心點到這個視窗，工作台才不會整個停住
+    except Exception:  # noqa: BLE001
+        pass
     if "--shortcut" in sys.argv:
         print(make_shortcut())
     INCOMING.extend(dropped)
