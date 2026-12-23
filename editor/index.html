@@ -239,7 +239,7 @@
   .mk.text { background:#2c1630; color:#f0a6ff; border:1px solid #5a2a66; }
   .mk.image { background:#14223a; color:#9cc3ff; border:1px solid #284a7a; }
   .mk.intro { background:#3a2a08; color:#ffd24d; border:1px solid #6a5010; }
-  #ovlS { position:absolute; left:0; right:0; text-align:center; pointer-events:none; display:none; transform:translateY(-50%);
+  #ovlS { white-space:nowrap; position:absolute; left:0; right:0; text-align:center; pointer-events:none; display:none; transform:translateY(-50%);
           font-family:"Mantou Sans","Microsoft JhengHei",sans-serif; color:#fff; -webkit-text-stroke:.07em #000; paint-order:stroke fill; text-shadow:.05em .07em 0 #000; line-height:1.2; }
   #ovlS.key { color:#fff200; }
   .subbar { display:flex; gap:6px; align-items:center; font-size:12.5px; color:var(--dim); min-height:30px; }
@@ -1507,17 +1507,18 @@ $('#doc').addEventListener('click', e => {
 // 位置與大小（以畫面比例記錄：x,y = 左上角，w = 寬度）
 function plBox(p, a, vert) {
   if (p.x != null) return { x: p.x, y: p.y, w: p.w };
-  if (a && a.cut) return p.mode === 'full' ? { x: .2, y: .08, w: .6 } : vert ? { x: .19, y: .14, w: .62 } : { x: .56, y: .1, w: .4 };
-  return vert ? { x: .15, y: .16, w: .7 } : { x: .59, y: .1, w: .38 };
+  if (a && a.cut) return p.mode === 'full' ? { x: .2, y: .08, w: .6 } : vert ? { x: .16, y: .185, w: .6 } : { x: .56, y: .1, w: .4 };
+  return vert ? { x: .13, y: .185, w: .66 } : { x: .59, y: .1, w: .38 };
 }
-function mkBox(m) {
+function mkBox(m) { const b = mkBox_(m); return m.x == null && v.videoHeight > v.videoWidth ? safeBox(b, .6) : b; }
+function mkBox_(m) {
   if (m.x != null) return { x: m.x, y: m.y, w: m.w };
   const P_ = { below_logo: ['left', .03, .24], top_right_below: ['right', .03, .15], top_left: ['left', .03, .04], top_right: ['right', .03, .04], bottom_left: ['left', .03, .62], bottom_right: ['right', .03, .62], center: ['center', 0, .30] }[m.pos] || ['left', .03, .24];
   const w = (m.size_pct || 20) / 100;
   return { x: P_[0] === 'left' ? P_[1] : P_[0] === 'center' ? .5 - w / 2 : 1 - P_[1] - w, y: P_[2], w };
 }
 function txBase() { return v.videoHeight > v.videoWidth ? .12 * v.clientWidth : .10 * v.clientHeight; }   // same size as the export
-function txBox(m) { return { cx: m.cx ?? .5, cy: m.cy ?? (m.style === 'card' ? .17 : .26), s: m.s ?? 1 }; }
+function txBox(m) { return { cx: m.cx ?? .5, cy: m.cy ?? (m.style === 'card' ? (v.videoHeight > v.videoWidth ? .225 : .17) : .26), s: m.s ?? 1 }; }
 function overlay(t) {
   let act = null, st = 0;
   for (const p of A.placements) {
@@ -2298,7 +2299,7 @@ function marksTick(t) {
   const tm = MARKS.find(m => m.kind === 'text' && t >= markRaw(m) && t < markRaw(m) + (m.dur || 2));
   const o = $('#ovlT');
   if (tm) {
-    o.className = 'ed ' + (tm.style || 'white'); o.dataset.ek = 'tx'; o.dataset.id = tm.id; o.style.display = 'block';
+    o.className = 'ed'; o.dataset.ek = 'tx'; o.dataset.id = tm.id; o.style.display = 'block';
     const img = $('#ovlTi'), vert = v.videoHeight > v.videoWidth, FW = vert ? 1080 : 1920;
     const src = `/cardpng?style=${encodeURIComponent(tm.style || 'white')}&v=${vert ? 1 : 0}&text=${encodeURIComponent(tm.text || '')}`;
     if (img.dataset.src !== src) { img.dataset.src = src; img.src = src; }
@@ -2349,7 +2350,7 @@ function subsTick(t) {
   const el = $('#ovlS');
   if (ln && $('#subOn').checked) {
     const pw = SUBS.kind === 'short' ? 1080 : 1920, phh = SUBS.kind === 'short' ? 1920 : 1080;
-    el.style.fontSize = ((SUBS.style.size || 64) / pw * v.clientWidth) + 'px';
+    el.style.fontSize = ((SUBS.style.size || 44) * (ln.k || 1) / pw * v.clientWidth) + 'px';
     el.style.top = ((SUBS.style.y || phh * 0.92) / phh * 100) + '%';
     if (el.textContent !== ln.text) el.textContent = ln.text;
     el.classList.toggle('key', !!ln.key); el.style.display = 'block';

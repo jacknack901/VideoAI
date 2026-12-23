@@ -12,6 +12,7 @@ import time
 import ai_tools as AT
 import hyper as HY
 import motion
+import safe
 import studio as ST
 
 FILES = ("edl_final.json", "corrections.json", "marks.json", "placements.json", "shorts.json", "studio.json", "assets.json", "subs.json")
@@ -64,7 +65,7 @@ def style_of(x, kind, vert, ratio=1.0, base=None):
     if kind == "text":
         if x.get("spot"):
             a, b = SPOT[x["spot"]]
-            o.update(cx=[.2, .5, .8][int(a * 2)], cy=[.12, .5, .86][int(b * 2)])
+            o.update(cx=.5 if vert else [.2, .5, .8][int(a * 2)], cy=([.225, .38, .53] if vert else [.12, .5, .86])[int(b * 2)])      # 直式要避開平台的按鈕
         if x.get("size"):
             o["s"] = x["size"]
         return o
@@ -74,6 +75,11 @@ def style_of(x, kind, vert, ratio=1.0, base=None):
         h = w * ratio * (9 / 16 if vert else 16 / 9)            # 高占畫面的比例
         if h > .8:
             w, h = w * .8 / h, .8
+        if vert:
+            w = min(w, safe.W)
+            h = w * ratio * 9 / 16
+            x_, y_, w = safe.box(safe.L + a * (safe.W - w), safe.T + b * (safe.SUB - safe.T - h), w, ratio)
+            return {**o, "mode": "pip", "w": w, "x": x_, "y": y_}
         o.update(mode="pip", w=round(w, 4), x=round(min(.04, (1 - w) / 2) + a * (1 - w - 2 * min(.04, (1 - w) / 2)), 4), y=round(.05 + b * (.9 - h), 4))
     return o
 
@@ -100,7 +106,7 @@ RULE = {
 -12 刪整行　-12|原文 刪這幾個字　+12 救回整行　+12|原文 救回這幾個字""",
     "fix": """錯字（同音字、作品名、角色名、店名；用台灣繁體；不要改寫說法）
 =12|錯的字|對的字（同一行重複的會一起改）　　G|正確名稱（以後常會出現的專有名詞，自動記住）
-字幕斷句（只處理 30 字以上、中間沒標點的行：列出每個語意新句開頭的 2～4 個字，照順序）
+字幕斷句（{brk}）
 /12|開頭字|開頭字|開頭字""",
     "card": """字卡（最多 {ncard} 張，10 字內，數字必須是影片講的）
 C12|原文|字卡文字|樣式|音效　樣式：白 黃 綠 斜 金 藍 紅標 紅刷 黑底　音效：錢 驚 贏 輸 問 叮 咻 或空白
@@ -289,7 +295,8 @@ def export(job_path, task="full", say="", sounds=None):
     _, secs, _ = TASKS[task]
     secs = [x for x in secs if not (x == "short" and (short or mins < 1.5) and task != "short") and not (x == "cut" and nocut and task in ("first", "full"))]
     hf = AT.hyper_cmd()
-    kv = {"cover": "疊在畫面上的透明動畫" if hf else "會蓋住整個畫面", "more": "\nA12|原文|vs|左邊|左邊補充|右邊|右邊補充　　A12|原文|title|段落大標|副標" if hf else "",
+    kv = {"brk": "這支是短影音，字幕一行最多 10 個字、只有一行。10 個字以上的行都要處理：切成 4～10 個字的小句，唸起來要通順、語意完整，不要把一個詞、數字和單位、「很」「蠻」「的」和後面的詞拆開；列出每個小句開頭的 2～4 個字，照順序" if short else "只處理 30 字以上、中間沒標點的行：列出每個語意新句開頭的 2～4 個字，照順序",
+          "cover": "疊在畫面上的透明動畫" if hf else "會蓋住整個畫面", "more": "\nA12|原文|vs|左邊|左邊補充|右邊|右邊補充　　A12|原文|title|段落大標|副標" if hf else "",
           "cut": "：這支已經剪好，不要用 - 和 +" if nocut else "（刪口誤重講只留最好的一次、贅詞、卡住、離題、拍攝對話；語意和語氣要完整，寧可少刪）",
           "ncard": max(4, min(25, round(mins * (5 if short else 1.8)))), "nmot": max(2, min(10, round(mins * .8))), "nq": max(5, min(30, round(mins * (7 if short else 1.8)))), "anims": anim_list() if "pick" in secs else "",
           "stys": " ".join(STY), "sfxs": snd_text(snd_list(work, sounds or [])) if "pick" in secs else "", "looks": " ".join(LOOK), "moods": " ".join(ST.MOODS)}

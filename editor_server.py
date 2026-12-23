@@ -441,7 +441,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -479,6 +479,11 @@ def run_studio(what):
             w_, h_ = clips[0].get("w") or 16, clips[0].get("h") or 9
             T_ = FX.tops(job.get("brand"), WORK, movie_kind(), w_ / h_)
             hit = [p for p in ST0._read(os.path.join(WORK, "placements.json"), []) if p.get("source") != "removed" and p.get("c") is not None and FX.clear(T_, p) is not None]
+            if w_ < h_:
+                import safe
+                bad = [p for p in ST0._read(os.path.join(WORK, "placements.json"), []) if p.get("source") != "removed" and p.get("c") is not None and p.get("x") is not None and safe.out(p["x"], p["y"], p["w"])]
+                if bad:
+                    r.insert(0, {"lv": "warn", "msg": f"{len(bad)} 張圖超出短影音的安全範圍，會被平台的按鈕或文字蓋住", "c": bad[0]["c"], "t": bad[0]["t"], "fix": "dodge"})
             if hit:
                 r.insert(0, {"lv": "warn", "msg": f"{len(hit)} 張圖和角落的固定圖示疊在一起", "c": hit[0]["c"], "t": hit[0]["t"], "fix": "dodge"})
             ST._write(os.path.join(WORK, "precheck.json"), {"items": r, "time": time.strftime("%m-%d %H:%M")})
@@ -839,8 +844,10 @@ class H(http.server.BaseHTTPRequestHandler):
             edl = json.load(open(EDL, encoding="utf-8")) if os.path.exists(EDL) else {}
             sp = R.final_spans(phrases, clips, WORK, {**edl, "nocut": NOCUT()})
             ch = SB.apply_overrides(SB.chunks(ph2, job, st.get("max_chars_per_line", 16), sp, SB.breaks(WORK)), WORK)
+            for x_ in ch:
+                x_["k"] = SB.fit(x_["text"], kind, st)
             self._json({"on": job.get("subtitles", True), "kind": kind, "lines": ch,
-                        "style": {"size": st.get("font_size"), "x": (st.get("position") or {}).get("x"),
+                        "style": {"size": st.get("font_size", 64) / SB.LINE, "x": (st.get("position") or {}).get("x"),
                                   "y": (st.get("position") or {}).get("y")}})
         elif path == "/api/marks":
             try:

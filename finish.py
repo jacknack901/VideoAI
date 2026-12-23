@@ -18,6 +18,7 @@ import cards
 import beauty  # noqa: E402
 import color  # noqa: E402
 import onejob  # noqa: E402
+import safe  # noqa: E402
 import studio as ST  # noqa: E402
 
 FF, FP = shutil.which("ffmpeg"), shutil.which("ffprobe")
@@ -193,8 +194,8 @@ def default_box(typ, mode, vertical):
     if typ == "cut":
         if mode == "full":
             return {"x": .2, "y": .08, "w": .6}
-        return {"x": .19, "y": .14, "w": .62} if vertical else {"x": .56, "y": .1, "w": .4}
-    return {"x": .15, "y": .16, "w": .7} if vertical else {"x": .59, "y": .1, "w": .38}
+        return {"x": .16, "y": .185, "w": .6} if vertical else {"x": .56, "y": .1, "w": .4}
+    return {"x": .13, "y": .185, "w": .66} if vertical else {"x": .59, "y": .1, "w": .38}
 
 
 def mark_box(pos, pct):
@@ -298,7 +299,7 @@ def text_card_png(text, style, W, H, vertical, path, scale=1.0):
     fp = os.path.join(BASE, "fonts", "MantouSans-Regular.ttf")
     from PIL import ImageFont
     px = int(((W * 0.12) if vertical else (H * 0.10)) * max(0.3, min(4.0, scale or 1.0)))
-    maxw = int(W * 0.88)
+    maxw = int(W * (safe.CW if vertical else 0.88))
     if style in cards.STYLES:
         cards.draw(text, style, px, maxw).save(path)
         return path
@@ -513,7 +514,7 @@ def main():
     if sfx or txt:
         print(f"  標記：音效 {len(sfx)} 個、字卡 {len(txt)} 個", flush=True)
     if short and short.get("show_title") and short.get("title"):
-        txt.append((0.0, sum(e - s for _, s, e in spans), short["title"], "c_yellow", {"cx": .5, "cy": .11, "s": .82},
+        txt.append((0.0, sum(e - s for _, s, e in spans), short["title"], "c_yellow", {"cx": .5, "cy": .23, "s": .72},
                     {"anim_in": "pop", "anim_out": "none"}))
     for k, (st, d, text, sty, tf, m) in enumerate(txt):
         png = text_card_png(text, sty, W, H, vertical, os.path.join(work, f"_card{k}.png"), (tf or {}).get("s", 1.0))
@@ -542,10 +543,12 @@ def main():
         if typ == "card":                                 # text card: centre + its own size
             tb = tf or {}
             tw = iw0 // 2 * 2
-            cx, cy = W * tb.get("cx", .5), H * tb.get("cy", .17 if mode == "card" else .26)
+            cx, cy = W * tb.get("cx", .5), H * tb.get("cy", (.225 if vertical else .17) if mode == "card" else .26)
             base = ""
         else:
             box = tf or (default_box(typ, mode, vertical) if typ != "mimg" else mark_box(mode, _f))
+            if typ == "mimg" and not tf and vertical:
+                box = dict(zip("xyw", safe.box(box["x"], box["y"], box["w"], .6)))
             tw = max(16, int(W * box["w"]) // 2 * 2)
             th = tw * ih0 / max(1, iw0)
             cx, cy = W * box["x"] + tw / 2, H * box["y"] + th / 2

@@ -66,6 +66,15 @@ T = {
     "focus": ("對焦框", (900, 640), 2.8, [("text", "文字", "注意這裡")], (.34, .18, .32), (.2, .28, .6)),
     "tape": ("封鎖線", (1920, 440), 3.0, [("text", "文字", "注意盜版")], (0, .3, 1), (0, .36, 1)),
 }
+def _safe():
+    """直式的位置放進短影音安全範圍（滿版的不動，它們的字本來就在中間）"""
+    import safe
+    for k, (n, s, d, f, h, v) in T.items():
+        if v[2] < 1:
+            T[k] = (n, s, d, f, h, safe.box(*v, s[1] / s[0]))
+
+
+_safe()
 PRO = ("slab", "rise", "film", "halves", "swipe", "chap", "topn", "hang", "sale", "slot", "trend", "donut", "poll", "stars", "steps", "check", "quote", "memo", "find", "push", "spec", "pin", "focus", "tape")
 SRC = ("anim.css", "anim.js", "anim_pro.js", "gsap.min.js")
 FONTS = ("MantouSans-Regular.ttf", "NotoSansTC-Black.otf", "NotoSerifTC-Black.ttf", "Iansui-Regular.ttf", "Anton-Regular.ttf")

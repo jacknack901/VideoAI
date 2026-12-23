@@ -9,6 +9,7 @@ import shutil
 import threading
 import time
 
+import safe
 import studio as ST
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -95,7 +96,8 @@ def active(name, work, kind, brand=None):
 
 def overlay(x, W, H):
     """→ (縮放, overlay 的位置)"""
-    m, n = round(W * x["mx"]), round(W * x["my"])
+    mx, my = safe.edge(x["pos"], x["mx"], x["my"]) if H > W else (x["mx"], x["my"])      # 直式要避開平台的按鈕
+    m, n = round(W * mx), round(W * my)
     v, h = x["pos"].split("_")
     return f"scale={max(2, round(W * x['w']))}:-1", f"{m if h == 'left' else f'W-w-{m}'}:{n if v == 'top' else f'H-h-{n}'}"
 
@@ -116,8 +118,13 @@ def state(name, work, kind):
 # ------------------------------------------------------------------ 不要蓋到別的圖
 def tops(name, work, kind, k):
     """上面兩個角落的圖示占的範圍 → [(左, 右, 下緣)]，都是畫面的比例。k 是畫面寬除以高"""
-    return [((x["mx"] if x["pos"].endswith("left") else 1 - x["mx"] - x["w"]), (x["mx"] + x["w"] if x["pos"].endswith("left") else 1 - x["mx"]), (x["my"] + x["w"] * x["ar"]) * k)
-            for x in state(name, work, kind)["items"] if x["pos"].startswith("top") and kind in x["show"] and not x["off"]]
+    out = []
+    for x in state(name, work, kind)["items"]:
+        if x["pos"].startswith("top") and kind in x["show"] and not x["off"]:
+            mx, my = safe.edge(x["pos"], x["mx"], x["my"]) if k < 1 else (x["mx"], x["my"])
+            left = x["pos"].endswith("left")
+            out.append((mx if left else 1 - mx - x["w"], mx + x["w"] if left else 1 - mx, (my + x["w"] * x["ar"]) * k))
+    return out
 
 
 def clear(T, b):

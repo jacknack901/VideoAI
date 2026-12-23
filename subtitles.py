@@ -21,7 +21,34 @@ KEY_RX = re.compile(r"\d|[零一二兩三四五六七八九十百千萬]+(元|�
 
 def style_for(kind):
     st = json.load(open(os.path.join(BASE, "config", "style_profile.json"), encoding="utf-8"))
-    return st.get(kind, {}).get("subtitle", {})
+    s = st.get(kind, {}).get("subtitle", {})
+    if kind == "short":                                       # 短影音：字寬是畫面寬的 6.5%，一行最多 10 個字，放在平台按鈕的上方。要調大小就在設定檔加 size_pct（6～7 之間最適合）
+        s = {**s, "font_size": round(1080 * min(12, max(3, float(s.get("size_pct") or 6.5))) / 100 * LINE, 1), "max_chars_per_line": min(10, int(s.get("max_chars") or 10)), "position": {"x": 540, "y": 1185}}
+    return s
+
+
+LINE = 1.448                                                  # 字幕引擎的字級是整行高度，饅頭黑體的字寬＝字級÷1.448。預覽也要除，兩邊才一樣大
+_FT = {}
+
+
+def width(text):
+    """一行字有幾個字寬（英文、數字比較窄）"""
+    if "f" not in _FT:
+        try:
+            from PIL import ImageFont
+            _FT["f"] = ImageFont.truetype(os.path.join(BASE, "fonts", "MantouSans-Regular.ttf"), 100)
+        except Exception:  # noqa: BLE001
+            _FT["f"] = None
+    return _FT["f"].getlength(text) / 100 if _FT["f"] else sum(1 if ord(c) > 255 else .6 for c in text)
+
+
+def fit(text, kind, s=None):
+    """一定只有一行：太寬就把這一行縮小。→ 縮放比例"""
+    import safe
+    s = s or style_for(kind)
+    pw = 1080 if kind == "short" else 1920
+    room = pw * (safe.CW if kind == "short" else .94) - 2 * (s.get("outline") or {}).get("width", 4) - 4
+    return round(min(1.0, room / max(1, width(text) * s.get("font_size", 64) / LINE)), 3)
 
 
 def key_terms(job):
@@ -111,6 +138,57 @@ def _word_edges(txt):
         pos += len(tok)
         edges.add(pos)
     return edges
+
+
+# ---- 短影音斷句：一行只有幾個字，斷在哪裡更重要，多看詞性
+END_BAD = {"d", "p", "c", "u", "uj", "ad", "zg"}            # 副詞、介詞、連接詞放在行尾，句子會懸著
+ONE_BAD = set("很蠻滿超太最更較也都又再才就只還但而且並或及與跟和把被給讓對從向往以用為當比每各某第前近約共")
+TAIL_BAD = ("這麼", "那麼", "多麼", "有點", "有一點", "一點點的", "好像", "可能", "應該", "幾乎", "已經", "一定", "突然", "大約", "差不多", "尤其", "直接", "之後的", "如果", "雖然", "因為", "所以", "但是", "可是", "然後", "而且", "就是", "或者", "包括", "關於", "相信", "覺得", "知道", "想到", "看到", "跟大家", "給大家", "還有", "其實", "那這", "這一", "那一", "要是", "話在", "是在", "真的是", "算是")
+HEAD_GOOD = ("但", "不過", "雖然", "因為", "所以", "然後", "而且", "如果", "就是", "那", "其實", "像", "或者", "沒有", "真的", "是真的", "我", "你", "他", "它", "她", "這", "每", "想不到", "尤其", "可以", "換算", "大約", "台幣", "折")
+
+
+def _tags(text):
+    """→ (每個位置結束的詞的詞性, 每個位置開始的詞的詞性)"""
+    if not _JB["mod"]:
+        return {}, {}
+    import jieba.posseg as pg
+    if _JB.get("cc"):
+        t = _JB["cc"].convert(text)
+        text = t if len(t) == len(text) else text
+    a, b, pos = {}, {}, 0
+    for x in pg.cut(text):
+        b[pos] = x.flag
+        pos += len(x.word)
+        a[pos] = x.flag
+    return a, b
+
+
+def _short_cost(ca, cb, ta, tb, gap):
+    """在 ca 和 cb 中間換行，短影音要另外加減多少"""
+    c = 0.0
+    if any(ca.endswith(x) for x in TAIL_BAD):
+        c += 12
+    if ca[-1:] in END_PARTICLES:                                     # 吧、喔、嘛…後面就是新的一句
+        c -= 5
+    if ca[-1:] in ONE_BAD:
+        c += 9
+    elif ta in END_BAD:
+        c += 5
+    if ta == "m" and not ca[-1:].isdigit() or ca[-1:].isdigit():       # 數字後面要接單位
+        c += 8
+    if re.search(r"(年|月)$", ca) and re.match(r"\d", cb):              # 2026年10月｜24號
+        c += 7 if ca.endswith("月") else 3
+    if ta in ("v", "vn") and tb in ("n", "nr", "nz", "nt", "ns", "a", "m", "l") and gap < .25:      # 動詞和受詞盡量在一起
+        c += 3
+    if ta in ("a", "b", "r") and tb in ("n", "nz", "nr", "q") and gap < .25:
+        c += 4
+    if tb in ("uj", "ul", "uz", "ud", "ug", "y", "q"):
+        c += 6
+    if any(cb.startswith(x) for x in HEAD_GOOD):
+        c -= 2.5
+    if ca.endswith("的") and gap > .15:                              # 「…上市的」說完有停一下，是正常的句尾
+        c -= 6
+    return c
 
 
 def _clean(t):
@@ -219,6 +297,9 @@ def _segment_new(ws, max_chars, target, glue=frozenset()):
         acc += len(t)
         cum.append(acc)
 
+    tight = max_chars <= 12
+    ta, tb = _tags("".join(txt)) if tight else ({}, {})
+
     def brk_cost(i):           # cost of breaking AFTER word i
         if i == n - 1:
             return 0.0
@@ -250,6 +331,8 @@ def _segment_new(ws, max_chars, target, glue=frozenset()):
             c += 30                     # 36 | 500元 → keep numbers together
         if ca[-1:].isascii() and ca[-1:].isalpha() and cb[:1].isascii() and cb[:1].isalnum():
             c += 15
+        if tight:
+            c += _short_cost(ca, cb, ta.get(cum[i], ""), tb.get(cum[i], ""), gap)
         return c
     bc = [brk_cost(i) for i in range(n)]
     INF = 1e18
@@ -425,6 +508,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if b - a < 0.1:
             continue
         txt = it["text"].replace("{", "(").replace("}", ")")
-        lines.append(f"Dialogue: 0,{ts(a)},{ts(b)},{'Key' if it['key'] else 'Sub'},,0,0,0,,{{\\an5\\pos({x},{y})}}{txt}\n")
+        k = fit(txt, kind, s)
+        big = f"\\fs{size * k:.1f}" if k < 1 else ""
+        lines.append(f"Dialogue: 0,{ts(a)},{ts(b)},{'Key' if it['key'] else 'Sub'},,0,0,0,,{{\\an5\\pos({x},{y}){big}}}{txt}\n")
     open(path, "w", encoding="utf-8-sig").writelines(lines)
     return len(ev)

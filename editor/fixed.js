@@ -1,22 +1,31 @@
 // 素材 → 固定圖示：一直放在角落的 Logo、帳號、店名（後端 fixed.py）
 let FI = null, fiSel = '', fiT = {}, fiDrag = null, fiPick = false, fiBusy = ''; const FI_POS = [['top_left', '左上'], ['top_right', '右上'], ['bottom_left', '左下'], ['bottom_right', '右下']];
 const FI_E = .01, fiFit = x => ({ w: +(Math.min(.15, .05 / x.ar) * (v.videoHeight > v.videoWidth ? 1.8 : 1)).toFixed(4), mx: FI_E, my: FI_E });      // 建議大小和離邊，和 fixed.size 一樣
+// 短影音安全範圍（和 safe.py 一樣）：上下左右會被平台的按鈕、說明文字蓋住。S 是字幕上緣
+const SAFE = { L: 120 / 1080, R: 1 - 192 / 1080, T: 288 / 1920, B: 1 - 672 / 1920, S: .575 }, isV = () => v.videoHeight > v.videoWidth;
+function safeBox(b, ar) { const w = Math.min(b.w, SAFE.R - SAFE.L, (SAFE.S - SAFE.T) / (ar * 9 / 16)), h = w * ar * 9 / 16; return { x: Math.min(Math.max(b.x, SAFE.L), SAFE.R - w), y: Math.min(Math.max(b.y, SAFE.T), SAFE.S - h), w }; }
+const safeOut = b => isV() && b.x != null && b.w < .95 && (b.x < SAFE.L - .01 || b.x + b.w > SAFE.R + .01 || b.y < SAFE.T - .01 || b.y > SAFE.B);
+const safeEdge = x => { if (!isV()) return [x.mx, x.my]; const [a, h] = x.pos.split('_'); return [Math.max(x.mx, h === 'left' ? SAFE.L : 1 - SAFE.R), Math.max(x.my, (a === 'top' ? SAFE.T : 1 - SAFE.B) * 16 / 9)]; };
 const fiOn = () => CUR === 'assets' && AVIEW === 'fix', fiUrl = x => `/fixedfile?id=${x.id}&v=${x.v}_${encodeURIComponent(x.f)}`, fiShown = x => FI && x.show.includes(FI.kind) && !x.off;
 $('#ovlI').insertAdjacentHTML('afterend', '<div id="fixL"></div>');
 // 上面兩個角落的圖示占的範圍；素材蓋到就往下移（和 fixed.tops、fixed.clear 一樣）
-const fiTops = () => { const k = (v.videoWidth || 16) / (v.videoHeight || 9); return (FI ? FI.items : []).filter(x => fiShown(x) && x.pos.startsWith('top')).map(x => { const L = x.pos.endsWith('left'); return [L ? x.mx : 1 - x.mx - x.w, L ? x.mx + x.w : 1 - x.mx, (x.my + x.w * x.ar) * k]; }); };
+const fiTops = () => { const k = (v.videoWidth || 16) / (v.videoHeight || 9); return (FI ? FI.items : []).filter(x => fiShown(x) && x.pos.startsWith('top')).map(x => { const L = x.pos.endsWith('left'), [mx, my] = safeEdge(x); return [L ? mx : 1 - mx - x.w, L ? mx + x.w : 1 - mx, (my + x.w * x.ar) * k]; }); };
 function fiClear(b) { if (b.x == null || b.w > .6) return null; const low = Math.max(0, ...fiTops().filter(t => b.y < t[2] - .005 && Math.min(b.x + b.w, t[1]) - Math.max(b.x, t[0]) > .25 * (t[1] - t[0])).map(t => t[2])); return low ? +(low + .015).toFixed(4) : null; }
 async function fiDodge() {
-  const L = A.placements.map(p => [p, fiClear(p)]).filter(x => x[1] !== null).map(([p, y]) => [clone(p), { ...clone(p), y }]); if (!L.length) return toast('沒有疊在一起的圖了');
-  const go = async i => { for (const x of L) await post2('/api/placement_set', { key: x[0].key, pl: x[i] }); await loadAssets(); ovlKey = null; tlSig = ''; renderInsp(); }; await go(1); pushAction('移開疊在一起的圖', () => go(0), () => go(1)); toast(`移開了 ${L.length} 張，按 Ctrl+Z 可以復原`); fiDraw();
+  const L = A.placements.map(p => { const q = clone(p); if (safeOut(q)) Object.assign(q, safeBox(q, (e => e && e.naturalWidth ? e.naturalHeight / e.naturalWidth : .8)(document.querySelector(`#ovl [data-id="${p.key}"] img`)))); const y = fiClear(q); if (y !== null) q.y = y; return [clone(p), q]; }).filter(x => x[0].x !== x[1].x || x[0].y !== x[1].y || x[0].w !== x[1].w); if (!L.length) return toast('都在正常的位置了');
+  const go = async i => { for (const x of L) await post2('/api/placement_set', { key: x[0].key, pl: x[i] }); await loadAssets(); ovlKey = null; tlSig = ''; renderInsp(); }; await go(1); pushAction('移到正常位置', () => go(0), () => go(1)); toast(`移開了 ${L.length} 張，按 Ctrl+Z 可以復原`); fiDraw();
 }
 document.addEventListener('click', async e => { const b = e.target.closest('[data-dodge]'); if (!b) return; e.preventDefault(); await fiDodge(); const r = b.closest('.chkl > div'); if (r) r.remove(); });
 async function fiLoad() { const r = await jget('/api/fixed').catch(() => null); FI = r || { old: true, items: [] }; fiStage(); fiDraw(); }
 // 位置：哪個角落＋離邊多遠，都是畫面寬度的比例（和 fixed.overlay 一樣）
-function fiCss(x) { const [a, b] = x.pos.split('_'), k = (v.videoWidth || 16) / (v.videoHeight || 9); return `${b}:${x.mx * 100}%;${a}:${x.my * k * 100}%;width:${x.w * 100}%;opacity:${x.op}`; }
+function fiCss(x) { const [a, b] = x.pos.split('_'), k = (v.videoWidth || 16) / (v.videoHeight || 9), [mx, my] = safeEdge(x); return `${b}:${mx * 100}%;${a}:${my * k * 100}%;width:${x.w * 100}%;opacity:${x.op}`; }
 function fiStage() { if (fiDrag) return; $('#fixL').innerHTML = (FI ? FI.items : []).filter(fiShown).map(x => `<div class="fi ${x.pos} ${x.id === fiSel ? 'on' : ''}" data-fi="${x.id}" style="${fiCss(x)}"><img src="${fiUrl(x)}" draggable="false"><i></i></div>`).join(''); }
 v.addEventListener('loadedmetadata', fiStage);
-setInterval(() => { const L = $('#fixL'), hide = !!insAt(); if (L.hidden !== hide) L.hidden = hide; L.classList.toggle('ed2', fiOn() && v.paused); }, 150);
+// 直式影片暫停時，把會被平台蓋住的地方變暗（輸出不會有）
+$('#fixL').insertAdjacentHTML('afterend', `<div id="safeG" hidden><i style="left:0;right:0;top:0;height:${SAFE.T * 100}%"></i><i style="left:0;right:0;bottom:0;height:${(1 - SAFE.B) * 100}%"></i><i style="left:0;width:${SAFE.L * 100}%;top:${SAFE.T * 100}%;height:${(SAFE.B - SAFE.T) * 100}%"></i><i style="right:0;width:${(1 - SAFE.R) * 100}%;top:${SAFE.T * 100}%;height:${(SAFE.B - SAFE.T) * 100}%"></i></div>`);
+let safeOn = true; try { safeOn = localStorage.safeOn !== '0'; } catch (e) { }
+$('#subOn').closest('label').insertAdjacentHTML('afterend', `<span id="safeT" hidden>安全區</span><label class="chk" id="safeL" hidden><input type="checkbox" id="safeC" ${safeOn ? 'checked' : ''}> 暫停時顯示</label>`); $('#safeC').onchange = e => { safeOn = e.target.checked; try { localStorage.safeOn = safeOn ? '1' : '0'; } catch (x) { } };
+setInterval(() => { const g = $('#safeG'), h = !(isV() && v.paused && safeOn && !insAt()); if (g.hidden !== h) g.hidden = h; $('#safeL').hidden = $('#safeT').hidden = !isV(); const L = $('#fixL'), hide = !!insAt(); if (L.hidden !== hide) L.hidden = hide; L.classList.toggle('ed2', fiOn() && v.paused); }, 150);
 const _renderAssetsF = renderAssets; renderAssets = function () { _renderAssetsF(); const P_ = $('#assetsPane'); P_.classList.toggle('fix', AVIEW === 'fix'); if (!$('#fixPane')) P_.insertAdjacentHTML('beforeend', '<div id="fixPane"></div><input type="file" id="fiF" accept="image/*" multiple hidden>'); if (AVIEW === 'fix') fiDraw(); };
 const _loadBrandF = loadBrand; loadBrand = async function () { await _loadBrandF(); fiLoad(); };
 function fiDraw() {
