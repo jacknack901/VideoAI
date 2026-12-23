@@ -117,7 +117,9 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 輸出的時間：roughcut.render 每段的格數從累計時間算（檔名的 _f 是格數），聲音另外接成 PCM 再壓，不可以改回一段一段相接，否則每剪一刀都會累積誤差，字幕和聲音越來越對不上。
 - 成品先寫成 output\_輸出中_*.mp4，做好才換名。輸出進度印「進度 N% 說明」（onejob.Progress，每一步占多少在 finish.py 的 pro），介面只看這行。新增會跑很久的步驟一定要加進去，不然進度條會停住，使用者以為當掉。
 - 輸出時開的 ffmpeg 都要接 stdin=DEVNULL，並且要有時間上限或「多久沒動就停」。顯示卡編碼失敗或停住會自動改用 CPU。美顏用好幾個程式一起算（beauty.render），3 分鐘沒動會重開，還不行的段落用原本的畫面。
-- 原片格數比成品多時，主體一開始就切成成品的格數（bfps）。
+- 原片格數比成品多時，主體一開始就切成成品的格數（bfps）。主體最多切到原片的大小，要放大是最後合成時才放。
+- 輸出規格在 config\output.json（size 4k/1080/auto、fps 60/30/auto，全部影片共用），讀 studio.out_size()，不要另外寫死 1080 或 30。沒選過是 auto：照品牌的 canvas、fps。站長這台是 4K 60。
+- beauty.paint 直接改 YUV：上色在 512 格以內算「差多少」再加回去，4K 才不會慢。
 - 工作台刪除影片是搬到 projects\_已刪除。
 - 介面不要用表情符號，圖示用 IC 的線條圖。黃色只給主要按鈕、選到的東西和播放頭。動畫清單的分類在 ai.js 的 ANC，新動畫要加進去。
 - 短影音字幕規則在 subtitles.style_for("short")：字寬 6.5%、最多 10 字、一行；fit 會縮小太寬的那一行（字幕行的 k）。libass 的字級要除以 subtitles.LINE 才等於網頁的字級。

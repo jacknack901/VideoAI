@@ -274,8 +274,9 @@ def make(src, out, mode, say=print):
     w0, h0, fps, dur = probe(src)
     if dur > MAX_SEC + 1:
         raise RuntimeError(f"這支有 {dur / 60:.1f} 分鐘，去背最多 {MAX_SEC // 60} 分鐘。先用「長影片選片段」切短再去背")
+    import studio as ST
     k = min(1.0, 1080 / min(w0, h0))
-    w, h, fps = int(w0 * k) // 2 * 2, int(h0 * k) // 2 * 2, min(fps, 30.0)
+    w, h, fps = int(w0 * k) // 2 * 2, int(h0 * k) // 2 * 2, min(fps, 60.0 if ST.out_size()[1] >= 50 else 30.0)
     if mode == "auto":
         say("看一下是哪一種背景…")
         mode = pick_mode(src, dur)

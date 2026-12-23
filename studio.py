@@ -207,6 +207,30 @@ def context(job_path):
 
 
 # ------------------------------------------------------------------ 本機 AI
+OUTPUT = os.path.join(BASE, "config", "output.json")
+SIZE_ZH, FPS_ZH = {"4k": "4K", "1080": "1080p", "auto": "照品牌設定"}, {"60": "60 格", "30": "30 格", "auto": "照品牌設定"}
+
+
+def out_spec():
+    """輸出規格：全部影片共用。4k 是短邊 2160。沒選過就照品牌和影片類型的設定"""
+    d = _read(OUTPUT, {})
+    return {"size": d["size"] if d.get("size") in SIZE_ZH else "auto", "fps": d["fps"] if d.get("fps") in FPS_ZH else "auto"}
+
+
+def set_out_spec(b):
+    d = out_spec()
+    d.update({k: str(b[k]) for k in ("size", "fps") if k in b})
+    _write(OUTPUT, d)
+    return out_spec()
+
+
+def out_size(cfg=None, clip=None):
+    """→ (短邊幾像素, 一秒幾格)"""
+    o, cfg, clip = out_spec(), cfg or {}, clip or {}
+    s = {"4k": 2160, "1080": 1080}.get(o["size"]) or (min(cfg["canvas"]) if cfg.get("canvas") else min(clip.get("w") or 1080, clip.get("h") or 1080))
+    return s, int(o["fps"]) if o["fps"] != "auto" else (cfg.get("fps") or round(clip.get("fps") or 30))
+
+
 def ai_ok():
     import proofread
     return proofread.ollama_ok()
@@ -745,10 +769,11 @@ def qc(path, expect=None, spans=None, intro=0.0, vertical=None, quiet=()):
     if not vs or not au:
         add(False, "成品缺少" + ("畫面" if not vs else "聲音"))
         return {"items": items, "file": path, "dur": dur}
-    cmd = [FF, "-hide_banner", "-nostats", "-i", path, "-vf", "scale=320:-2,blackdetect=d=0.5:pix_th=0.08", "-af",
+    cmd = [FF, "-hide_banner", "-nostats", "-hwaccel", "auto", "-i", path, "-vf", "scale=320:-2,blackdetect=d=0.5:pix_th=0.08", "-af",
            "ebur128=peak=true,silencedetect=n=-48dB:d=1.5", "-f", "null", "-"]
     log = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
-    add(True, f"畫面 {vs['width']}×{vs['height']}，長度 {int(dur // 60)}:{int(dur % 60):02d}")
+    a_, b_ = (vs.get("avg_frame_rate") or "0/1").split("/")
+    add(True, f"畫面 {vs['width']}×{vs['height']}，一秒 {float(a_) / max(1, float(b_)):.0f} 格，長度 {int(dur // 60)}:{int(dur % 60):02d}")
     if vertical is not None and (vs["height"] > vs["width"]) != vertical:
         add(False, "直式／橫式不對")
     if expect and abs(dur - expect) > max(1.0, expect * .01):

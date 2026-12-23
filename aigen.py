@@ -219,10 +219,11 @@ def hf_make(kind, p, sec):
     if not cmd:
         raise RuntimeError("HyperFrames 還沒有安裝")
     c = ST._read(os.path.join(CTX["work"], "clips.json"), [{}])[0]
-    k = 1.5 if min(c.get("w") or 0, c.get("h") or 0) > 1500 and kind != "confetti" else 1.0      # 4K 影片算大張一點才清楚
+    side, fps = ST.out_size(None, c)
+    k = 1.0 if kind == "confetti" else 2.0 if side >= 2000 else 1.5 if min(c.get("w") or 0, c.get("h") or 0) > 1500 else 1.0      # 4K 要算大張才清楚
     d = os.path.join(CTX["work"], "motion")
     os.makedirs(d, exist_ok=True)
-    fp = hyper.render(cmd, kind, p, sec, os.path.join(d, f"hf_{kind}_{new_id()}.webm"), k)
+    fp = hyper.render(cmd, kind, p, sec, os.path.join(d, f"hf_{kind}_{new_id()}.webm"), k, 60 if fps >= 50 else 30)
     first = next((str(p.get(a) or "") for a, _, _ in hyper.T[kind][3] if p.get(a)), "")
     a = AS.add_file(CTX["proj"], fp, f"{hyper.T[kind][0]} {first}"[:24], "broll")
     patch_asset(a["key"], motion=True, alpha=True, hf={"kind": kind, "p": hyper.clean(kind, p), "sec": sec})
@@ -462,7 +463,7 @@ def do_own(j, p, say):
     say("從原檔切片段…")
     out = unique(adir(), "own_" + (p.get("name") or new_id()), ".mp4")
     run("-ss", f"{s:.3f}", "-i", c["path"], "-t", f"{e - s:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
-        "-vf", "fps=30,scale=" + ("1080:-2" if (c.get("h") or 0) > (c.get("w") or 0) else "-2:1080") + ",setsar=1,format=yuv420p",
+        "-vf", "setsar=1,format=yuv420p",
         "-c:v", "libx264", "-preset", "medium", "-crf", "12", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", out)
     return {"file": os.path.basename(out)}
 

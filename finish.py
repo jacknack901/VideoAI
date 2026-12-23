@@ -431,10 +431,10 @@ def main():
 
     # 2) body at target resolution
     src_short = min(clips[0]["w"], clips[0]["h"])
-    canvas = cfg.get("canvas")
-    short_side = 1080 if preview or short else (min(canvas) if canvas else src_short)
+    want, want_fps = ST.out_size(cfg, clips[0])
+    short_side = 1080 if preview else want
     W, H = (short_side, short_side * 16 // 9) if vertical else (short_side * 16 // 9, short_side)
-    fps = 30 if preview else (cfg.get("fps") or round(clips[0]["fps"]))
+    fps = 30 if preview else want_fps
     bfps = min(clips[0]["fps"] or fps, fps)                  # 原片格數比成品多時，一開始就切成成品的格數，不用白算一倍
     long_ = sum(e - s for _, s, e in spans)
     free = shutil.disk_usage(proj).free / 1e9
@@ -443,9 +443,13 @@ def main():
         sys.exit(1)
     pro = onejob.Progress([("cut", 12)] + ([("face", 55)] if beauty.active(studio["beauty"]) else []) + [("out", 30), ("check", 3)])
     # 下面算時間都用 bfps：                      # 主體是原片的格數（roughcut.render）；成品可以不一樣，例如 60 格的原片輸出 30 格，算時間一定要用這個
-    print(f"[1/2] 輸出主體影片 {W}x{H}…", flush=True)
+    print(f"[1/2] 輸出主體影片 {W}x{H}，一秒 {fps} 格…", flush=True)
+    small = [t for t in ((f"{src_short}p 放大的" if src_short < short_side * .7 else ""), (f"一秒 {clips[0]['fps']:.0f} 格，畫面會補成 {fps} 格，動作不會變得更順" if clips[0]["fps"] < fps * .9 else "")) if t]
+    if small:
+        print("  原片是 " + "，".join(small), flush=True)
     reframe = bool(short) and not src_vertical
     body_h = (H if short.get("frame") != "blur" else W) if reframe else short_side      # 橫式裁成直式要用高的那邊，畫質才夠
+    body_h = min(body_h, src_short // 2 * 2)                  # 主體最多切到原片的大小，要放大最後再放，不用白算
     post = None
     if beauty.active(studio["beauty"]):
         print("  美顏：" + "、".join(f"{v[0]} {studio['beauty'][k]}" for k, v in beauty.KEYS.items() if studio["beauty"][k]), flush=True)
@@ -502,7 +506,7 @@ def main():
         chain = "[rfout]null"
         layers = [(*l_[:6], None, {k: v for k, v in l_[7].items() if k not in ("x", "y", "w")}) for l_ in layers]   # 橫式的位置不適合直式 → 用直式預設
     else:
-        chain = f"[{b}:v]settb=1/90000,setpts=N/{bfps}/TB,scale={W}:{H},setsar=1,fps={fps},format=yuv420p"
+        chain = f"[{b}:v]settb=1/90000,setpts=N/{bfps}/TB,scale={W}:{H}:flags=lanczos,setsar=1,fps={fps},format=yuv420p"
     if color.active(studio["look"], studio["adj"]):
         color.write_cube(os.path.join(work, "_look.cube"), studio["look"], studio["adj"])
         chain += "," + color.lut_filter("_look.cube")           # ffmpeg 在 work 裡執行，用檔名就好，不怕路徑有特殊字

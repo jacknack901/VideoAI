@@ -780,7 +780,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 "proof": {"has_ai": bool(corr.get("ai_time")), "ai_time": corr.get("ai_time"),
                           "available": None},
                 "title": job.get("title", ""), "nocut": NOCUT(), "subtitles": job.get("subtitles", True), "proxy": PROXY or {"offsets": EST_OFFSETS, "total": EST_TOTAL},
-                "proxy_ready": PROXY is not None, "outputs": output_state(),
+                "proxy_ready": PROXY is not None, "outputs": output_state(), "spec": {**ST0.out_spec(), "sizes": ST0.SIZE_ZH, "fpss": ST0.FPS_ZH},
                 "insert_after": ins, **{k: (json.load(open(EDL, encoding="utf-8")).get(k, []) if os.path.exists(EDL) else []) for k in ("extra", "cuts", "splits")},
                 "phrases": [{"id": p["id"], "c": p["c"], "why": p.get("why", ""), "flag": p.get("flag", ""),
                              "auto": p.get("why", "") if p["status"] == "D" else "",
@@ -1488,6 +1488,8 @@ class H(http.server.BaseHTTPRequestHandler):
             ov[body["id"]] = o
             dump_json(ov, sp)
             return self._json({"ok": True})
+        if path == "/api/out_spec":
+            return self._json(ST0.set_out_spec(body))
         if path == "/api/claude_set":
             return self._json(fresh("claude_call").set_conf(body))
         if path in ("/api/claude_install", "/api/claude_login", "/api/claude_pick"):

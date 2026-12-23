@@ -1071,7 +1071,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
                 sec = max(1.0, min(8.0, num(o["f"][2]) or (o.get("ex") or {}).get("sec") or 3.5))
                 d = os.path.join(work, "motion")
                 os.makedirs(d, exist_ok=True)
-                fp = eyes.film(o["html"], *((1080, 1920) if vert else (1920, 1080)), sec, os.path.join(d, f"cl_{seq}{i}.webm"), ST.FF)
+                fp = eyes.film(o["html"], *((1080, 1920) if vert else (1920, 1080)), sec, os.path.join(d, f"cl_{seq}{i}.webm"), ST.FF, *((60, 2.0) if ST.out_size()[0] >= 2000 else (30, 1.0)))
                 with open(fp[:-5] + ".html", "w", encoding="utf-8") as f:
                     f.write(o["html"])
                 a = AS.add_file(proj, fp, o["f"][1][:24], "broll")

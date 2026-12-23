@@ -465,11 +465,12 @@ def shade(im, X, Y, M, m, A, B, L, sk, P, w, iris):
     return c0 + (c - c0) * w if w < 1 else c
 
 
-def paint(im, x0, y0, H, f, P):
-    """im：這張臉附近的畫面（float32 rgb 0~1），左上角在 (x0,y0)，H 是整張畫面高度。回傳處理好的"""
+def paint(Y, U, V, x0, y0, H, f, P):
+    """這張臉附近的 yuv420p 畫面（Y 全尺寸、U V 一半），左上角在 (x0,y0)，H 是整張畫面高度。直接改在上面。
+    磨皮和上色在 512 格以內算好「差多少」再加回原畫面，所以 4K 只比 1080p 多一點點時間，細節也都是原本的"""
     import cv2
     p, sk, w = f
-    h_, w_ = im.shape[:2]
+    h_, w_ = Y.shape[:2]
     p = p.astype(np.float64) * H
     ec, S, r, d, e1, e2 = axes(p)
     grid = lambda a, b: np.meshgrid(x0 + (np.arange(a, dtype=np.float32) + .5) * (w_ / a), y0 + (np.arange(b, dtype=np.float32) + .5) * (h_ / b))  # noqa: E731
@@ -478,14 +479,14 @@ def paint(im, x0, y0, H, f, P):
         gx, gy = grid(a, b)
         qx, qy = (gx - float(ec[0])) * (1 / S), (gy - float(ec[1])) * (1 / S)
         return qx * float(r[0]) + qy * float(r[1]), qx * float(d[0]) + qy * float(d[1])
-    out = im
     if any(P[q] for q, v in KEYS.items() if v[1] != "shape"):
-        z = min(1, 512 / max(w_, h_))                           # 大臉在 512 格算好差多少，再加回原畫面，4K 也不會慢
+        z = min(1, 512 / max(w_, h_))
         ww, wh = max(8, round(w_ * z)), max(8, round(h_ * z))
-        wk = cv2.resize(im, (ww, wh), interpolation=cv2.INTER_AREA) if z < 1 else im
+        small = lambda q: cv2.resize(q, (ww, wh), interpolation=cv2.INTER_AREA if q.shape[1] > ww else cv2.INTER_LINEAR)  # noqa: E731
+        wk = clip(cv2.transform(cv2.merge([small(Y), small(U), small(V)]).astype(np.float32), TO_RGB))
         z = min(1, Q / max(w_, h_))
         lw, lh = max(8, round(w_ * z)), max(8, round(h_ * z))
-        lo = cv2.resize(im, (lw, lh), interpolation=cv2.INTER_AREA)
+        lo = cv2.resize(wk, (lw, lh), interpolation=cv2.INTER_AREA)
         px = S * lw / w_
         bx = lambda q, k: cv2.blur(q, (2 * k + 1, 2 * k + 1), borderType=cv2.BORDER_REPLICATE)  # noqa: E731
         rad = max(1, int(round(.11 * px)))
@@ -504,35 +505,38 @@ def paint(im, x0, y0, H, f, P):
         L = (a + sk * .02) / (b + .02)[..., None]
         big = lambda q: cv2.resize(q, (ww, wh), interpolation=cv2.INTER_LINEAR) if (ww, wh) != (lw, lh) else q  # noqa: E731
         M = {q: mask(sh[q], ww, wh, T(ww, wh), S * ww / w_) for q, v in NEED.items() if not v or P[v[0]]}
-        X, Y = local(ww, wh)
+        X, Y_ = local(ww, wh)
         ir = []
         for q in ("irl", "irr"):
             c = p[IX[q]]
             ir.append((float((c[0] - ec) @ r / S), float((c[0] - ec) @ d / S), float(np.hypot(*(c[1:] - c[0]).T).mean() / S)))
-        o = shade(wk, X, Y, M, big(m), big(A), big(B), big(L), sk, P, w, ir)
-        out = o if wk is im else im + cv2.resize(o - wk, (w_, h_), interpolation=cv2.INTER_LINEAR)
+        D = cv2.transform(shade(wk, X, Y_, M, big(m), big(A), big(B), big(L), sk, P, w, ir) - wk, DELTA)
+        for q, k in zip((Y, U, V), cv2.split(D)):
+            cv2.add(q, cv2.resize(k, (q.shape[1], q.shape[0]), interpolation=cv2.INTER_LINEAR), dst=q, dtype=cv2.CV_8U)
     if any(P[q] for q, v in KEYS.items() if v[1] == "shape"):
         z = min(1, 128 / max(w_, h_))
         lw, lh = max(8, round(w_ * z)), max(8, round(h_ * z))
-        X, Y = local(lw, lh)
+        X, Y_ = local(lw, lh)
         a, b = brushes(p, P, ec, S, r, d)
-        dx, dy = push(X, Y, a) if a else (np.zeros_like(X), np.zeros_like(X))
+        dx, dy = push(X, Y_, a) if a else (np.zeros_like(X), np.zeros_like(X))
         if b:
-            q = push(X, Y, b)
+            q = push(X, Y_, b)
             dx, dy = dx + q[0], dy + q[1]
         if P["eye"]:
             for c in (e1, e2):
                 a, b = float((c - ec) @ r / S), float((c - ec) @ d / S)
-                z = np.clip(1 - ((X - a) ** 2 + (Y - b) ** 2) / .42 ** 2, 0, 1) ** 2 * (P["eye"] / 100 * .2)
-                dx, dy = dx + (X - a) * z, dy + (Y - b) * z
-        edge = (1 - sstep(.82, 1.0, np.sqrt(X ** 2 + (Y - .5) ** 2) / 2.1)) * (-S * w)          # 範圍邊緣一定不動，接縫才看不出來
+                z = np.clip(1 - ((X - a) ** 2 + (Y_ - b) ** 2) / .42 ** 2, 0, 1) ** 2 * (P["eye"] / 100 * .2)
+                dx, dy = dx + (X - a) * z, dy + (Y_ - b) * z
+        edge = (1 - sstep(.82, 1.0, np.sqrt(X ** 2 + (Y_ - .5) ** 2) / 2.1)) * (-S * w)          # 範圍邊緣一定不動，接縫才看不出來
         dx, dy = dx * edge, dy * edge
-        up = lambda q: cv2.resize(q.astype(np.float32), (w_, h_), interpolation=cv2.INTER_LINEAR)  # noqa: E731
-        mx, my = up(dx * float(r[0]) + dy * float(d[0])), up(dx * float(r[1]) + dy * float(d[1]))
-        mx += np.arange(w_, dtype=np.float32)
-        my += np.arange(h_, dtype=np.float32)[:, None]
-        out = cv2.remap((clip(out.copy() if out is im else out) * 255 + .5).astype(np.uint8), mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE).astype(np.float32) * (1 / 255)
-    return out
+        for q in (Y, U, V):
+            hh, wx = q.shape[:2]
+            kx, ky = wx / w_, hh / h_
+            up = lambda g, k_: cv2.resize((g * k_).astype(np.float32), (wx, hh), interpolation=cv2.INTER_LINEAR)  # noqa: E731, B023
+            mx, my = up(dx * float(r[0]) + dy * float(d[0]), kx), up(dx * float(r[1]) + dy * float(d[1]), ky)
+            mx += np.arange(wx, dtype=np.float32)
+            my += np.arange(hh, dtype=np.float32)[:, None]
+            q[:] = cv2.remap(q, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
 
 
 def box(f, W, H):
@@ -546,7 +550,7 @@ def box(f, W, H):
 _y, _u, _v = 1 / 219, 1 / 224, 1 / 224                         # bt709，電視範圍
 TO_RGB = np.array([[_y, 0, 1.5748 * _v, -16 * _y - 1.5748 * 128 * _v], [_y, -.18732 * _u, -.46812 * _v, -16 * _y + (.18732 + .46812) * 128 * _u], [_y, 1.8556 * _u, 0, -16 * _y - 1.8556 * 128 * _u]], np.float32)
 _w = np.array([.2126, .7152, .0722])
-TO_YUV = np.vstack([np.append(_w * 219, 16.5), np.append((np.array([0, 0, 1]) - _w) / 1.8556 * 224, 128.5), np.append((np.array([1, 0, 0]) - _w) / 1.5748 * 224, 128.5)]).astype(np.float32)
+DELTA = np.vstack([_w * 219, (np.array([0, 0, 1]) - _w) / 1.8556 * 224, (np.array([1, 0, 0]) - _w) / 1.5748 * 224]).astype(np.float32)      # RGB 差多少 → YUV 差多少
 
 
 def frame(buf, W, H, faces, P):
@@ -558,16 +562,9 @@ def frame(buf, W, H, faces, P):
         a, b, c, d = box(f, W, H)
         if c - a < 24 or d - b < 24:
             continue
-        sz = (c - a, d - b)
-        yuv = cv2.merge([Yp[b:d, a:c], *[cv2.resize(p[b // 2:d // 2, a // 2:c // 2], sz, interpolation=cv2.INTER_LINEAR) for p in (U, V)]])
-        im = clip(cv2.transform(yuv.astype(np.float32), TO_RGB))
-        o = cv2.transform(clip(paint(im, a, b, H, f, P)), TO_YUV)
-        o = o.astype(np.uint8)                                  # 係數裡已經加了 0.5，等於四捨五入；範圍不會超過 16~240
-        y, u, v = cv2.split(o)
-        Yp[b:d, a:c] = y
-        hs = (sz[0] // 2, sz[1] // 2)
-        for p, q in ((U, u), (V, v)):
-            p[b // 2:d // 2, a // 2:c // 2] = cv2.resize(q, hs, interpolation=cv2.INTER_AREA)
+        g = [q.copy() for q in (Yp[b:d, a:c], U[b // 2:d // 2, a // 2:c // 2], V[b // 2:d // 2, a // 2:c // 2])]
+        paint(*g, a, b, H, f, P)
+        Yp[b:d, a:c], U[b // 2:d // 2, a // 2:c // 2], V[b // 2:d // 2, a // 2:c // 2] = g
 
 
 # ------------------------------------------------------------------ 輸出：處理切好的片段
@@ -669,7 +666,7 @@ def render(files, spans, clips, work, beauty, enc, say=print, tick=None):
         if not any(t["s"] / FPS < t0 + e - s + .2 and (t["s"] + t["n"]) / FPS > t0 - .2 for t in r["tracks"]):
             continue
         st = os.stat(f)
-        k = hashlib.md5(repr((VER, P, os.path.basename(f), st.st_size, int(st.st_mtime), r["id"], c, s, e, enc)).encode()).hexdigest()[:16]
+        k = hashlib.md5(repr((VER, 2, P, os.path.basename(f), st.st_size, int(st.st_mtime), r["id"], c, s, e, enc)).encode()).hexdigest()[:16]
         out[i] = os.path.join(od, k + ".mp4")
         made.add(k + ".mp4")
         if not os.path.exists(out[i]):
@@ -678,7 +675,7 @@ def render(files, spans, clips, work, beauty, enc, say=print, tick=None):
     say(f"  美顏：{len(todo)} 段要處理" + (f"，{len(made) - len(todo)} 段之前做過" if len(made) > len(todo) else ""))
     total, ctx = max(1, sum(n for n, *_ in todo)), mp.get_context("spawn")
     todo.sort(key=lambda x: -x[0])                               # 長的先做，最後才不會只剩一個在跑
-    for go in (max(2, min(8, (os.cpu_count() or 4) - 2)), 2):      # 顯示卡一次能編碼的數量有限，最多 8 個
+    for go in (max(2, min(12 if (os.cpu_count() or 4) >= 20 else 8, (os.cpu_count() or 4) - 2)), 2):      # 顯示卡一次能編碼的數量有限，最多 8 個
         todo = [x for x in todo if not os.path.exists(x[2][1])]
         if not todo:
             break

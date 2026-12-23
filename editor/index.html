@@ -622,6 +622,7 @@
 <div id="expDlg"><div class="box">
   <h3>輸出影片<span style="flex:1"></span><button class="icon ghost" id="exX">✕</button></h3>
   <div id="exInfo"></div>
+  <div id="exSpec"></div>
   <div id="exChk"></div>
   <p id="exFail" class="warn" style="display:none;word-break:break-all"></p><p id="exStep" style="display:none;margin:8px 0 0"></p><div id="exBar"><i></i></div>
   <div id="log"></div>
@@ -3558,10 +3559,15 @@ function jumpCut(d) { const et = rawToEdit(v.currentTime), a = tlClips().map(k =
 $('#bPrev').onclick = () => jumpCut(-1); $('#bNext').onclick = () => jumpCut(1);
 
 // ---------- 輸出 ----------
+async function drawSpec() {
+  const s = (await jget('/api/data')).spec, sel = (id, o, v) => `<select id="${id}">${Object.entries(o).sort((a, b) => (a[0] === 'auto') - (b[0] === 'auto')).map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  $('#exSpec').innerHTML = `<span>畫質</span>${sel('exSz', s.sizes, s.size)}<span>格數</span>${sel('exFp', s.fpss, s.fps)}<small>每支影片都用這個設定</small>`;
+  const set = () => post2('/api/out_spec', { size: $('#exSz').value, fps: $('#exFp').value }); $('#exSz').onchange = $('#exFp').onchange = set;
+}
 $('#bExport').onclick = async () => {
   $('#expDlg').style.display = 'flex'; $('#bExport').blur(); const f = OUT && OUT.final;
   $('#exInfo').innerHTML = `長度 ${fmt(outLen())}，${$('#brandSel').value ? '品牌「' + esc2($('#brandSel').value) + '」' : '<b style="color:#ffb84d">還沒選品牌，不會加 Logo 和結尾卡</b>'}，${$('#subOn').checked ? '有字幕' : '不上字幕'}${f ? `<br>${f.outdated ? '上次輸出之後你又改過，需要重新輸出。' : '目前的成品已經是最新的。'}` : ''}`;
-  expSync(); if ($('#bFinish').disabled) return; $('#exChk').innerHTML = '<span class="dimt">檢查中…</span>';
+  drawSpec(); expSync(); if ($('#bFinish').disabled) return; $('#exChk').innerHTML = '<span class="dimt">檢查中…</span>';
   try { if (!ST) await loadStudio(); await runStudio('precheck'); const L = sameMsg((ST.precheck.items || []).filter(x => x.lv !== 'info')); $('#exChk').innerHTML = L.length ? `<div class="chkl">${L.map(x => `<div><i class="wd"></i>${esc2(x.msg)}${x.c != null && x.t != null ? ` <a data-go="${x.c},${x.t}">去看</a>` : ''}${x.fix === 'dodge' ? ' <a data-dodge>一次移開</a>' : ''}</div>`).join('')}</div>` : '<span style="color:var(--ok)">檢查過了，沒有問題</span>'; } catch (e) { $('#exChk').textContent = ''; }
 };
 $('#exChk').onclick = e => { const a = e.target.closest('[data-go]'); if (a) { const [c, t] = a.dataset.go.split(','); $('#expDlg').style.display = 'none'; goCT(+c, +t); } };
