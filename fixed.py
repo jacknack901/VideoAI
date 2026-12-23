@@ -14,6 +14,7 @@ import studio as ST
 BASE = os.path.dirname(os.path.abspath(__file__))
 POS = ("top_left", "top_right", "bottom_left", "bottom_right")
 IMG = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".bmp", ".gif"}
+EDGE = .01                                                      # 預設離邊多遠
 LOCK = threading.RLock()
 
 
@@ -27,16 +28,48 @@ def num(v, d, lo, hi):
 
 def clean(x):
     return {"id": str(x["id"]), "file": x["file"], "name": str(x.get("name") or "圖示")[:30], "pos": x.get("pos") if x.get("pos") in POS else "top_left", "w": num(x.get("w"), .15, .03, .6),
-            "mx": num(x.get("mx"), .03, 0, .45), "my": num(x.get("my"), .03, 0, .8), "op": num(x.get("op"), 1.0, .1, 1), "show": [k for k in ("long", "short") if k in (x.get("show") or [])],
+            "mx": num(x.get("mx"), EDGE, 0, .45), "my": num(x.get("my"), EDGE, 0, .8), "op": num(x.get("op"), 1.0, .1, 1), "show": [k for k in ("long", "short") if k in (x.get("show") or [])],
             **({"orig": x["orig"], "cutf": x.get("cutf"), "cut": bool(x.get("cut"))} if x.get("orig") else {})}
 
 
-def of_brand(b):
+def size(ar, vertical=False):
+    """建議大小（ar 是高除以寬）：Logo 高度約畫面寬的 5%，長條的帳號最寬 15%。直式畫面窄，放大 1.8 倍。fixed.js 的 fiFit 一樣"""
+    return round(min(.15, .05 / max(ar, .01)) * (1.8 if vertical else 1), 4)
+
+
+def tight(name, rel):
+    """舊的 Logo 圖四周常有透明空白，放角落會往內縮。→ (裁好的檔, 內容占原本多寬)"""
+    from PIL import Image
+    p = os.path.join(bdir(name), rel)
+    try:
+        o = f"fixed/t_{re.sub(r'[^0-9A-Za-z]+', '_', os.path.splitext(rel)[0])}_{int(os.path.getmtime(p))}.png"
+        q = os.path.join(bdir(name), o)
+        with Image.open(p) as im:
+            w = im.width
+            if os.path.exists(q):
+                with Image.open(q) as t:
+                    return o, t.width / w
+            t = trim(im.convert("RGBA"))
+        if t.width > w * .98 and t.height > im.height * .98:
+            return rel, 1
+        os.makedirs(os.path.dirname(q), exist_ok=True)
+        t.save(q)
+        return o, t.width / w
+    except OSError:
+        return rel, 1
+
+
+def of_brand(b, name):
     """brand.json → 固定圖示"""
     if isinstance(b.get("fixed"), list):
         return [clean(x) for x in b["fixed"] if x.get("file")]
     old = [("logo", "Logo", b.get("logo") or {}, "top_left", 12)] + [(f"ov{i}", "圖示", o, "top_right", 15) for i, o in enumerate(b.get("overlays") or [])]
-    return [clean({"id": i, "file": o["file"], "name": n, "pos": o.get("position") or p, "w": (o.get("size_pct") or s) / 100, "op": o.get("opacity", 1), "show": o.get("show_on") or []}) for i, n, o, p, s in old if o.get("file")]
+    out = []
+    for i, n, o, p, s in old:
+        if o.get("file"):
+            f, k = tight(name, o["file"])
+            out.append(clean({"id": i, "file": f, "name": n, "pos": o.get("position") or p, "w": (o.get("size_pct") or s) / 100 * k, "op": o.get("opacity", 1), "show": o.get("show_on") or []}))
+    return out
 
 
 def bdir(name):
@@ -51,7 +84,7 @@ def items(name, work, brand=None):
     """→ 全部的固定圖示，加上 scope、path、off。圖檔不見的不列"""
     pj = ST._read(os.path.join(work, "fixed.json"), {})
     b = brand if brand is not None else bread(name) or {}
-    out = [{**x, "scope": "brand", "path": os.path.join(bdir(name), x["file"]), "off": x["id"] in pj.get("off", [])} for x in (of_brand(b) if name else [])]
+    out = [{**x, "scope": "brand", "path": os.path.join(bdir(name), x["file"]), "off": x["id"] in pj.get("off", [])} for x in (of_brand(b, name) if name else [])]
     out += [{**clean(x), "scope": "proj", "path": os.path.join(work, x["file"]), "off": False} for x in pj.get("items", [])]
     return [x for x in out if os.path.isfile(x["path"])]
 
@@ -130,7 +163,7 @@ def _edit(scope, name, work, f):
         b = bread(name)
         if b is None:
             raise ValueError("先在上面選這支影片的品牌")
-        L = of_brand(b)
+        L = of_brand(b, name)
         f(L)
         ST._write(os.path.join(bdir(name), "brand.json"), {**b, "fixed": L})
     else:
@@ -141,7 +174,7 @@ def _edit(scope, name, work, f):
         ST._write(p, {**d, "items": L})
 
 
-def add(path, title, scope, name, work, kind, keep_bg=False):
+def add(path, title, scope, name, work, kind, keep_bg=False, vertical=False):
     from PIL import Image, ImageOps
     if scope == "brand" and not name:
         scope = "proj"
@@ -169,7 +202,7 @@ def add(path, title, scope, name, work, kind, keep_bg=False):
                 im = c
             except Exception as e:  # noqa: BLE001  （去背失敗就用原圖）
                 print("固定圖示去背失敗，先用原圖：", e, flush=True)
-    x["w"] = min(.2, .11 * im.width / im.height) if im.width >= im.height else .1
+    x["w"] = size(im.height / im.width, vertical)
     with LOCK:
         busy = {y["pos"] for y in active(name, work, kind)}
         x["pos"] = next((p for p in POS if p not in busy), "top_left")

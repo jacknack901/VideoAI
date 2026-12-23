@@ -357,6 +357,10 @@ def movie_kind():
     return job.get("type") or ("short" if (clips[0].get("h") or 0) > (clips[0].get("w") or 0) else "long")
 
 
+def is_tall():
+    return (clips[0].get("h") or 0) > (clips[0].get("w") or 0)
+
+
 def fixed_state():
     return FX.state(job.get("brand"), WORK, movie_kind())
 
@@ -1163,7 +1167,7 @@ class H(http.server.BaseHTTPRequestHandler):
             try:
                 with open(tmp, "wb") as f:
                     f.write(self.rfile.read(n))
-                n_ = FX.add(tmp, stem, "brand", job.get("brand"), WORK, movie_kind())
+                n_ = FX.add(tmp, stem, "brand", job.get("brand"), WORK, movie_kind(), vertical=is_tall())
                 return self._json({**fixed_state(), "added": n_})
             except (ValueError, OSError) as e:
                 return self._json({"error": str(e)})
@@ -1456,7 +1460,7 @@ class H(http.server.BaseHTTPRequestHandler):
                     a_ = ST0._read(os.path.join(WORK, "assets.json"), {}).get(str(body.get("key"))) or {}
                     if a_.get("type") != "image" or not os.path.isfile(a_.get("path", "")):
                         raise ValueError("找不到這張圖片")
-                    n_ = FX.add(a_["path"], a_.get("user_title") or a_.get("title") or "圖示", "brand", job.get("brand"), WORK, movie_kind(), bool(a_.get("keep_bg")))
+                    n_ = FX.add(a_["path"], a_.get("user_title") or a_.get("title") or "圖示", "brand", job.get("brand"), WORK, movie_kind(), bool(a_.get("keep_bg")), vertical=is_tall())
                     return self._json({**fixed_state(), "added": n_})
                 FX.do(body, job.get("brand"), WORK, movie_kind())
                 return self._json(fixed_state())

@@ -1,5 +1,6 @@
 // 素材 → 固定圖示：一直放在角落的 Logo、帳號、店名（後端 fixed.py）
 let FI = null, fiSel = '', fiT = {}, fiDrag = null, fiPick = false, fiBusy = ''; const FI_POS = [['top_left', '左上'], ['top_right', '右上'], ['bottom_left', '左下'], ['bottom_right', '右下']];
+const FI_E = .01, fiFit = x => ({ w: +(Math.min(.15, .05 / x.ar) * (v.videoHeight > v.videoWidth ? 1.8 : 1)).toFixed(4), mx: FI_E, my: FI_E });      // 建議大小和離邊，和 fixed.size 一樣
 const fiOn = () => CUR === 'assets' && AVIEW === 'fix', fiUrl = x => `/fixedfile?id=${x.id}&v=${x.v}_${encodeURIComponent(x.f)}`, fiShown = x => FI && x.show.includes(FI.kind) && !x.off;
 $('#ovlI').insertAdjacentHTML('afterend', '<div id="fixL"></div>');
 async function fiLoad() { const r = await jget('/api/fixed').catch(() => null); FI = r || { old: true, items: [] }; fiStage(); fiDraw(); }
@@ -23,7 +24,7 @@ const fiRow = x => { const o = x.id === fiSel, no = !x.show.includes(FI.kind); r
   <label>大小<input type="range" data-fr="w" min="3" max="60" step=".5" value="${x.w * 100}"><u>${Math.round(x.w * 100)}%</u></label><label>離左右邊<input type="range" data-fr="mx" min="0" max="20" step=".5" value="${x.mx * 100}"><u>${+(x.mx * 100).toFixed(1)}%</u></label><label>離上下邊<input type="range" data-fr="my" min="0" max="20" step=".5" value="${x.my * 100}"><u>${+(x.my * 100).toFixed(1)}%</u></label><label>不透明度<input type="range" data-fr="op" min="10" max="100" step="5" value="${x.op * 100}"><u>${Math.round(x.op * 100)}%</u></label>
   <div class="fil"><span>放在</span><div class="opts"><button data-fs="long" class="${x.show.includes('long') ? 'on' : ''}">長片</button><button data-fs="short" class="${x.show.includes('short') ? 'on' : ''}">短片</button></div></div>
   <div class="fil"><span>範圍</span><div class="opts"><button data-fg="brand" class="${x.scope === 'brand' ? 'on' : ''}" ${FI.brand ? '' : 'disabled title="先選品牌"'}>每支影片</button><button data-fg="proj" class="${x.scope === 'proj' ? 'on' : ''}">只有這支</button></div></div>
-  <div class="fie">${x.scope === 'brand' && !no ? `<label class="chk"><input type="checkbox" data-fx="off" ${x.off ? 'checked' : ''}> 這支影片不放</label>` : ''}${x.can_cut ? `<label class="chk"><input type="checkbox" data-fx="cut" ${x.cut ? 'checked' : ''}> 去背</label>` : ''}<button data-f="del">移除</button></div></div>` : ''}</div>`; };
+  <div class="fie">${x.scope === 'brand' && !no ? `<label class="chk"><input type="checkbox" data-fx="off" ${x.off ? 'checked' : ''}> 這支影片不放</label>` : ''}${x.can_cut ? `<label class="chk"><input type="checkbox" data-fx="cut" ${x.cut ? 'checked' : ''}> 去背</label>` : ''}<button data-f="fit" title="回到建議的大小，貼齊角落">建議位置</button><button data-f="del">移除</button></div></div>` : ''}</div>`; };
 function fiTake(r) { if (!r || aiErr(r)) return false; FI = r; fiStage(); fiDraw(); return true; }
 const fiDo = b => post2('/api/fixed', b).then(fiTake).catch(() => toast('沒有存到，請再試一次'));
 function fiSet(x, p, wait) { Object.assign(x, p); x._p = { ...x._p, ...p }; clearTimeout(fiT[x.id]); const go = async () => { const q = x._p; delete x._p; const r = await post2('/api/fixed', { op: 'set', id: x.id, v: q }).catch(() => ({ error: '沒有存到，請再試一次' })); aiErr(r); }; if (wait) fiT[x.id] = setTimeout(go, 350); else go(); }
@@ -36,6 +37,7 @@ $('#assetsPane').addEventListener('click', async e => {
   if (b = q('[data-fg]')) { if (b.dataset.fg === x.scope) return; const i = FI.items.map(y => y.id); if (b.dataset.fg === 'proj' && !confirm(`改成只有這支影片？「${FI.brand}」的其他影片就不會放「${x.name}」了。`)) return; await fiDo({ op: 'scope', id: x.id, to: b.dataset.fg }); const n = FI.items.find(y => !i.includes(y.id)); if (n) { fiSel = n.id; fiStage(); fiDraw(); } return; }
   if (!(b = q('[data-f]'))) return; const a = b.dataset.f;
   if (a === 'up') $('#fiF').click(); else if (a === 'pick') { fiPick = !fiPick; if (!A.assets.length) await loadAssets(); fiDraw(); } else if (a === 'swap') fiDo({ op: 'swap' }); else if (a === 'sel') { fiSel = fiSel === x.id ? '' : x.id; fiStage(); fiDraw(); }
+  else if (a === 'fit') { fiSet(x, fiFit(x)); fiStage(); fiDraw(); }
   else if (a === 'del') { if (confirm(x.scope === 'brand' ? `移除「${x.name}」？「${FI.brand}」的每支影片都不會再放。只想拿掉這支的，請勾「這支影片不放」。` : `從這支影片移除「${x.name}」？`)) fiDo({ op: 'del', id: x.id }); }
 });
 $('#assetsPane').addEventListener('input', e => { const k = e.target.dataset.fr; if (!k) return; const x = FI.items.find(y => y.id === e.target.closest('[data-fid]').dataset.fid); fiSet(x, { [k]: +e.target.value / 100 }, true); e.target.nextElementSibling.textContent = `${+(+e.target.value).toFixed(1)}%`; fiStage(); });
@@ -51,9 +53,9 @@ $('#fixL').addEventListener('pointerdown', e => {
 $('#fixL').addEventListener('pointermove', e => {
   const d = fiDrag; if (!d) return; e.stopPropagation(); const W = d.s.width, H = d.s.height, dx = e.clientX - d.sx, dy = e.clientY - d.sy, x = d.x; if (!d.mv && Math.hypot(dx, dy) < 3) return; d.mv = true;
   if (d.z) x.w = Math.max(.03, Math.min(.6, (d.r.width + (x.pos.endsWith('left') ? dx : -dx)) / W));
-  else { const w = d.r.width, h = d.r.height, l = Math.max(0, Math.min(W - w, d.r.left - d.s.left + dx)), t = Math.max(0, Math.min(H - h, d.r.top - d.s.top + dy)), R = l + w / 2 > W / 2, B = t + h / 2 > H / 2, sn = m => Math.abs(m - .03) < .01 ? .03 : m; x.pos = `${B ? 'bottom' : 'top'}_${R ? 'right' : 'left'}`; x.mx = Math.min(.45, sn((R ? W - w - l : l) / W)); x.my = Math.min(.8, sn((B ? H - h - t : t) / W)); }
+  else { const w = d.r.width, h = d.r.height, l = Math.max(0, Math.min(W - w, d.r.left - d.s.left + dx)), t = Math.max(0, Math.min(H - h, d.r.top - d.s.top + dy)), R = l + w / 2 > W / 2, B = t + h / 2 > H / 2, sn = m => Math.abs(m - FI_E) < .008 ? FI_E : m; x.pos = `${B ? 'bottom' : 'top'}_${R ? 'right' : 'left'}`; x.mx = Math.min(.45, sn((R ? W - w - l : l) / W)); x.my = Math.min(.8, sn((B ? H - h - t : t) / W)); }
   d.el.className = `fi on ${x.pos}`; d.el.style.cssText = fiCss(x);
 });
 const fiUp = e => { const d = fiDrag; if (!d) return; e.stopPropagation(); fiDrag = null; if (d.mv) { const { pos, w, mx, my } = d.x; fiSet(d.x, { pos, w, mx, my }); } fiDraw(); fiStage(); };
-$('#fixL').addEventListener('pointerup', fiUp); $('#fixL').addEventListener('pointercancel', fiUp); $('#fixL').addEventListener('dblclick', e => { const el = e.target.closest('.fi'); if (!el) return; e.stopPropagation(); fiSet(FI.items.find(y => y.id === el.dataset.fi), { mx: .03, my: .03 }); fiStage(); fiDraw(); });
+$('#fixL').addEventListener('pointerup', fiUp); $('#fixL').addEventListener('pointercancel', fiUp); $('#fixL').addEventListener('dblclick', e => { const el = e.target.closest('.fi'); if (!el) return; e.stopPropagation(); fiSet(FI.items.find(y => y.id === el.dataset.fi), { mx: FI_E, my: FI_E }); fiStage(); fiDraw(); });
 fiLoad();
