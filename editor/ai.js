@@ -391,7 +391,7 @@ function insShow(m, play, off = 0, ready = () => { }, chain = false) {
 }
 function stopIns() { if (INS.now) { clearTimeout(INS.now.tm); clearTimeout(INS.now.pre); INS.now = null; } insFx.pause(); const L = $('#insL'), vd = L && L.querySelector('video'); if (vd) vd.pause(); if (L) { L.style.display = 'none'; L.dataset.k = ''; } }
 function playIns(m, off = 0, chain = false) {             // chain：接在另一個插入後面，舊的留到新的畫面出來
-  if (off >= m.dur - .05) off = 0; if (chain && m.video) { clearTimeout(INS.now.tm); clearTimeout(INS.now.pre); } else stopIns(); INS.hold = null; const now = INS.now = { m, off, t0: performance.now() }; v.pause();
+  if (off >= m.dur - .05) off = 0; if (chain && m.video) { clearTimeout(INS.now.tm); clearTimeout(INS.now.pre); } else stopIns(); INS.hold = null; const now = INS.now = { m, off, t0: performance.now(), vt: chain && INS.now ? INS.now.vt : v.currentTime }; v.pause();
   insShow(m, true, off, () => {
     if (INS.now !== now) return; now.t0 = performance.now(); if (m.sfx && !off) { insFx.src = '/asset?p=' + encodeURIComponent(m.sfx); insFx.volume = Math.min(1, .7 * (m.vol ?? 1)); insFx.play().catch(() => { }); }
     now.tm = setTimeout(() => insDone(m), (m.dur - off) * 1000);

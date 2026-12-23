@@ -116,6 +116,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - finish.py 插入片段的切點用格數（trim=start_frame），格數用 fr() 算，跟 roughcut.render 一樣。用秒數切會漏出 1、2 格。插入片段的聲音要剪到跟畫面一樣長。
 - 預覽的插入：主影片播到片段結尾由 tick 呼叫 insHit，不可以先跳到下一段。insVid 先載好下兩個插入，insShow 等畫面真的出來才蓋上去，insDone 等主影片轉到下一段才拿掉。
 - 合成的片段要跟原片同一套顏色：ffmpeg 轉 JPG 再用 OpenCV 讀，BT.709 會被當成 BT.601，畫面會偏綠。接點前後的平均顏色要量過。
+- 美顏和調色只套在主影片。合成的開門片段（同一個人、同一個鏡頭）要先用專案的 studio.json 美顏設定處理過再插入（beauty.track、beauty.one），不然接點會變臉。使用者改了美顏就要重做。
 - 特效合成用的原畫質片段：/api/ai_make 的 kind=own，p={c,s,e,name}，切到 work\ai\own_*.mp4，不動原檔。
 - 位置以畫面比例記錄。預覽（index.html）和輸出（finish.py）的預設位置、動畫公式要一起改，兩邊才會一致。
 - 改了 editor_server.py，使用者要按「立即更新剪輯器」才生效；其他多數檔案會自動重新載入。

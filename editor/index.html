@@ -1129,7 +1129,8 @@ function tick(now) {
       if (nx) v.currentTime = offsets[nx.c] + nx.s; else v.pause();
     }
   }
-  marksTick(t); subsTick(t);
+  const ht = INS.now && INS.now.vt != null ? INS.now.vt : t;      // 播插入片段時，主影片會先轉到下一段；字幕和逐字稿留在原來那句
+  marksTick(t); subsTick(ht);
   if (peekEnd !== null) { if (t >= peekEnd || v.paused) { peekEnd = null; if (!v.paused) v.pause(); } }
   else if (mode === 'edit' && spans.length) {
     if (cur < 0 || t < spans[cur].ps - 0.35 || t > spans[cur].pe + 0.35) cur = findSpan(t);
@@ -1150,8 +1151,8 @@ function tick(now) {
     $('#clock').textContent = fmt(t) + ' / ' + fmt(rawTotal);
     if (!scrubbing) $('#scrub').value = t;
   }
-  highlight(t);
-  if (A.placements.length) overlay(t); else if (ovlKey) { ovlKey = null; $('#ovl').innerHTML = ''; }
+  highlight(ht);
+  if (A.placements.length) overlay(ht); else if (ovlKey) { ovlKey = null; $('#ovl').innerHTML = ''; }
   requestAnimationFrame(tick);
 }
 
