@@ -691,7 +691,13 @@ def hw():
             use = k
             break
         why[k] = r.stderr.strip()[:700]
-    _HW.update(use=use, why=why)
+    drv = ""
+    if use != "nvenc":
+        try:
+            drv = sh(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"]).stdout.strip().splitlines()[0]
+        except (OSError, IndexError):
+            pass
+    _HW.update(use=use, why=why, driver=drv)
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "hw.json"), "w", encoding="utf-8") as f:
             json.dump(_HW, f, ensure_ascii=False, indent=1)
@@ -706,7 +712,7 @@ def hw_note():
     if h["use"] == "nvenc":
         return "顯示卡編碼：有在用"
     m = re.search(r"driver for nvenc is ([\d.]+)", h["why"].get("nvenc", ""))
-    tip = f"NVIDIA 驅動太舊，到 NVIDIA 官網更新到 {m.group(1)} 版以上會快很多" if m else ""
+    tip = f"NVIDIA 驅動{"現在是 " + h["driver"] + "，" if h.get("driver") else "太舊，"}要 {m.group(1)} 版以上才能用顯示卡編碼。剛更新過的話，要重新開機才會生效" if m else ""
     if h["use"] == "mf":
         return "顯示卡編碼：用 Windows 內建的方式" + (f"。{tip}" if tip else "")
     return "⚠ 顯示卡編碼不能用，改用 CPU，會慢很多" + (f"。{tip}" if tip else "")
