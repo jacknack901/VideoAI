@@ -313,11 +313,11 @@ def open_editor(name):
 
 def start_finish(name):
     d = os.path.join(PROJECTS, name)
-    log = open(os.path.join(d, "work", "finish_log.txt"), "w", encoding="utf-8")
+    log = open(os.path.join(d, "work", "render_log.txt"), "w", encoding="utf-8")
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     PROCS.setdefault(name, {})["finish"] = subprocess.Popen(
         [PY, os.path.join(BASE, "finish.py"), os.path.join(d, "job.json")],
-        stdout=log, stderr=subprocess.STDOUT, env=env, creationflags=NOWIN)
+        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env, creationflags=NOWIN)
 
 
 PICKER = r'''

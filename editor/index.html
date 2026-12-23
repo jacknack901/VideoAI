@@ -623,7 +623,7 @@
   <h3>輸出影片<span style="flex:1"></span><button class="icon ghost" id="exX">✕</button></h3>
   <div id="exInfo"></div>
   <div id="exChk"></div>
-  <p id="exFail" class="warn" style="display:none;word-break:break-all"></p><div id="exBar"><i></i></div>
+  <p id="exFail" class="warn" style="display:none;word-break:break-all"></p><p id="exStep" style="display:none;margin:8px 0 0"></p><div id="exBar"><i></i></div>
   <div id="log"></div>
   <div class="exb"><button id="exOpen">打開輸出資料夾</button><span style="flex:1"></span><button id="exStop" style="display:none">取消輸出</button><button id="exGo" class="primary">開始輸出</button></div>
 </div></div>
@@ -1259,9 +1259,10 @@ $('#bFinish').onclick = () => {
   save('finish');
 };
 setTimeout(async () => { const r = await fetch('/api/render_status').then(q => q.json()).catch(() => null); if (r && r.running && !$('#bFinish').disabled) pollRender(); }, 2500);      // 輸出到一半重新整理：接著顯示進度
+let pollBad = 0;
 async function pollRender() {
   const log = $('#log'); log.style.display = 'block'; $('#bRender').disabled = true; $('#bFinish').disabled = true;
-  const r = await (await fetch('/api/render_status')).json();
+  let r; try { r = await (await fetch('/api/render_status')).json(); pollBad = 0; } catch (e) { if (++pollBad > 40) { log.textContent += '\n剪輯器沒有回應。輸出可能還在跑，重新整理這一頁再看。'; $('#bRender').disabled = $('#bFinish').disabled = false; return; } setTimeout(pollRender, 3000); return; }      // 剪輯器剛好在重開：等它回來，不要停在原地
   log.textContent = r.log || '準備中…'; log.scrollTop = log.scrollHeight;
   if (r.running) setTimeout(pollRender, 3000);
   else {
@@ -3566,7 +3567,7 @@ $('#bExport').onclick = async () => {
 $('#exChk').onclick = e => { const a = e.target.closest('[data-go]'); if (a) { const [c, t] = a.dataset.go.split(','); $('#expDlg').style.display = 'none'; goCT(+c, +t); } };
 $('#exX').onclick = () => $('#expDlg').style.display = 'none'; $('#expDlg').onclick = e => { if (e.target.id === 'expDlg') $('#expDlg').style.display = 'none'; };
 $('#exOpen').onclick = () => post2('/api/open_output', {}); $('#exStop').onclick = async () => { if (!confirm('取消這次輸出？已經完成的上一支成品不受影響。')) return; $('#exStop').disabled = true; await post2('/api/render_cancel', {}); }; $('#exGo').onclick = () => { $('#exFail').style.display = 'none'; save('finish'); $('#exGo').disabled = true; $('#exGo').textContent = '輸出中…'; };
-function expSync() { const on = $('#bFinish').disabled, log = $('#log').textContent, m = [...log.matchAll(/已輸出 (\d+)\/(\d+)/g)].pop(), m2 = [...log.matchAll(/輸出 (\d+)%/g)].pop(); $('#exStop').style.display = on ? '' : 'none'; if (!on) $('#exStop').disabled = false; $('#exGo').disabled = on; $('#exGo').textContent = on ? (m2 ? `輸出中 ${Math.round(40 + m2[1] * .55)}%` : '輸出中…') : '開始輸出'; $('#exBar').style.display = on ? 'block' : 'none'; $('#exBar i').style.width = (log.includes('檢查成品') ? 95 : log.includes('[2/2]') ? 40 + (m2 ? +m2[1] * .55 : 0) : m ? 40 * m[1] / m[2] : 3) + '%'; $('#bExport').textContent = on ? '輸出中…' : '輸出影片'; }
+function expSync() { const on = $('#bFinish').disabled, log = $('#log').textContent, m = [...log.matchAll(/進度 (\d+)% (.*)/g)].pop(), pc = m ? +m[1] : 1; $('#exStop').style.display = on ? '' : 'none'; if (!on) $('#exStop').disabled = false; $('#exGo').disabled = on; $('#exGo').textContent = on ? `輸出中 ${pc}%` : '開始輸出'; $('#exStep').style.display = on ? '' : 'none'; $('#exStep').textContent = m ? m[2] : '準備中'; $('#exBar').style.display = on ? 'block' : 'none'; $('#exBar i').style.width = Math.max(2, pc) + '%'; $('#bExport').textContent = on ? `輸出中 ${pc}%` : '輸出影片'; }
 const _poll = pollRender; pollRender = async function () { await _poll(); expSync(); };
 
 // ---------- 沒選東西時：右邊的專案資訊 ----------

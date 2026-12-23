@@ -338,23 +338,31 @@ def overlay_layers(job, kind, W, H):
     return ""
 
 
-def encode(cmd, cwd, total):
-    """跑 ffmpeg，每 5% 印一次進度。→ (代碼, 錯誤訊息)"""
+def encode(cmd, cwd, total, tick):
+    """跑 ffmpeg，隨時回報進度。超過 4 分鐘完全沒動就停掉。→ (代碼, 錯誤訊息)"""
     import threading
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=cwd,
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=cwd,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    err, last = [], 0
+    err, beat, stuck = [], [time.time(), -1], []
     th = threading.Thread(target=lambda: err.append(p.stderr.read()), daemon=True)
     th.start()
+
+    def watch():
+        while p.poll() is None:
+            time.sleep(2)
+            if time.time() - beat[0] > 240:
+                stuck.append(1)
+                onejob.end(p)
+                return
+    threading.Thread(target=watch, daemon=True).start()
     for ln in p.stdout:
         if ln.startswith("out_time_us=") and ln[12:].strip().isdigit():
-            k = min(99, int(int(ln[12:]) / 1e4 / max(1, total)))
-            if k >= last + 5:
-                last = k - k % 5
-                print(f"  輸出 {last}%", flush=True)
+            if int(ln[12:]) != beat[1]:
+                beat[:] = time.time(), int(ln[12:])
+            tick(int(ln[12:]) / 1e6 / max(1, total))
     code = p.wait()
     th.join(10)
-    return code, "".join(err)[-1500:].strip()
+    return (code or 1, "停住不動太久") if stuck else (code, "".join(err)[-1500:].strip())
 
 
 def swap(part, out):
@@ -378,9 +386,15 @@ def main():
     R.set_title("VideoAI 輸出成品中（請勿關閉）")
     proj = os.path.dirname(job_path)
     work, outdir = os.path.join(proj, "work"), os.path.join(proj, "output")
+    onejob.awake()
     lock = onejob.take(work, lambda m: print(m, flush=True))  # noqa: F841   留著變數，鎖才不會放開
+    onejob.pid_save(work)
     job = json.load(open(job_path, encoding="utf-8"))
     clips = json.load(open(os.path.join(work, "clips.json"), encoding="utf-8"))
+    lost = next((c["path"] for c in clips if not os.path.exists(c["path"])), None)
+    if lost:
+        print(f"輸出失敗：找不到原始影片 {lost}。硬碟是不是沒接上，或檔案搬走了？", flush=True)
+        sys.exit(1)
     vertical = (clips[0]["h"] or 0) > (clips[0]["w"] or 0)
     src_vertical, short = vertical, None
     if short_id:
@@ -421,15 +435,22 @@ def main():
     short_side = 1080 if preview or short else (min(canvas) if canvas else src_short)
     W, H = (short_side, short_side * 16 // 9) if vertical else (short_side * 16 // 9, short_side)
     fps = 30 if preview else (cfg.get("fps") or round(clips[0]["fps"]))
-    bfps = clips[0]["fps"] or fps                            # 主體是原片的格數（roughcut.render）；成品可以不一樣，例如 60 格的原片輸出 30 格，算時間一定要用這個
+    bfps = min(clips[0]["fps"] or fps, fps)                  # 原片格數比成品多時，一開始就切成成品的格數，不用白算一倍
+    long_ = sum(e - s for _, s, e in spans)
+    free = shutil.disk_usage(proj).free / 1e9
+    if free < 1 + long_ / 60 * (W * H / 2e6) * .25:
+        print(f"輸出失敗：硬碟空間不夠，只剩 {free:.1f} GB。請先清出空間（工作台的影片選單有「清空間」）。", flush=True)
+        sys.exit(1)
+    pro = onejob.Progress([("cut", 12)] + ([("face", 55)] if beauty.active(studio["beauty"]) else []) + [("out", 30), ("check", 3)])
+    # 下面算時間都用 bfps：                      # 主體是原片的格數（roughcut.render）；成品可以不一樣，例如 60 格的原片輸出 30 格，算時間一定要用這個
     print(f"[1/2] 輸出主體影片 {W}x{H}…", flush=True)
     reframe = bool(short) and not src_vertical
     body_h = (H if short.get("frame") != "blur" else W) if reframe else short_side      # 橫式裁成直式要用高的那邊，畫質才夠
     post = None
     if beauty.active(studio["beauty"]):
         print("  美顏：" + "、".join(f"{v[0]} {studio['beauty'][k]}" for k, v in beauty.KEYS.items() if studio["beauty"][k]), flush=True)
-        post = lambda files, enc: beauty.render(files, spans, clips, work, studio["beauty"], enc, lambda m: print(m, flush=True))  # noqa: E731
-    body = R.render(spans, clips, work, work, post=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18)
+        post = lambda files, enc: beauty.render(files, spans, clips, work, studio["beauty"], enc, lambda m: print(m, flush=True), lambda f: pro("face", f, "美顏處理中"))  # noqa: E731
+    body = R.render(spans, clips, work, work, post=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18, fps=bfps, tick=lambda f: pro("cut", f, "切片段"))
 
     # 3) brand package
     import fixed
@@ -753,13 +774,20 @@ def main():
     print("[2/2] 加上品牌素材並輸出成品…", flush=True)
     cmd = [FF, "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(fc), "-map", "[vc]", "-map", "[ao]",
            *venc, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", part]
-    code, why = encode(cmd, work, sum(e - s for _, s, e in spans) + sum(clen.values()))
+    length = sum(e - s for _, s, e in spans) + sum(clen.values())
+    go = lambda c: encode(c, work, length, lambda f: pro("out", f, "合成字幕、素材、音樂"))  # noqa: E731
+    code, why = go(cmd)
+    if code != 0 and nv:                                     # 顯示卡編碼失敗或停住：改用 CPU 再做一次，不要整支重來
+        print(f"  顯示卡編碼沒有成功（{why[-160:]}），改用 CPU 再做一次，會比較慢…", flush=True)
+        k = cmd.index("h264_nvenc") - 1
+        code, why = go(cmd[:k] + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18" if not preview else "23"] + cmd[k + len(venc):])
     if code != 0:
         if os.path.exists(part):
             os.remove(part)
         print("輸出失敗：", why or "程式被中斷（可能是記憶體不夠，先關掉其他程式再試一次）", flush=True)
         sys.exit(1)
     try:                                     # 成品自我檢查：真的把輸出的影片看過一遍
+        pro("check", 0, "檢查成品")
         print("檢查成品…", flush=True)
         g = ST.fix_loudness(part, lufs)
         if g:

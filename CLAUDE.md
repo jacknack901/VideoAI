@@ -53,7 +53,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | anime_name.py | 中文動畫名 → 官方英文名、羅馬拼音、日文名：對照表（sakuga.NAMES）→ 中文維基百科找日文名 → AniList 核對 → 最後才問 Claude，答案也要 AniList 對得上。結果記在 config\anime_names.json。只查使用者打的，不做大量下載 |
 | safe.py | 短影音安全範圍（1080×1920：上 288、下 672、左 120、右 192）。直式影片的字幕、字卡、圖片、動畫、固定圖示都用它。editor/fixed.js 的 SAFE、safeBox、safeEdge 要一起改 |
 | fixed.py、editor/fixed.js | 固定圖示（角落的 Logo、帳號）。每支都放的記在 brand.json 的 fixed（沒有時沿用舊的 logo、overlays），只有這支的記在 work\fixed.json，off 是這支不放的。位置是角落＋離邊的距離，單位都是畫面寬度；fiCss 和 fixed.overlay 要一起改 |
-| onejob.py | 同一支影片一次只輸出一個（work\_export.lock，程式結束自己放開）；edited 是最後修改時間，用來判斷成品是不是舊的 |
+| onejob.py | 同一支影片一次只輸出一個（work\_export.lock，程式結束自己放開）；edited 是最後修改時間，用來判斷成品是不是舊的。輸出不卡住的東西也在這裡：awake（不讓電腦睡著）、run（ffmpeg 超時就停）、Progress（整體進度）、found（找到別的程式開的輸出） |
 | insert.py | 插入片段：迷因、動畫、圖片。上網抓、迷因庫、點子（do_ideas）、輸出（render_clip） |
 | cards.py | 特殊字卡（s_ 開頭）的畫法。新增樣式要同時改 cards.STYLES 和 index.html 的 STY_ZH |
 | pick.py | 長影片選片段：縮圖、鏡頭、波形、辨識說話內容、切片段 |
@@ -115,7 +115,9 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 ## 注意
 - 找 Claude Code：claude_call.places 列出所有可能的位置，works 真的執行 --version 確認。桌面版的 Claude.exe（WindowsApps、AnthropicClaude）不可以執行，會跳出桌面版。安裝視窗是 install 寫出來的 config\install_claude.ps1，紀錄在 config\claude_install.log。`python claude_call.py` 會印出找到什麼，排查用。
 - 輸出的時間：roughcut.render 每段的格數從累計時間算（檔名的 _f 是格數），聲音另外接成 PCM 再壓，不可以改回一段一段相接，否則每剪一刀都會累積誤差，字幕和聲音越來越對不上。
-- 成品先寫成 output\_輸出中_*.mp4，做好才換名。輸出進度印「輸出 N%」，介面靠這行和「已輸出 a/b」算進度。
+- 成品先寫成 output\_輸出中_*.mp4，做好才換名。輸出進度印「進度 N% 說明」（onejob.Progress，每一步占多少在 finish.py 的 pro），介面只看這行。新增會跑很久的步驟一定要加進去，不然進度條會停住，使用者以為當掉。
+- 輸出時開的 ffmpeg 都要接 stdin=DEVNULL，並且要有時間上限或「多久沒動就停」。顯示卡編碼失敗或停住會自動改用 CPU。美顏用好幾個程式一起算（beauty.render），3 分鐘沒動會重開，還不行的段落用原本的畫面。
+- 原片格數比成品多時，主體一開始就切成成品的格數（bfps）。
 - 工作台刪除影片是搬到 projects\_已刪除。
 - 介面不要用表情符號，圖示用 IC 的線條圖。黃色只給主要按鈕、選到的東西和播放頭。動畫清單的分類在 ai.js 的 ANC，新動畫要加進去。
 - 短影音字幕規則在 subtitles.style_for("short")：字寬 6.5%、最多 10 字、一行；fit 會縮小太寬的那一行（字幕行的 k）。libass 的字級要除以 subtitles.LINE 才等於網頁的字級。

@@ -58,6 +58,13 @@ _style = json.load(open(STYLE, encoding="utf-8")) if os.path.exists(STYLE) else 
 ASSET_ROOT = ST0.library_root()
 SFX_DIR = os.path.join(ASSET_ROOT, "最常使用")
 NOTE_LOCK = threading.Lock()
+def run_export(cmd, log):
+    """開始輸出。stdin 一定要接空的，不然 ffmpeg 可能會停下來等鍵盤"""
+    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ, PYTHONIOENCODING="utf-8"), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+import onejob  # noqa: E402
+
 render_proc = {"p": None, "log": os.path.join(WORK, "render_log.txt")}
 PROXY = None
 PROOF = {"running": False, "pct": 0, "msg": "", "result": None}
@@ -357,6 +364,12 @@ def assets_state():
 CUT = {"running": False, "msg": ""}
 
 
+def export_now():
+    """正在跑的輸出。剪輯器中途重開過，或是從工作台按的，也找得到"""
+    p = render_proc["p"]
+    return p if p and p.poll() is None else onejob.found(WORK)
+
+
 def kill_tree(p):
     """連同它開的 ffmpeg 一起停"""
     if os.name == "nt":
@@ -601,8 +614,7 @@ def run_short_queue():
     while ids:
         sid = ids[0]
         with open(render_proc["log"], "w", encoding="utf-8") as log:
-            p = subprocess.Popen([sys.executable, os.path.join(BASE, "finish.py"), JOB, "--short", sid], stdout=log, stderr=subprocess.STDOUT,
-                                 env=dict(os.environ, PYTHONIOENCODING="utf-8"), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            p = run_export([sys.executable, os.path.join(BASE, "finish.py"), JOB, "--short", sid], log)
             render_proc["p"] = p
             p.wait()
         if p.returncode:
@@ -1151,10 +1163,10 @@ class H(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b)
         elif path == "/api/render_status":
-            p = render_proc["p"]
+            p = export_now() or render_proc["p"]
             log = open(render_proc["log"], encoding="utf-8", errors="replace").read()[-1500:] \
                 if os.path.exists(render_proc["log"]) else ""
-            self._json({"running": bool(p and p.poll() is None), "log": log, "ok": bool(p) and p.poll() == 0})
+            self._json({"running": bool(p and p.poll() is None), "log": log, "ok": (bool(p) and p.poll() == 0) if not isinstance(p, onejob.Other) and p else "成品完成" in log})
         else:
             self.send_error(404)
 
@@ -1508,7 +1520,7 @@ class H(http.server.BaseHTTPRequestHandler):
             except (RuntimeError, OSError) as e:
                 return self._json({"name": None, "error": str(e)})
         if path == "/api/render_cancel":
-            p = render_proc["p"]
+            p = export_now()
             PIPE["queue"][1:] = []
             if p and p.poll() is None:
                 kill_tree(p)
@@ -1836,15 +1848,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 except Exception as ex:  # noqa: BLE001
                     print("品牌學習略過：", ex, flush=True)
             if body.get("render"):
-                p = render_proc["p"]
-                if (p and p.poll() is None) or PIPE["queue"]:
+                p = export_now()
+                if p or PIPE["queue"]:
                     return self._json({"ok": True, "render": "already running"})
                 log = open(render_proc["log"], "w", encoding="utf-8")
-                env = dict(os.environ, PYTHONIOENCODING="utf-8")
                 script = "finish.py" if body.get("render") == "finish" else "roughcut.py"
-                render_proc["p"] = subprocess.Popen([sys.executable, os.path.join(BASE, script), JOB],
-                                                    stdout=log, stderr=subprocess.STDOUT, env=env,
-                                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                render_proc["p"] = run_export([sys.executable, os.path.join(BASE, script), JOB], log)
             self._json({"ok": True, "outputs": output_state()})
         else:
             self.send_error(404)

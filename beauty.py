@@ -9,7 +9,6 @@ import json
 import os
 import subprocess
 import threading
-from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -572,14 +571,14 @@ def frame(buf, W, H, faces, P):
 
 
 # ------------------------------------------------------------------ 輸出：處理切好的片段
-def one(src, dst, t0, tracks, P, enc):
-    """t0：這個片段在工作用影片的第幾秒"""
+def one(src, dst, t0, tracks, P, enc, beat=lambda: None):
+    """t0：這個片段在工作用影片的第幾秒。beat：每做好一格叫一次"""
     j = json.loads(subprocess.run([ST.FP, "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height,r_frame_rate", "-of", "json", src], capture_output=True, text=True, creationflags=NOWIN).stdout)["streams"][0]
     W, H = j["width"], j["height"]
     a, b = j["r_frame_rate"].split("/")
     fps = float(a) / float(b)
     n = W * H * 3 // 2
-    rd = subprocess.Popen([ST.FF, "-v", "error", "-i", src, "-an", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NOWIN)
+    rd = subprocess.Popen([ST.FF, "-v", "error", "-i", src, "-an", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=NOWIN)
     wr = subprocess.Popen([ST.FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{W}x{H}", "-r", j["r_frame_rate"], "-color_range", "tv", "-i", "-", "-i", src, "-map", "0:v", "-map", "1:a?", "-c:a", "copy", *enc,
                            "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", dst], stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN)
     err = []
@@ -598,6 +597,7 @@ def one(src, dst, t0, tracks, P, enc):
                 buf = buf.tobytes()
             wr.stdin.write(buf)
             i += 1
+            beat()
         wr.stdin.close()
     except OSError:
         pass
@@ -608,42 +608,112 @@ def one(src, dst, t0, tracks, P, enc):
         raise RuntimeError("美顏處理失敗：" + b"".join(err).decode("utf-8", "replace")[-200:])
 
 
-def render(files, spans, clips, work, beauty, enc, say=print):
-    """files 是照 spans 切好的片段 → 處理過的片段。做過的不重做，沒有臉的直接用原本的"""
+_W = {}
+
+
+def _child(work, cnt):
+    """另開的程式：每個各用一個核心，不會互相等"""
     import cv2
+    import onejob
+    onejob.awake()
+    cv2.setNumThreads(1)
+    _W.update(r=load(work), n=cnt)
+
+
+def _beat():
+    with _W["n"].get_lock():
+        _W["n"].value += 1
+
+
+def _work(x):
+    """處理一段。顯示卡編碼不行就改用 CPU，再不行回傳原因"""
+    f, o, t0, d, P, enc = x
+    tr = [t for t in _W["r"]["tracks"] if t["s"] / FPS < t0 + d + .2 and (t["s"] + t["n"]) / FPS > t0 - .2]
+    why = ""
+    for en in (enc, ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17"]):
+        try:
+            one(f, o + ".part.mp4", t0, tr, P, en, _beat)
+            os.replace(o + ".part.mp4", o)
+            return ""
+        except (RuntimeError, OSError, ValueError) as e:
+            why = str(e)[-200:]
+    return why
+
+
+def render(files, spans, clips, work, beauty, enc, say=print, tick=None):
+    """files 是照 spans 切好的片段 → 處理過的片段。做過的不重做，沒有臉的直接用原本的。
+    用好幾個程式一起算。超過 3 分鐘一格都沒動就重開，還是不行的那幾段用原本的畫面，不會整支卡住"""
+    import multiprocessing as mp
+    import time
     P = clean(beauty)
-    r = load(work)
+    r = load(work, False)
     if not r:
         say("  美顏：先找出臉的位置…")
-        r = track(work, clips)
+        seen = [0]
+
+        def face(f):
+            if f >= seen[0] + .05:
+                seen[0] = f
+                say(f"進度 13% 找臉的位置 {round(f * 100)}%（只有第一次）")
+        track(work, clips, face)
+        r = load(work, False)
     pj = ST._read(os.path.join(work, "proxy.json"), {})
     offs = pj.get("offsets") if isinstance(pj, dict) else None
     if not offs or len(offs) != len(clips):
         offs = [sum(c["duration"] for c in clips[:i]) for i in range(len(clips))]
-    cv2.setNumThreads(2)
     od = os.path.join(work, "segs_face")
     os.makedirs(od, exist_ok=True)
-    made, cnt = set(), [0]
-
-    def go(x):
-        f, (c, s, e) = x
+    out, made, todo = list(files), set(), []
+    for i, (f, (c, s, e)) in enumerate(zip(files, spans)):
         t0 = offs[c] + s
-        tr = [t for t in r["tracks"] if t["s"] / FPS < t0 + e - s + .2 and (t["s"] + t["n"]) / FPS > t0 - .2]
-        if tr:
-            st = os.stat(f)
-            k = hashlib.md5(repr((VER, P, os.path.basename(f), st.st_size, int(st.st_mtime), r["id"], c, s, e, enc)).encode()).hexdigest()[:16]
-            o = os.path.join(od, k + ".mp4")
-            made.add(k + ".mp4")
-            if not os.path.exists(o):
-                one(f, o + ".part.mp4", t0, tr, P, enc)
-                os.replace(o + ".part.mp4", o)
-            f = o
-        cnt[0] += 1
-        if cnt[0] % 10 == 0 or cnt[0] == len(files):
-            say(f"  美顏 {cnt[0]}/{len(files)} 個片段")
-        return f
-    with ThreadPoolExecutor(max(2, min(6, (os.cpu_count() or 4) // 2))) as ex:
-        out = list(ex.map(go, zip(files, spans)))
+        if not any(t["s"] / FPS < t0 + e - s + .2 and (t["s"] + t["n"]) / FPS > t0 - .2 for t in r["tracks"]):
+            continue
+        st = os.stat(f)
+        k = hashlib.md5(repr((VER, P, os.path.basename(f), st.st_size, int(st.st_mtime), r["id"], c, s, e, enc)).encode()).hexdigest()[:16]
+        out[i] = os.path.join(od, k + ".mp4")
+        made.add(k + ".mp4")
+        if not os.path.exists(out[i]):
+            m = os.path.basename(f).rsplit("_f", 1)
+            todo.append((int(m[1][:-4]) if len(m) == 2 and m[1][:-4].isdigit() else round((e - s) * 30), i, (f, out[i], t0, e - s, P, enc)))
+    say(f"  美顏：{len(todo)} 段要處理" + (f"，{len(made) - len(todo)} 段之前做過" if len(made) > len(todo) else ""))
+    total, ctx = max(1, sum(n for n, *_ in todo)), mp.get_context("spawn")
+    todo.sort(key=lambda x: -x[0])                               # 長的先做，最後才不會只剩一個在跑
+    for go in (max(2, min(8, (os.cpu_count() or 4) - 2)), 2):      # 顯示卡一次能編碼的數量有限，最多 8 個
+        todo = [x for x in todo if not os.path.exists(x[2][1])]
+        if not todo:
+            break
+        done0 = total - sum(n for n, *_ in todo)
+        for v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+            os.environ[v] = "1"
+        cnt = ctx.Value("l", 0)
+        pool = ctx.Pool(min(go, len(todo)), _child, (work, cnt))
+        try:
+            res = [pool.apply_async(_work, (x[2],)) for x in todo]
+            last, t = -1, time.time()
+            while not all(q.ready() for q in res):
+                time.sleep(.5)
+                if cnt.value != last:
+                    last, t = cnt.value, time.time()
+                elif time.time() - t > 180:
+                    say("  美顏停住了，重新開始沒做完的片段…")
+                    break
+                if tick:
+                    tick((done0 + cnt.value) / total)
+            for q in res:
+                if q.ready():
+                    try:
+                        if q.get():
+                            say("  美顏有一段沒做好：" + q.get())
+                    except Exception as e:  # noqa: BLE001
+                        say(f"  美顏有一段沒做好：{str(e)[-200:]}")
+        finally:
+            pool.terminate()
+            pool.join()
+    bad = [x for x in todo if not os.path.exists(x[2][1])]
+    for _, i, _ in bad:
+        out[i] = files[i]
+    if bad:
+        say(f"  ⚠ 有 {len(bad)} 段美顏沒做成，先用原本的畫面")
     old = sorted((os.path.join(od, f) for f in os.listdir(od) if f not in made), key=os.path.getmtime)
     for f in old[:-150]:
         try:

@@ -34,7 +34,7 @@ PROMPT = "以下是台灣中文的影片口白，內容是一番賞與公仔的�
 
 
 def sh(cmd):
-    return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
+    return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 def probe(p):
@@ -685,13 +685,14 @@ def _exact_wav(f, d):
     return o
 
 
-def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=None):
+def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=None, fps=None, tick=None):
     segdir = os.path.join(work, "segs" if height == 1080 else f"segs{height}")
     os.makedirs(segdir, exist_ok=True)
     nv = has_nvenc()
     global HW
     HW = ["-hwaccel", "cuda"] if nv else []
-    fps = clips[0]["fps"]
+    fps = fps or clips[0]["fps"]
+    soft = ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(cq)]
     venc = ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", str(cq), "-b:v", "0"] if nv else \
            ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(cq)]
     vert = (clips[0]["h"] or 0) > (clips[0]["w"] or 0)
@@ -720,13 +721,17 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
                "-vf", f"{scale},fps={fps},tpad=stop_mode=clone:stop_duration=1,format=yuv420p",
                "-af", f"aresample=48000,apad=pad_dur=1,atrim=0:{d:.5f},afade=t=in:d=0.012,afade=t=out:st={max(d - 0.012, 0):.3f}:d=0.012",
                *venc, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", tmp]
-        r = sh(cmd)
-        if r.returncode != 0 and HW:
-            r = sh([x for x in cmd if x not in HW])
-        if r.returncode != 0:
-            print("  片段輸出失敗", i, r.stderr[-300:], flush=True)
-        else:
-            os.replace(tmp, out)
+        import onejob
+        limit = 90 + d * 15
+        code, why = onejob.run(cmd, limit)
+        if code != 0 and HW:                                     # 顯示卡解碼不行或停住：改用 CPU 解碼
+            code, why = onejob.run([x for x in cmd if x not in HW], limit)
+        if code != 0 and nv:                                     # 顯示卡編碼也不行：整段都用 CPU
+            k = cmd.index("h264_nvenc") - 1
+            code, why = onejob.run([x for x in cmd[:k] if x not in HW] + soft + cmd[k + len(venc):], limit * 4)
+        if code != 0:
+            raise RuntimeError(f"第 {i + 1} 段切不出來（{os.path.basename(clips[c]['path'])} 第 {int(s // 60)}:{s % 60:04.1f}）：{why.strip()[-200:]}")
+        os.replace(tmp, out)
         return out
 
     total = len(spans)
@@ -736,6 +741,8 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
         for f_ in ex.map(one, enumerate(spans)):
             files.append(f_)
             done += 1
+            if tick:
+                tick(done / total)
             if done % 25 == 0 or done == total:
                 print(f"  已輸出 {done}/{total} 個片段", flush=True)
     old, use = time.time() - 3 * 86400, set(files)
@@ -760,8 +767,10 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
         for f_ in wavs:
             f.write(f"file '{f_}'\n")
     final = os.path.join(outdir, out_name or f"粗剪_預覽_{height}p.mp4")
-    sh([FF, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-f", "concat", "-safe", "0", "-i", lsa, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+    r = sh([FF, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-f", "concat", "-safe", "0", "-i", lsa, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
         "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", final])
+    if r.returncode != 0:
+        raise RuntimeError("片段接不起來：" + r.stderr.strip()[-200:])
     for f_ in wavs:
         if os.path.exists(f_):
             os.remove(f_)
