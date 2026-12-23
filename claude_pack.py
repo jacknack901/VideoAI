@@ -650,7 +650,7 @@ def web_images(job_path, text, use, progress=lambda f, m: None):
     return use
 
 
-def run(job_path, task, sounds, say="", progress=lambda f, m: None, apply_now=True):
+def run(job_path, task, sounds, say="", progress=lambda f, m: None, apply_now=True, url=None):
     """一次做完：整理文字 → 問 Claude → 套用。apply_now=False 只拿回答（剪輯器開著時用）"""
     import claude_call as CC
     if task == "picked":                                         # 選擇題選好的答案：不用再問 Claude，只有要上網找圖時才會用到
@@ -659,8 +659,17 @@ def run(job_path, task, sounds, say="", progress=lambda f, m: None, apply_now=Tr
         ST._write(os.path.join(_dir(os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")), "assets_order.json"), al)
     else:
         e = export(job_path, task, say, sounds)
+        kw = {}
+        if url and task in ("card", "full", "pick"):             # 要放東西的：讓它看到畫面，才知道哪裡空著、臉在哪
+            import edit_ai
+            progress(0.05, "Claude 正在看你的影片…")
+            d = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work", "claude", "see")
+            files, info, _ = edit_ai.see(job_path, url, d)
+            if files:
+                e["text"] += "\n\n畫面（先用 Read 打開看，再決定放什麼、放哪裡）：" + "、".join(files) + "。每一格上面是成品時間和第幾行。" + edit_ai.times(info)
+                kw = {"tools": ("Read",), "cwd": d}
         progress(0.1, "Claude 處理中…")
-        text, use = CC.call(e["text"], TASKS[task][0])
+        text, use = CC.call(e["text"], TASKS[task][0], **kw)
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
     with open(os.path.join(_dir(work), "last_answer.txt"), "w", encoding="utf-8") as f:
         f.write(text)

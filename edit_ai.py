@@ -142,9 +142,7 @@ def _prompt(job_path, say, sounds, files, L, at, hist, extra=""):
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
     t = CP.export(job_path, "ask", say, sounds)["text"]
     if L:
-        t += "\n每一行在成品的時間：" + "　".join(f"{i}={tc(s)}" for i, s in L["lines"][:400]) + f"\n成品總長 {tc(L['total'])}"
-        if L["ins"]:
-            t += "；插入片段播放的時間：" + "、".join(f"{tc(a)}～{tc(b)}" for a, b in L["ins"])
+        t += times(L)
     src = [(a.get("user_title") or a.get("title"), a["html"]) for a in ST._read(os.path.join(work, "assets.json"), {}).values() if a.get("html") and os.path.exists(a["html"])]
     for n, p in src[-3:]:                                         # 之前設計的動畫：要改的時候拿原始碼來改
         t += f"\n\n你之前設計的動畫「{n}」（要改就用 X 刪掉舊的、再用 H 放新的）：\n" + open(p, encoding="utf-8").read()[:5000]
@@ -161,28 +159,44 @@ def _talk(text):
     return re.sub(r"\n{3,}", "\n\n", re.sub(r"```.*?(```|$)", "", text, flags=re.S)).strip()
 
 
-def run(job_path, url, say, sounds, at=None, say_now=lambda m: None, alive=lambda: True, after=lambda: None):
-    """→ {reply, applied（有改影片時是 apply 的結果）, use}。alive() 變成 False 代表使用者按了取消"""
-    work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
-    d = os.path.join(work, "claude", "see")
+def _tall(work):
+    c = (ST._read(os.path.join(work, "clips.json"), []) or [{}])[0]
+    return (c.get("h") or 0) > (c.get("w") or 0)
+
+
+def see(job_path, url, d, at=None):
+    """整支影片從頭到尾截圖 → (檔名, 時間資料, 看不到時的說明)。放在 d，Claude 用 Read 打開"""
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d, exist_ok=True)
-    c0 = (ST._read(os.path.join(work, "clips.json"), []) or [{}])[0]
-    tall = (c0.get("h") or 0) > (c0.get("w") or 0)
-    hist, info, files, blind = history(work), None, [], ""
-    say_now("Claude 正在看你的影片…")
+    tall, files, info = _tall(os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")), [], None
     try:
         with Look(url, job_path) as L:
             info = L.info
             n = min(24 if tall else 40, max(6, round(info["total"] / (1.6 if info["total"] < 90 else 6))))
-            times = [info["total"] * (k + .5) / n for k in range(n)]
-            files = pictures(L, d, times, "all", tall)
+            files = pictures(L, d, [info["total"] * (k + .5) / n for k in range(n)], "all", tall)
             if at is not None and 0 <= at <= info["total"] + .1:
                 L.shot(min(at, max(0, info["total"] - .05)), os.path.join(d, "now.jpg"))
                 files.insert(0, "now.jpg")
+        return files, info, ""
     except Exception as e:  # noqa: BLE001                       看不到畫面還是能照文字改，但要說清楚
-        blind = f"這次看不到畫面（{str(e)[:80]}），只照逐字稿改。"
         print("Claude 看畫面失敗：", repr(e), flush=True)
+        return [], info, f"這次看不到畫面（{str(e)[:80]}），只照逐字稿改。"
+
+
+def times(L):
+    t = "\n每一行在成品的時間：" + "　".join(f"{i}={tc(s)}" for i, s in L["lines"][:400]) + f"\n成品總長 {tc(L['total'])}"
+    if L["ins"]:
+        t += "；插入片段播放的時間：" + "、".join(f"{tc(a)}～{tc(b)}" for a, b in L["ins"])
+    return t
+
+
+def run(job_path, url, say, sounds, at=None, say_now=lambda m: None, alive=lambda: True, after=lambda: None):
+    """→ {reply, applied（有改影片時是 apply 的結果）, use}。alive() 變成 False 代表使用者按了取消"""
+    work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
+    d = os.path.join(work, "claude", "see")
+    tall, hist = _tall(work), history(work)
+    say_now("Claude 正在看你的影片…")
+    files, info, blind = see(job_path, url, d, at)
     if not alive():
         return None
     say_now("Claude 正在想怎麼改…")

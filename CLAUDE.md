@@ -32,6 +32,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | studio.py | 風格、配樂、精華、檢查 |
 | claude_pack.py | 「交給 Claude」的匯出、解析、套用、還原 |
 | claude_call.py | 從軟體呼叫 Claude：背景執行 claude -p（拿掉 API 金鑰；找圖時開搜尋，封面和「想怎麼改」可以讀那個資料夾裡的圖，其他只傳文字），帳號 2 用 ~/.claude-videoai-2 |
+| brain.py | 軟體裡要想、要看圖的事都走這裡：登入 Claude 一律 Opus 5.6，沒登入或用量到上限（休息 10 分鐘）才用本機 Ollama。proofread.ask、assets.ask_vision、studio.ask_json 會先問它。proofread.big() 是 True 時不用切小段。新功能要用 AI 就呼叫這些，不要直接叫 Ollama |
 | motion.py | B 畫面動畫：num、rank、bars、list |
 | cover.py | 封面與封面風格字卡。版型在 TPLS、render_tpl（spec.tpl），主標的空格是換行，spec.num 是天價數字，spec.more 是其他商品 |
 | eyes.py | Claude 的眼睛：用電腦本來就有的 Edge 或 Chrome 在背景開網頁截圖（自己講 DevTools 協定，不用另外裝）。safe_html 會拿掉 HTML 裡的程式碼和外部網址，film 把 CSS 動畫一格一格拍成透明 WebM |
@@ -83,7 +84,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - studio.json：look 風格、adj 微調（amt 是風格強度）、beauty 美顏（項目見 beauty.KEYS，who 是 all 或 main）、punch、bgm…
 - marks.json：字卡、音效、標籤、片頭。placements.json：素材位置。
 - claude\out.txt：放進 Claude 的回答，剪輯器會自動讀出來等使用者按套用。claude\undo：每次套用前的備份，最多 10 步。
-- config\claude.json：選用的帳號與模型。config\claude_usage.json：用量紀錄。
+- config\claude.json：選用的帳號與思考程度。config\claude_usage.json：用量紀錄。
 - marks.json 的 kind=insert：主影片停住播一段（key 是素材、ss 從第幾秒、dur、vol、sfx）。finish.py 把主體切開後用 concat 接起來。時間軸畫的是成品時間（插入會把後面往後推）：index.html 的 e2d、d2e、nowD、seekD 換算，存檔的 c、t 和 et 仍然只算主影片。播放狀態在 INS。標記的 o 是插入片段的先後（插在同一個位置時用），移動一律走 insMove。
 - 從電腦拖檔案進來走 importAll → /api/asset_upload（圖片影片進素材資料夾，聲音進素材庫的「我的音效」「BGM\我的音樂」）。拖到時間軸走 dropAim、dropPut：影片軌是 insAdd，其他軌是 coverAdd。同一個素材蓋第二次會另外記一份（assets.json 的 dup_of，檔案在 work\asset_dup，清單不顯示）。raw 是還沒讓 AI 看過的素材。
 - placements.json 的 vol、duck：蓋在畫面上的影片原音，和講話聲音剩多少。
@@ -104,11 +105,12 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 推薦選擇題：任務 pick 讓 Claude 出題，save_quiz 檢查後存 claude\quiz.json（items、ans、done），介面在 ai.js 的 QZ。選完用任務 picked 套用：不問 Claude，直接把選好的指令走 ask 的 parse、apply，N 才會上網找圖。位置算法 style_of 和 ai.js 的 qzBox 要一起改。
 - 選擇題的格式在 claude_pack.PICK_OPT：做法和音效（S 行）最後一欄是「%分數 理由」。音效用編號，清單在 claude\sfx_order.json（只會往後加，編號不變），@ 欄寫 音23，套用時 snd_path 換成檔案。答案 ans 有 op 的是使用者自己挑的，o 是選第幾個做法。more_quiz 是「再給我更多」，新做法加在後面，畫面照分數排。
 - ask 另外有這些指令：H（自己設計動畫，HTML 放在 ```html 名字 區塊，原始碼存在素材的 html 欄）、J（整支的設定，名稱在 claude_pack._sets）、V（音量）、O（調換句子順序，寫進 insert_after）、K（字幕顏色）。
-- claude_call.best()：封面和 ask 用的模型。使用者選過就照他選的，沒選過用 Opus 5.6、思考中等。
+- 模型只有一個：claude_call.MODEL（claude-opus-5-6），介面不能換。env() 把 Claude Code 背後用的小模型也指到同一個。每次真正用到的模型記在 config\claude_usage.json 的 real。思考程度可以選，預設中等。
+- 按取消會呼叫 claude_call.stop，真的結束那個程式。字卡和動畫、全部一次做、推薦選擇題也會先看畫面（edit_ai.see）。
 - finish.py 的 bfps 是主體的格數（原片），fps 是成品的格數，兩個可以不同（60 格原片輸出 30 格）。算主體的時間一定用 bfps，插入點用 en / bfps * fps 換算，不然畫面會變慢動作。
 - A 可以用 hyper.T 的所有代號，欄位照 T 的順序（anim_list）。
 - ask 的 C、A、P、N、E 最後一欄可以寫 @位置 動畫 大小 秒數 音效（extras、style_of）。
-- config\claude.json 多了 effort（思考程度）。opus 固定用 claude-opus-5-6，在 claude_call.IDS。
+- config\claude.json 的 effort 是思考程度。
 
 ## 注意
 - 找 Claude Code：claude_call.places 列出所有可能的位置，works 真的執行 --version 確認。桌面版的 Claude.exe（WindowsApps、AnthropicClaude）不可以執行，會跳出桌面版。安裝視窗是 install 寫出來的 config\install_claude.ps1，紀錄在 config\claude_install.log。`python claude_call.py` 會印出找到什麼，排查用。

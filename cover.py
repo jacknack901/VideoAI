@@ -170,7 +170,7 @@ def grab(src, t, out, width=1920):
     return os.path.exists(out)
 
 
-def pick_frames(proj, sents, log, progress, n_cand=48):
+def pick_frames(proj, sents, log, progress, n_cand=48, ai=True):
     from PIL import Image
     work = os.path.join(proj, "work")
     d = os.path.join(work, "covers", "frames")
@@ -203,8 +203,8 @@ def pick_frames(proj, sents, log, progress, n_cand=48):
             picked.append(x)
         if len(picked) >= 8:
             break
-    if len(picked) > 3 and AS.vlm_ok():
-        progress(0.42, "看圖 AI 挑選最生動的表情…")
+    if ai and len(picked) > 3 and AS.vlm_ok():
+        progress(0.42, "AI 挑選最生動的表情…")
         try:
             j = AS.first_json(AS.ask_vision(PICK_PROMPT.format(n=len(picked)), [contact(picked, d)]))
             best = [int(re.sub(r"\D", "", str(v))) - 1 for v in (j or {}).get("best", []) if re.sub(r"\D", "", str(v))]
@@ -1063,7 +1063,7 @@ def run(job_path, progress=None):
     layout = job.get("type") or ("short" if (clips[0].get("h") or 0) > (clips[0].get("w") or 0) else "long")
     st = load_state(proj)
     frames = pick_frames(proj, sents, log, prog)
-    prog(0.5, "本機 AI 想封面標題…")
+    prog(0.5, "AI 想封面標題…")
     titles = make_titles(job, sents, log)
     prods = products(proj)
     num = find_number(sents)                                 # 影片裡提到的最高金額，封面上可以改

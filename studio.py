@@ -1,6 +1,6 @@
 """AI 製作：分鏡總覽、AI 導演、一句話指揮、畫面風格、人聲處理、背景音樂、精華短片、成品檢查。
 功能概念參考 OpenMontage 的製作流程（分鏡確認 → 製作 → 成品自我檢查）；程式是為 VideoAI 重新寫的，
-判斷用本機的 Qwen（Ollama）和規則，不使用 Claude 用量。
+判斷用規則和 AI（brain.py：登入 Claude 就是 Opus 5.6，沒有才用本機的）。
 
 work/studio.json      設定（畫面風格、人聲、配樂、推近）
 work/director.json    AI 導演的建議（你按「採用」才會放進影片）
@@ -212,8 +212,13 @@ def ai_ok():
     return proofread.ollama_ok()
 
 
+def _big():
+    import proofread
+    return proofread.big()
+
+
 def ask_json(prompt):
-    """Qwen 的回答 → dict / list；看不懂就回 None"""
+    """AI 的回答 → dict / list；看不懂就回 None"""
     import proofread
     out = re.sub(r"```(?:json)?", "", proofread.ask(prompt))
     m = re.search(r"[\{\[].*[\}\]]", out, re.S)
@@ -323,10 +328,10 @@ def direct(ctx, sounds, progress=lambda f, m: None):
                 break
     used_ai = False
     if ai_ok():
-        n = 45
+        n = 400 if _big() else 45                            # Claude 一次讀得完，前後文也看得到
         parts = [lines[k:k + n] for k in range(0, len(lines), n)]
         for k, part in enumerate(parts):
-            progress(k / max(1, len(parts)), f"本機 AI 讀稿中 {k + 1}/{len(parts)}")
+            progress(k / max(1, len(parts)), f"AI 讀稿中 {k + 1}/{len(parts)}")
             try:
                 d = ask_json(DIRECT_PROMPT % "\n".join(f"{x['i']} {x['text']}" for x in part))
                 used_ai = True
@@ -468,9 +473,10 @@ def find_shorts(ctx, n=5, lo=22, hi=55, progress=lambda f, m: None):
             break
     used_ai = False
     if pick and ai_ok():
-        for k in range(0, len(pick), 5):
-            progress(k / len(pick), f"本機 AI 評分中 {k + 1}/{len(pick)}")
-            part = pick[k:k + 5]
+        step = len(pick) if _big() else 5
+        for k in range(0, len(pick), step):
+            progress(k / len(pick), f"AI 評分中 {k + 1}/{len(pick)}")
+            part = pick[k:k + step]
             try:
                 d = ask_json(SHORT_PROMPT % "\n\n".join(f"編號 {k + q}（{p['d']:.0f} 秒）：{p['text'][:380]}" for q, p in enumerate(part)))
             except Exception as e:  # noqa: BLE001

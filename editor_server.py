@@ -416,7 +416,7 @@ def run_proofread():
         reload_proofread()
         r = PR.run(JOB, lambda f: PROOF.update(pct=round(100 * f)))
         refresh_subtitles()
-        PROOF.update(result=r, msg="完成" if r.get("ai") else f"專有名詞修正 {r.get('glossary', 0)} 處（本機 AI 沒啟動，只用專有名詞表）")
+        PROOF.update(result=r, msg="完成" if r.get("ai") else f"專有名詞修正 {r.get('glossary', 0)} 處（沒有登入 Claude，只用專有名詞表）")
     except Exception as e:  # noqa: BLE001
         PROOF.update(msg=f"校稿失敗：{e}")
     PROOF["running"] = False
@@ -473,10 +473,10 @@ def run_studio(what):
         cb = lambda f, m: SJOB.update(pct=round(100 * f), msg=m)  # noqa: E731
         if what == "direct":
             r = ST.direct(ctx, sound_library(), cb)
-            SJOB.update(msg=f"找到 {len(r['items'])} 個適合加字卡的地方" + ("" if r["ai"] else "（本機 AI 沒啟動，只用規則找）"))
+            SJOB.update(msg=f"找到 {len(r['items'])} 個適合加字卡的地方" + ("" if r["ai"] else "（沒有登入 Claude，只用規則找）"))
         elif what == "shorts":
             r = ST.find_shorts(ctx, progress=cb)
-            SJOB.update(msg=f"找到 {len(r['items'])} 段精華" + ("" if r["ai"] else "（本機 AI 沒啟動，只用規則評分）"))
+            SJOB.update(msg=f"找到 {len(r['items'])} 段精華" + ("" if r["ai"] else "（沒有登入 Claude，只用規則評分）"))
         elif what == "precheck":
             r = ST.precheck(ctx, ASSET_ROOT)
             w_, h_ = clips[0].get("w") or 16, clips[0].get("h") or 9
@@ -562,6 +562,7 @@ def run_mix():
 def run_claude(jid, task, say, at=None):
     alive = lambda: CLJ["id"] == jid  # noqa: E731
     msg = lambda m: CLJ.update(msg=m) if alive() else None  # noqa: E731
+    CLJ["th"] = threading.get_ident()
     try:
         if task == "ask":                                       # 照你說的改：看畫面 → 改 → 自己檢查。這裡直接套用，畫面重新載入就好
             r = fresh("edit_ai").run(JOB, f"http://127.0.0.1:{port}/", say, sound_library(), at, msg, alive, refresh_subtitles_soon)
@@ -586,7 +587,7 @@ def run_claude(jid, task, say, at=None):
             if CLJ["id"] == jid:
                 CLJ.update(running=False, task=task, use=use)
             return
-        text, use = fresh("claude_pack").run(JOB, task, sound_library() if task == "pick" else [], say, lambda f, m: CLJ.update(msg=m) if CLJ["id"] == jid else None, apply_now=False)
+        text, use = fresh("claude_pack").run(JOB, task, sound_library() if task == "pick" else [], say, lambda f, m: CLJ.update(msg=m) if CLJ["id"] == jid else None, apply_now=False, url=f"http://127.0.0.1:{port}/")
         res = {"text": text, "use": use}
     except Exception as e:  # noqa: BLE001
         res = {"error": str(e)}
@@ -1586,6 +1587,7 @@ class H(http.server.BaseHTTPRequestHandler):
             fresh("posts").set_foot(str(body.get("brand") or ""), body.get("foot") or {})
             return self._json({"ok": True})
         if path == "/api/claude_cancel":
+            fresh("claude_call").stop(CLJ.get("th"))
             CLJ.update(running=False, id=0)
             return self._json({"ok": True})
         if path == "/api/claude_export":

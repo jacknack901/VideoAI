@@ -44,7 +44,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 1. 打開桌面的「VideoAI 工作台」。
 2. 按「素材庫」，選你放音效和音樂的資料夾。
 3. 開始新影片時，可以按「新增品牌」加上自己的 Logo。
-4. 想讓 Claude 幫忙粗剪和改字幕，到剪輯器的「AI」分頁安裝並登入自己的 Claude 帳號。不登入也能用，會改用本機 AI。
+4. 想讓 Claude 幫忙粗剪和改字幕，到剪輯器的「AI」分頁安裝並登入自己的 Claude 帳號。登入後，所有要想、要看圖的功能都用 Claude Opus 5.6（要有可以用 Opus 的付費方案，會用到你方案的額度）。不登入也能用，會改用本機 AI。
 
 ## 用另一台電腦剪
 

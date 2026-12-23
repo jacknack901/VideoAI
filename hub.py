@@ -100,7 +100,7 @@ def sys_info():
         sys.path.insert(0, BASE)
         import proofread
         import assets
-        v["ai"], v["vlm"] = proofread.ollama_ok(), assets.vlm_ok()
+        v["opus"], v["ai"], v["vlm"] = proofread.big(), proofread.ollama_ok(), assets.vlm_ok()
     except Exception:  # noqa: BLE001
         pass
     SYS.update(t=time.time(), v=v)

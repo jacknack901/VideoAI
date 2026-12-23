@@ -260,7 +260,7 @@ def do_ideas(j, p, say):
     if not d and ST.ai_ok():
         say("本機 AI 想點子中…")
         try:
-            d, by = ST.ask_json(pr), "本機 AI"
+            d, by = ST.ask_json(pr), "AI"
         except Exception as e:  # noqa: BLE001
             note = note or str(e)[:120]
     ideas = [c for c in (check(x, lib, txt) for x in ST.as_list(d or {}, "ideas")) if c][:4]

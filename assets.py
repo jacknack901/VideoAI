@@ -80,6 +80,12 @@ def frames(p, work, key, is_video):
 
 # ------------------------------------------------------------------ AI calls
 def vlm_ok():
+    if PR.big():
+        return True
+    return local_vlm()
+
+
+def local_vlm():
     try:
         tags = json.load(PR._NO_PROXY.open(PR.OLLAMA + "/api/tags", timeout=3))
         return any(m["name"].split(":")[0] == VISION.split(":")[0] for m in tags.get("models", []))
@@ -88,6 +94,14 @@ def vlm_ok():
 
 
 def ask_vision(prompt, images):
+    if PR.big():
+        import brain
+        try:
+            return brain.ask(prompt, "看圖", images)
+        except RuntimeError as e:
+            PR.log(f"Claude 看圖沒有完成：{e}")
+            if not local_vlm():
+                raise
     body = {"model": VISION, "stream": False, "options": {"temperature": 0},
             "messages": [{"role": "user", "content": prompt + "\n/no_think",
                           "images": [base64.b64encode(open(f, "rb").read()).decode() for f in images]}]}
@@ -127,6 +141,29 @@ kind 的意思：product＝公仔/商品實物照片；art＝官方圖/角色插
 用台灣繁體中文。"""
 
 
+SEEN = {}
+
+
+def look_all(files, work, cache, prog, log):
+    """登入 Claude 時：還沒看過的素材 6 個一組一起看"""
+    todo = [f for f in files if not cache.get(file_key(f)) or cache[file_key(f)].get("raw")]
+    SEEN.clear()
+    if not todo or not PR.big():
+        return
+    import brain
+    for b in range(0, len(todo), 6):
+        part = todo[b:b + 6]
+        prog(.55 * b / len(todo), f"Claude 看素材 {b + 1}～{b + len(part)}／{len(todo)}")
+        rows = [(os.path.basename(f), v := os.path.splitext(f)[1].lower() in VID, frames(f, work, file_key(f), v)) for f in part]
+        try:
+            for i, x in brain.look(rows, VISION_PROMPT.format(name="看下面的清單", video="")).items():
+                if 0 <= i < len(part):
+                    SEEN[file_key(part[i])] = x
+        except RuntimeError as e:
+            log(f"Claude 看素材沒有完成：{e}")
+            return
+
+
 def recognise(path, work, key, cache):
     """what is this asset? (cached per file)"""
     old = cache.get(key)
@@ -140,7 +177,10 @@ def recognise(path, work, key, cache):
             "dur": round(dur(path), 2) if is_video else None}
     stem = os.path.splitext(os.path.basename(path))[0]
     guess = {"kind": "broll" if is_video else "other", "title": stem, "names": [stem], "text": "", "desc": ""}
-    if thumbs and vlm_ok():
+    if SEEN.get(key):                                            # look_all 已經一次看好了
+        guess.update({k: SEEN[key][k] for k in ("kind", "title", "names", "text", "desc") if k in SEEN[key]})
+        info["ai"] = True
+    elif thumbs and vlm_ok():
         try:
             raw = ask_vision(VISION_PROMPT.format(name=info["file"], video="（影片，以下是其中幾張畫面）" if is_video else ""),
                              thumbs)
@@ -307,8 +347,9 @@ def place_one(a, sents, log, use_ai=True):
         how = "講到「" + title + "」的地方" if s else ""
     if s is None and use_ai and note and PR.ollama_ok():
         # only when you told it what to do: let the local AI read your instruction
-        for b in range(0, len(sents), 60):
-            chunk = sents[b:b + 60]
+        step = 500 if PR.big() else 60
+        for b in range(0, len(sents), step):
+            chunk = sents[b:b + step]
             prompt = ("影片逐字稿如下。使用者說明了這個素材要放在哪裡，請找出最符合的那一句。\n"
                       f"素材：{title}（{KIND_ZH.get(kind, '')}）\n使用者說明：{note}\n"
                       + "\n".join(f"{x['id']}: {x['text']}" for x in chunk)
@@ -352,7 +393,7 @@ def needs(sents, log, progress=None):
     if not PR.ollama_ok():
         return []
     out = []
-    step = 40
+    step = 500 if PR.big() else 40
     for b in range(0, len(sents), step):
         chunk = sents[b:b + step]
         ids = {s["id"] for s in chunk}
@@ -638,7 +679,7 @@ def run(job_path, progress=None):
     proj = os.path.dirname(os.path.abspath(job_path))
     work = os.path.join(proj, "work")
     logf = os.path.join(work, "assets_log.txt")
-    open(logf, "w", encoding="utf-8").write(f"素材分析紀錄　看圖模型：{VISION}\n")
+    open(logf, "w", encoding="utf-8").write(f"素材分析紀錄　看圖模型：{'Opus 5.6' if PR.big() else VISION}\n")
 
     def log(m):
         with open(logf, "a", encoding="utf-8") as f:
@@ -654,6 +695,7 @@ def run(job_path, progress=None):
     cache_p = os.path.join(work, "assets.json")
     cache = json.load(open(cache_p, encoding="utf-8")) if os.path.exists(cache_p) else {}
     assets = []
+    look_all(files, work, cache, prog, log)
     for i, f in enumerate(files):
         prog(0.6 * i / max(len(files), 1), f"辨識素材 {i + 1}/{len(files)}：{os.path.basename(f)}")
         a = recognise(f, work, file_key(f), cache)

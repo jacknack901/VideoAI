@@ -1908,7 +1908,7 @@ $('#bAuto').onclick = async () => {
     await save(false, true); upd(0, 'ok');
     upd(1, 'on');
     let ps = null; try { ps = await (await fetch('/api/proofread_status')).json(); } catch (e) { }
-    if (!ps || !ps.available) upd(1, 'skip', '本機 AI 未安裝，略過（可執行 install_ai.bat）');
+    if (!ps || !ps.available) upd(1, 'skip', '還沒登入 Claude，略過');
     else if (PROOF_T) upd(1, 'skip', '已經校過了');
     else { await $('#bProof').onclick(); upd(1, 'ok', $('#proofSt').textContent); }
     upd(2, 'on');
@@ -1944,7 +1944,7 @@ function renderCovers() {
     <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <button id="cGen" ${g.running ? 'disabled' : ''}>${S.variants.length ? '重新套版型' : '套現成版型'}</button>
     <span style="font-size:13px;color:${g.running ? 'var(--accent)' : 'var(--dim)'}">${g.running ? `${g.pct}%　${esc2(g.msg)}` : esc2(g.msg || '')}</span></div>
-    <div style="font-size:12.5px;color:var(--faint);margin-top:6px">一次排出十幾種固定版型給你挑，不用 Claude 用量。</div>`;
+    <div style="font-size:12.5px;color:var(--faint);margin-top:6px">一次排出十幾種固定版型給你挑。標題由 Claude 想，用量很少。</div>`;
   if (!S.variants.length) { $('#coverPane').innerHTML = h + (g.running ? '' : '<div class="miss" style="background:#14232a;border-color:#1f4a5a">還沒有封面。第一次會先安裝免費的去背工具。</div>'); bindCover(); return; }
   h += `<div class="cgrid ${short ? 'short' : ''}">` + S.variants.map(v => `<div class="cv ${v.id === cvSel ? 'on' : ''}" data-id="${v.id}"><img src="${cimg(v.file, v.time)}"><button class="x" data-del="${v.id}" title="刪除這個">✕</button></div>`).join('') + '</div>';
   if (sel) {
@@ -2435,7 +2435,7 @@ $('#bProof').onclick = async () => {
   let st;
   try { const r = await fetch('/api/proofread_status'); if (!r.ok) throw 0; st = await r.json(); }
   catch (e) { $('#updBar').style.display = 'flex'; alert('目前開著的是舊版剪輯器，還沒有 AI 校稿功能。\n請按上方藍色列的「立即更新剪輯器」。'); return; }
-  if (!st.available) { alert('本機 AI 還沒安裝或沒有啟動。\n\n請到 影片\\VideoAI 資料夾，點兩下 install_ai.bat 安裝（只需要一次）。\n裝好之後再按一次「AI 校稿」。'); return; }
+  if (!st.available) { alert('還沒登入 Claude。\n\n請到「AI」分頁安裝並登入，只要一次。\n不想用 Claude 的話，可以執行 VideoAI 資料夾裡的 install_ai.bat 改用本機 AI。'); return; }
   await post2('/api/proofread');
   $('#bProof').disabled = true;
   for (;;) {
@@ -2732,8 +2732,8 @@ function renderStudio() {
   <div class="clbox" id="clBox" data-sec="ai"></div>
   <div id="stJob" data-sec="ai short check" style="color:var(--accent);font-size:13px;margin-top:8px;min-height:20px">${busy ? esc2(j.msg) + ' ' + j.pct + '%' : ''}</div>
 
-  <div class="stsec locai" data-sec="ai"><h3>用本機 AI 找重點 <button data-run="direct" ${busy ? 'disabled' : ''}>${D ? '重新建議' : '幫我找重點'}</button></h3>
-    <p>讀完整篇字幕，建議哪裡放大字卡、配什麼音效。勾選後按採用才會放進影片。${ST.ai ? '' : '（本機 AI 沒有啟動，目前只用規則找）'}</p>
+  <div class="stsec locai" data-sec="ai"><h3>AI 找重點 <button data-run="direct" ${busy ? 'disabled' : ''}>${D ? '重新建議' : '幫我找重點'}</button></h3>
+    <p>讀完整篇字幕，建議哪裡放大字卡、配什麼音效。勾選後按採用才會放進影片。${ST.ai ? '' : '（還沒登入 Claude，目前只用規則找）'}</p>
     ${D && D.items.length ? `<div class="dlist">${D.items.map((d, i) => { const h = hasCard(d); return `<div class="ditem ${h ? 'done' : ''}">
       <input type="checkbox" data-d="${i}" ${h ? 'disabled' : 'checked'}><span class="go" data-go="${d.c},${d.t}">${fmt(d.o)}</span>
       <div class="src"><b>${esc2(d.text)}</b>　<small>${esc2(d.why)}${h ? '，已放上' : ''}</small></div>
@@ -2856,8 +2856,8 @@ function renderClaude(no) {
     <h4>一步一步做</h4>
     <div class="cltk">${CLT.map(([k, d]) => `<button data-ct="${k}"><span>${CL.tasks[k]}　<small>${d}</small></span><small>約 ${Math.max(.1, CL.tokens[k] / 1000).toFixed(1)}k</small></button>`).join('')}</div>`}
     <details class="clset" ${setOpen || clText ? 'open' : ''}><summary>${esc2((CL.models[s.model] || '').replace(/（.*/, ''))}${CL.efforts ? `，思考${CL.efforts[s.effort].replace(/（.*/, '')}` : ''}，這個月用了 ${(CL.month.tokens / 1000).toFixed(0)}k</summary><div class="g2"><span>帳號</span><div class="cr"><select id="clAcc"><option value="1" ${s.account === 1 ? 'selected' : ''}>帳號 1</option><option value="2" ${s.account === 2 ? 'selected' : ''}>帳號 2</option></select><small style="color:var(--dim)">${esc2(s.ok ? s.email + (s.plan ? '（' + s.plan + '）' : '') : '未登入')}</small></div>
-      <span>模型</span><select id="clMod">${Object.entries(CL.models).map(([k, t]) => `<option value="${k}" ${k === s.model ? 'selected' : ''}>${t}</option>`).join('')}</select>${CL.efforts ? `<span>思考</span><select id="clEff">${Object.entries(CL.efforts).map(([k, t]) => `<option value="${k}" ${k === s.effort ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}</div>
-    <p>這個月用了 ${CL.month.n} 次，約 ${(CL.month.tokens / 1000).toFixed(0)}k token。「想怎麼改」和封面會傳畫面截圖，其他只傳文字。影片檔都留在你的電腦。</p>
+      <span>模型</span><span>Opus 5.6（全部功能都用它）</span>${CL.efforts ? `<span>思考</span><select id="clEff">${Object.entries(CL.efforts).map(([k, t]) => `<option value="${k}" ${k === s.effort ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}</div>
+    <p>這個月用了 ${CL.month.n} 次，約 ${(CL.month.tokens / 1000).toFixed(0)}k token。需要看畫面的功能會傳截圖，其他只傳文字。影片檔都留在你的電腦。</p>
     <details ${clText ? 'open' : ''} style="margin-top:12px"><summary style="cursor:pointer;color:var(--dim)">手動複製貼上${CL.out ? '（有一份現成的修改）' : ''}</summary>
     <div class="cr" style="margin-top:8px"><button id="clCopy">複製給 Claude</button><a href="https://claude.ai/new" target="_blank" style="color:var(--blue)">開新對話</a></div>
     <textarea id="clIn" placeholder="把 Claude 的回答整段貼在這裡">${esc2(clText)}</textarea>
@@ -2866,7 +2866,7 @@ function renderClaude(no) {
       <button class="primary" id="clGo" ${n && !clBusy ? '' : 'disabled'}>${clBusy || `套用 ${n} 個修改`}</button>` : ''}</details></details>`;
   const on = (q, f, ev = 'onclick') => { const e = $(q); if (e) e[ev] = f; };
   on('#clInst', () => clWin('install')); on('#clLog', () => clWin('login')); on('#clRe', clCheck); on('#clPick', clPickExe);
-  on('#clAcc', async e => { await post2('/api/claude_set', { account: +e.target.value }); await clCheck(); }, 'onchange'); on('#clMod', async e => { CL.st = { ...CL.st, ...await post2('/api/claude_set', { model: e.target.value }) }; toast('已換模型'); }, 'onchange'); on('#clEff', async e => { CL.st = { ...CL.st, ...await post2('/api/claude_set', { effort: e.target.value }) }; toast('已改思考程度'); }, 'onchange');
+  on('#clAcc', async e => { await post2('/api/claude_set', { account: +e.target.value }); await clCheck(); }, 'onchange'); on('#clEff', async e => { CL.st = { ...CL.st, ...await post2('/api/claude_set', { effort: e.target.value }) }; toast('已改思考程度'); }, 'onchange');
   on('#qzGo', () => runClaude('pick')); on('#mxGo', () => runClaude('music')); on('#qzOpen', () => qzOpen());
   b.querySelectorAll('[data-ct]').forEach(x => x.onclick = () => runClaude(x.dataset.ct));
   on('#clCopy', async () => {

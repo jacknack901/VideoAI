@@ -19,7 +19,6 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 MEMORY = os.path.join(BASE, "learning", "corrections_memory.json")
 OLLAMA = "http://127.0.0.1:11434"
 MODEL = os.environ.get("VIDEOAI_LLM", "qwen3:8b")
-BATCH = 15
 LOG = [None]
 
 
@@ -287,7 +286,23 @@ def quick(job_path):
 
 
 # ------------------------------------------------------------------ local AI
+def ai_name():
+    import brain
+    return "Opus 5.6" if brain.on() else f"本機 AI（{MODEL}）"
+
+
+def big():
+    """現在是不是 Claude 在做：可以一次讀很長，不用切成小段"""
+    import brain
+    return brain.on()
+
+
 def ollama_ok():
+    """有沒有 AI 可以用（登入 Claude 就是 Opus 5.6，沒有才看本機的）"""
+    return big() or local_ok()
+
+
+def local_ok():
     try:
         tags = json.load(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(OLLAMA + "/api/tags", timeout=3))
         return any(m["name"].split(":")[0] == MODEL.split(":")[0] for m in tags.get("models", []))
@@ -311,6 +326,14 @@ def _post(body):
 
 def ask(prompt):
     """returns the model's raw text (thinking removed)."""
+    import brain
+    if brain.on():
+        try:
+            return brain.ask(prompt, "校稿和分析")
+        except RuntimeError as e:
+            log(f"Claude 沒有完成：{e}")
+            if not local_ok():
+                raise
     base = {"model": MODEL, "stream": False, "options": {"temperature": 0, "num_ctx": 8192},
             "messages": [{"role": "user", "content": prompt + "\n/no_think"}]}
     last = None
@@ -395,6 +418,7 @@ def ai_proofread(phrases, title, progress=None, terms=None, pre=None):
         cc = opencc.OpenCC("s2twp")
     except Exception:  # noqa: BLE001
         cc = None
+    BATCH = 400 if big() else 15
     for b in range(0, len(todo), BATCH):
         chunk = todo[b:b + BATCH]
         lines = "\n".join(f'{p["id"]}: {cur_text(p)}' for p in chunk)
@@ -436,7 +460,7 @@ def run(job_path, progress=None):
     job = json.load(open(job_path, encoding="utf-8"))
     phrases = json.load(open(os.path.join(work, "phrases.json"), encoding="utf-8"))
     LOG[0] = os.path.join(work, "proofread_log.txt")
-    open(LOG[0], "w", encoding="utf-8").write(f"AI 校稿紀錄　模型：{MODEL}\n")
+    open(LOG[0], "w", encoding="utf-8").write(f"AI 校稿紀錄　模型：{ai_name()}\n")
     c = load_corr(work)
     c["memory"] = apply_memory(phrases)
     terms = glossary_terms(job, work)
@@ -444,7 +468,7 @@ def run(job_path, progress=None):
     log(f"專有名詞表 {len(terms)} 個，同音修正 {len(gch)} 處：" + "、".join(f"{a}→{b}" for a, b in gch[:40]))
     print(f"  詞庫自動修正：{sum(len(v) for v in c['memory'].values())} 處；專有名詞同音修正：{len(gch)} 處", flush=True)
     if not ollama_ok():
-        print(f"  本機 AI（{MODEL}）還沒安裝或沒啟動，略過 AI 校稿。", flush=True)
+        print(f"  沒有登入 Claude，本機 AI 也沒有啟動，略過 AI 校稿。", flush=True)
         save_corr(work, c)
         return {"ai": False, "memory": len(c["memory"]), "glossary": len(gch), "sentences": len(c["glossary"])}
     t0 = time.time()
