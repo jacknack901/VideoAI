@@ -1136,7 +1136,7 @@ function tick(now) {
     else if (!v.paused) {
       const sp = spans[cur];
       if (t < sp.ps - 0.03) v.currentTime = sp.ps;
-      else if (t >= sp.pe - 0.012) {
+      else if (t >= sp.pe - 0.012 && !(window.insHit && insHit(cum[cur] + sp.e - sp.s))) {
         if (cur + 1 < spans.length) { const nx = spans[cur + 1]; cur++; if (Math.abs(nx.ps - sp.pe) > 0.04) v.currentTime = nx.ps; }
         else { v.pause(); cur = -1; }
       }

@@ -112,6 +112,8 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - roughcut.fix_times：辨識偶爾把一句話擠在零點幾秒，看音量把時間攤回去；fix_phrases 讓舊專案打開時也修。短影音字幕遇到換鏡頭（原片跳超過 4 秒）一定斷行，在 subtitles._flows 的 scene。
 - 輸出的音量：先用 studio.level 量整段，再加固定的 dB 和 ST.LIMIT。不要用 loudnorm 的即時模式，它會在停頓時把底噪拉大。
 - finish.py 插入片段的切點用格數（trim=start_frame），格數用 fr() 算，跟 roughcut.render 一樣。用秒數切會漏出 1、2 格。插入片段的聲音要剪到跟畫面一樣長。
+- 預覽的插入：主影片播到片段結尾由 tick 呼叫 insHit，不可以先跳到下一段。insVid 先載好下兩個插入，insShow 等畫面真的出來才蓋上去，insDone 等主影片轉到下一段才拿掉。
+- 合成的片段要跟原片同一套顏色：ffmpeg 轉 JPG 再用 OpenCV 讀，BT.709 會被當成 BT.601，畫面會偏綠。接點前後的平均顏色要量過。
 - 特效合成用的原畫質片段：/api/ai_make 的 kind=own，p={c,s,e,name}，切到 work\ai\own_*.mp4，不動原檔。
 - 位置以畫面比例記錄。預覽（index.html）和輸出（finish.py）的預設位置、動畫公式要一起改，兩邊才會一致。
 - 改了 editor_server.py，使用者要按「立即更新剪輯器」才生效；其他多數檔案會自動重新載入。
