@@ -133,7 +133,14 @@ def do_fetch(j, p, say):
             os.remove(g)
     ext, name = os.path.splitext(path)[1].lower(), urllib.parse.unquote(os.path.splitext(os.path.basename(urllib.parse.urlparse(p["url"]).path))[0])[:24]
     f = f"up_{G.new_id()}{ext}"
-    os.replace(path, os.path.join(G.adir(), f))
+    for k in range(20):                                          # 防毒軟體剛好在掃描時會被鎖住，等一下再試
+        try:
+            os.replace(path, os.path.join(G.adir(), f))
+            break
+        except PermissionError:
+            if k == 19:
+                raise
+            time.sleep(.5)
     vid = ext in AS.VID
     return {"f": f, "name": name or "網路素材", "video": vid, "dur": round(AS.dur(os.path.join(G.adir(), f)), 2) if vid else 0}
 

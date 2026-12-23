@@ -78,7 +78,7 @@ def worker():
             j.update(state="cancel" if j.get("stop") else "err", msg="" if j.get("stop") else (str(e)[:400] or type(e).__name__))
 
 
-NAME = {"image": "圖片", "video": "影片", "music": "配樂", "anim": "動畫", "anim_edit": "動畫", "clone": "聲音樣本", "say": "配音"}
+NAME = {"own": "切原片", "image": "圖片", "video": "影片", "music": "配樂", "anim": "動畫", "anim_edit": "動畫", "clone": "聲音樣本", "say": "配音"}
 
 
 def push(kind, p):
@@ -453,7 +453,21 @@ def voice_set(patches):
         save_voice({**voice_data(), "patches": ok})
 
 
-FN = {"image": do_image, "video": do_video, "music": do_music, "anim": do_anim, "anim_edit": do_anim_edit, "clone": do_clone, "say": do_say}
+def do_own(j, p, say):
+    """從這支影片的原檔切幾秒出來（原畫質，拿去做特效合成）；p = {c, s, e, name}，存在 work\\ai，不動原檔"""
+    c = ST._read(os.path.join(CTX["work"], "clips.json"), [])[int(p["c"])]
+    s, e = max(0.0, float(p["s"])), min(c["duration"], float(p["e"]))
+    if not 0.1 < e - s <= 60:
+        raise ValueError("片段長度要在 60 秒以內")
+    say("從原檔切片段…")
+    out = unique(adir(), "own_" + (p.get("name") or new_id()), ".mp4")
+    run("-ss", f"{s:.3f}", "-i", c["path"], "-t", f"{e - s:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
+        "-vf", "fps=30,scale=" + ("1080:-2" if (c.get("h") or 0) > (c.get("w") or 0) else "-2:1080") + ",setsar=1,format=yuv420p",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "12", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", out)
+    return {"file": os.path.basename(out)}
+
+
+FN = {"image": do_image,"own": do_own,  "video": do_video, "music": do_music, "anim": do_anim, "anim_edit": do_anim_edit, "clone": do_clone, "say": do_say}
 
 
 # ------------------------------------------------------------------ 輸出成品時用
