@@ -385,8 +385,9 @@ function insShow(m, play, off = 0, ready = () => { }, chain = false) {
   if (!m.video) { const mk = m.key; if (M.dataset.k !== mk || !M.querySelector('img')) { M.dataset.k = mk; M.innerHTML = `<img src="/afile?key=${m.key}">`; } return ready(); }
   const vd = insVid(m), at = (m.ss || 0) + (play ? off : m.alpha ? Math.max(off, 1.2) : Math.max(off, .1)), was = M.firstChild === vd; if (!was) { chain ? M.prepend(vd) : M.replaceChildren(vd); M.dataset.k = m.key; }
   vd.volume = m.alpha ? 0 : Math.min(1, m.vol ?? 1); if (Math.abs(vd.currentTime - at) > .03) vd.currentTime = at; if (!play) { vd.pause(); return ready(); }
-  if (!chain) L.style.opacity = '0'; let done = false; const go = () => { if (done) return; done = true; if (INS.now && INS.now.m.id === m.id) { [...M.children].forEach(c => c !== vd && c.remove()); L.style.opacity = ''; ready(); } };
-  if (vd.requestVideoFrameCallback) vd.requestVideoFrameCallback(go); else vd.addEventListener('timeupdate', go, { once: true }); setTimeout(go, 900); vd.play().catch(() => { });
+  if (!chain) L.style.opacity = '0'; let done = false; const go = () => { if (done) return; done = true; if (INS.now && INS.now.m.id === m.id) { [...M.children].forEach(c => c !== vd && c.remove()); L.style.opacity = ''; vd.play().catch(() => { }); ready(); } };
+  // 停在第一格、畫好了才蓋上去並開始播，不會少播開頭
+  const paint = () => requestAnimationFrame(() => requestAnimationFrame(go)); vd.pause(); if (vd.readyState >= 2 && !vd.seeking) paint(); else ['seeked', 'loadeddata'].forEach(k => vd.addEventListener(k, () => { if (vd.readyState >= 2 && !vd.seeking) paint(); })); setTimeout(go, 900);
 }
 function stopIns() { if (INS.now) { clearTimeout(INS.now.tm); clearTimeout(INS.now.pre); INS.now = null; } insFx.pause(); const L = $('#insL'), vd = L && L.querySelector('video'); if (vd) vd.pause(); if (L) { L.style.display = 'none'; L.dataset.k = ''; } }
 function playIns(m, off = 0, chain = false) {             // chain：接在另一個插入後面，舊的留到新的畫面出來
