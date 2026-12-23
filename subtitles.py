@@ -214,7 +214,7 @@ def _wmap(spans, c, s, e):
     return None
 
 
-def _flows(phrases, spans=None, glue=frozenset()):
+def _flows(phrases, spans=None, glue=frozenset(), scene=None):
     """runs of words that are heard one after another IN THE EDITED VIDEO (moved / deleted parts start a new run).
     Words whose text was emptied by a correction are dropped; their punctuation is kept for line breaking."""
     words = []
@@ -251,6 +251,7 @@ def _flows(phrases, spans=None, glue=frozenset()):
             if spans is not None:
                 gap = w["_o"] - last["_oe"]
                 jump = gap > 1.0 or gap < -0.3 or w["c"] != last["c"] or w["s"] < last["s"] - 0.05
+                jump = jump or bool(scene) and w["s"] - last["e"] > scene      # 短影音：跳到很後面的畫面就是換鏡頭，兩邊的話不接成一行
             else:
                 jump = w["c"] != last["c"] or w["s"] - last["e"] > 1.0 or w["s"] < last["s"] - 0.05
             if jump and w.get("_id") in glue and w["c"] == last["c"] and (spans is None or 0 <= w["_o"] - last["_oe"] < 6):
@@ -374,7 +375,7 @@ def chunks(phrases, job, max_chars=16, spans=None, manual=None):
     out = []
     brk, glue = manual or (set(), set())
     pieces = []
-    for fl in _flows(phrases, spans, glue):
+    for fl in _flows(phrases, spans, glue, 4 if max_chars <= 12 else None):
         cur = []
         for w in fl:                                   # your Enter = always a new line here
             if cur and w.get("_id") in brk:

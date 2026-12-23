@@ -336,9 +336,12 @@ def _find(p, sub):
         return None
     lo, hi = keep[j], keep[j + len(b) - 1]
     cov = {}
+    real, tot = set(keep), {}                                    # 標點不算字，不然「週、」只算到一半，會刪不掉
+    for i in keep:
+        tot[own[i]] = tot.get(own[i], 0) + 1
     for i in range(lo, hi + 1):
-        cov[own[i]] = cov.get(own[i], 0) + 1
-    return lo, hi, {k: n / max(1, len(p["words"][k]["x"])) for k, n in cov.items()}, a.count(b)
+        cov[own[i]] = cov.get(own[i], 0) + (i in real)
+    return lo, hi, {k: n / tot[k] if tot.get(k) else 1 for k, n in cov.items()}, a.count(b)
 
 
 def parse(job_path, text, task="full"):

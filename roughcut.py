@@ -143,6 +143,57 @@ def transcribe(clips, work):
     return data
 
 
+def fix_times(words, work):
+    """語音辨識偶爾把一整句擠在零點幾秒裡，真正的聲音算到前一個字頭上（剪掉那個字，整句就沒聲音）。看音量把時間攤回去。→ 修了幾處"""
+    n, i = 0, 1
+    while i < len(words):
+        j = i
+        while j < len(words) and words[j]["c"] == words[i]["c"] and words[j]["e"] - words[j]["s"] <= 0.07 and words[j]["s"] - words[j - 1]["e"] < 0.1:
+            j += 1
+        p, run = words[i - 1], words[i:j]
+        if len(run) < 3 or p["c"] != run[0]["c"] or p["e"] - p["s"] < 1.0 or run[-1]["e"] - run[0]["s"] > 0.12 * len(run):
+            i = max(j, i + 1)
+            continue
+        i = j
+        wav = os.path.join(work, f"clip{p['c']}.wav")
+        rms = load_rms(wav) if os.path.exists(wav) else None
+        if rms is None:
+            continue
+        end = run[-1]["e"]
+        hole = next(((a, b) for a, b in silence_runs(rms) if a > p["s"] + 0.05 and b < end - 0.1 * len(run)), None)      # 前一個字講完後的第一個停頓
+        if not hole:
+            continue
+        a, room = hole[1], end - hole[1]
+        if room > 0.6 * sum(len(re.sub(r"\W", "", w["t"])) or 1 for w in run) + 1:       # 空太多，不像是這句
+            continue
+        p["e"] = round(hole[0], 3)
+        size = [len(re.sub(r"\W", "", w["t"])) or 1 for w in run]
+        t, unit = a, room / sum(size)
+        for w, k in zip(run, size):
+            w["s"], w["e"] = round(t, 3), round(t + unit * k, 3)
+            t += unit * k
+        n += 1
+    return n
+
+
+def fix_phrases(work):
+    """已經辨識好的專案也修一次（打開剪輯器和輸出時）"""
+    path = os.path.join(work, "phrases.json")
+    ph = json.load(open(path, encoding="utf-8"))
+    try:
+        words = [w for p in ph for w in p["words"]]
+        if fix_times(words, work):
+            for p in ph:
+                p["s"], p["e"] = p["words"][0]["s"], p["words"][-1]["e"]
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(ph, f, ensure_ascii=False)
+            os.replace(tmp, path)
+    except Exception as e:  # noqa: BLE001
+        print("字的時間沒有校正：", e, flush=True)
+    return ph
+
+
 # ---- 2. auto edit ----------------------------------------------------------
 def build_phrases(words):
     phrases, cur = [], []
@@ -547,7 +598,11 @@ def build_proxy(clips, work, progress=None):
 
     def toucher():
         while not stop.is_set():
-            open(lock, "w").write(str(os.getpid()))
+            try:
+                with open(lock, "w") as f:
+                    f.write(str(os.getpid()))
+            except OSError:                               # Windows 上別的程式剛好在看這個檔，下一秒再寫
+                pass
             if progress:
                 progress(sum(frac) / len(clips), "工作用影片準備中 " + f"{int(100 * sum(frac) / len(clips))}%")
             stop.wait(1.0)
@@ -824,6 +879,7 @@ def main():
     t0 = time.time()
     print("[1/3] 語音辨識中…", flush=True)
     words = transcribe(clips, work)
+    fix_times(words, work)
     import threading
     proxy_t = threading.Thread(target=lambda: _safe_proxy(clips, work), daemon=False)
     proxy_t.start()   # editor working copy is prepared while you review -> editor opens instantly

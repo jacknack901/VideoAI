@@ -397,7 +397,7 @@ def main():
     print(f"品牌：{bname or '（未指定）'}　類型：{'短影音' if kind == 'short' else '長片'}", flush=True)
 
     # 1) edit decisions -> spans (same as the rough cut)
-    phrases = json.load(open(os.path.join(work, "phrases.json"), encoding="utf-8"))
+    phrases = R.fix_phrases(work)
     edl = json.load(open(os.path.join(work, "edl_final.json"), encoding="utf-8"))
     R.apply_edl(phrases, edl)
     spans = R.final_spans(phrases, clips, work, edl)

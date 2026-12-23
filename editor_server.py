@@ -47,7 +47,7 @@ FP = shutil.which("ffprobe")
 
 job = json.load(open(JOB, encoding="utf-8"))
 clips = json.load(open(os.path.join(WORK, "clips.json"), encoding="utf-8"))
-AUTO = json.load(open(os.path.join(WORK, "phrases.json"), encoding="utf-8"))
+AUTO = R.fix_phrases(WORK)
 NOTES = os.path.join(WORK, "notes.json")
 NOTEDIR = os.path.join(WORK, "notes")
 STYLE = os.path.join(BASE, "config", "style_profile.json")
