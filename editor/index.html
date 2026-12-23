@@ -2834,8 +2834,8 @@ function renderClaude(no) {
   const b = $('#clBox'); if (!b) return; if (!CL) { b.style.display = 'none'; if (!no) loadClaude(); return; }
   b.style.display = ''; const s = CL.st, n = clOps && clOps.ops.length;
   const ZH = { '-': '刪', '+': '救回', '=': '改字', '/': '斷句', C: '字卡', A: '動畫', P: '素材', N: '缺圖', S: '短片', G: '名詞', L: '風格' };
-  const need = !s.installed ? `<p style="color:var(--text)">第一次要先安裝 Claude Code（官方程式）。按下去會開一個視窗，裝好後回來按「登入」。</p><div class="cr"><button class="primary" id="clInst">安裝</button><button id="clRe">我裝好了</button></div>`
-    : !s.ok ? `<p style="color:var(--text)">已安裝，還沒登入${s.account === 2 ? '帳號 2' : ''}。按登入會開瀏覽器，用你的 Claude 帳號登入一次就好。</p><div class="cr"><button class="primary" id="clLog">登入</button><button id="clRe">我登入好了</button></div>` : '';
+  const need = !s.installed ? `<p style="color:var(--text)">第一次要先安裝 <b>Claude Code</b>。它和 Claude 桌面版是兩個程式，裝過桌面版也要再裝這個。按「安裝」會開一個視窗，照著做就會裝好並登入。</p>${s.why ? `<p class="warn">${esc2(s.why)}</p>` : ''}<div class="cr"><button class="primary" id="clInst">安裝</button><button id="clRe">重新偵測</button></div><details style="margin-top:10px"><summary>已經裝了還是偵測不到</summary><p style="margin-top:8px">自己指定檔案，通常在「使用者資料夾\\.local\\bin\\claude.exe」。</p><div class="cr"><button id="clPick">選擇 claude.exe</button></div></details>`
+    : !s.ok ? `<p style="color:var(--text)">已安裝，還沒登入${s.account === 2 ? '帳號 2' : ''}。按登入會開瀏覽器，用你的 Claude 帳號登入一次就好。要 Pro、Max 這類付費方案，免費方案不能用。</p>${s.err ? `<p class="warn">${esc2(s.err)}</p>` : ''}<div class="cr"><button class="primary" id="clLog">登入</button><button id="clRe">我登入好了</button></div>` : '';
   const setOpen = b.querySelector('.clset') && b.querySelector('.clset').open; document.body.classList.toggle('hascl', !!s.ok);
   b.innerHTML = `${need ? `<div class="need">${need}</div>` : `<div class="aibig"><button id="qzGo">${ic('check')}<b>推薦給我選</b><small>一題一題問你這裡要放什麼，你只要選</small></button><button id="mxGo">${ic('music')}<b>一鍵配樂</b><small>依章節換背景音樂</small></button></div>
     ${CL.can_restore || CL.quiz ? `<div class="clback">${CL.can_restore ? '<button id="clBack" title="回到上一次 Claude 修改之前">還原上次修改</button>' : ''}${CL.quiz ? `<button id="qzOpen">上次的 ${CL.quiz} 題</button>` : ''}</div>` : ''}
@@ -2851,7 +2851,7 @@ function renderClaude(no) {
       ${clOps.bad.length ? `<div style="color:#ffb84d;font-size:12.5px;margin-bottom:8px">${clOps.bad.length} 個會略過：${esc2(clOps.bad.slice(0, 4).map(x => x.line + '（' + x.why + '）').join('、'))}</div>` : ''}
       <button class="primary" id="clGo" ${n && !clBusy ? '' : 'disabled'}>${clBusy || `套用 ${n} 個修改`}</button>` : ''}</details></details>`;
   const on = (q, f, ev = 'onclick') => { const e = $(q); if (e) e[ev] = f; };
-  on('#clInst', () => clWin('install')); on('#clLog', () => clWin('login')); on('#clRe', clCheck);
+  on('#clInst', () => clWin('install')); on('#clLog', () => clWin('login')); on('#clRe', clCheck); on('#clPick', clPickExe);
   on('#clAcc', async e => { await post2('/api/claude_set', { account: +e.target.value }); await clCheck(); }, 'onchange'); on('#clMod', async e => { CL.st = { ...CL.st, ...await post2('/api/claude_set', { model: e.target.value }) }; toast('已換模型'); }, 'onchange'); on('#clEff', async e => { CL.st = { ...CL.st, ...await post2('/api/claude_set', { effort: e.target.value }) }; toast('已改思考程度'); }, 'onchange');
   on('#qzGo', () => runClaude('pick')); on('#mxGo', () => runClaude('music')); on('#qzOpen', () => qzOpen());
   b.querySelectorAll('[data-ct]').forEach(x => x.onclick = () => runClaude(x.dataset.ct));
@@ -2864,8 +2864,9 @@ function renderClaude(no) {
   on('#clGo', async () => { clBusy = '套用中…'; renderClaude(); const e = await clApply(clText, 'full'); clBusy = ''; if (e) { renderClaude(); toast(e); } });
   on('#clBack', clRestore);
 }
-async function clWin(w) { const r = await post2('/api/claude_' + w); if (r.error) return toast(r.error); toast(w === 'install' ? '安裝視窗開了，裝好後這裡會自動更新' : '請在瀏覽器登入，完成後這裡會自動更新'); let n = 0; clearInterval(clPollT); clPollT = setInterval(async () => { if (++n > 60) return clearInterval(clPollT); const was = CL.st, s = await jget('/api/claude_status'); if (s.installed !== was.installed || s.ok !== was.ok) { clearInterval(clPollT); CL.st = s; renderClaude(); toast(s.ok ? '已登入，可以用了' : '裝好了，再按「登入」'); } }, 5000); }
-async function clCheck() { const s_ = await jget('/api/claude_status'); if (!CL) await loadClaude(); CL.st = s_; renderClaude(); if (CL.st.ok) toast('已登入 ' + CL.st.email); else toast(CL.st.installed ? '還沒登入' : '還沒偵測到，裝好後再按一次'); }
+async function clWin(w) { const r = await post2('/api/claude_' + w); if (r.error) return toast(r.error); toast(w === 'install' ? '安裝視窗開了，照著做，完成後這裡會自動更新' : '請在瀏覽器登入，完成後這裡會自動更新'); let n = 0; clearInterval(clPollT); clPollT = setInterval(async () => { if (++n > 240) return clearInterval(clPollT); const was = CL.st, s = await jget('/api/claude_status'); if (s.installed !== was.installed || s.ok !== was.ok) { if (s.ok || !s.installed) clearInterval(clPollT); CL.st = s; renderClaude(); toast(s.ok ? '已登入，可以用了' : '裝好了，接著登入'); } }, 5000); }
+async function clPickExe() { const r = await post2('/api/claude_pick'); if (r.error) toast(r.error); return clCheck(); }
+async function clCheck() { toast('偵測中…'); const s_ = await jget('/api/claude_status'); if (!CL) await loadClaude(); CL.st = s_; renderClaude(); if (CL.st.ok) toast('已登入 ' + CL.st.email); else toast(CL.st.installed ? '找到了，接著登入' : '還是沒有偵測到，原因寫在上面'); }
 async function clApply(text, task, use) {              // 套用後重新載入，畫面才會全部更新；有錯就回傳訊息
   await save(false, true); clearTimeout(saveTimer);
   const r = await post2('/api/claude_apply', { text, task }); if (r.error) return r.error;

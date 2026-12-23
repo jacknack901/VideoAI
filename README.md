@@ -67,3 +67,6 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 動畫：HyperFrames（Apache 2.0）、GSAP（GreenSock 標準授權）
 - 安裝時另外下載：FFmpeg、faster-whisper、Ollama、rembg 等，各依其授權
 - 選裝：Z-Image、ACE-Step 1.5、MiniMax H3、VoiceStudio。VoiceStudio 預設的 OmniVoice 模型不能商用；MiniMax H3 有地區和營收限制，使用前請看它的授權
+
+## 偵測不到 Claude
+這個軟體用的是 **Claude Code**，和 Claude 桌面版是兩個程式。裝過桌面版也要再裝它：剪輯器左邊「AI」→「安裝」，照視窗做就會裝好並登入。需要 Pro、Max 這類付費方案。

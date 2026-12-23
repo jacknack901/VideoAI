@@ -1,6 +1,7 @@
 """從軟體裡直接呼叫 Claude：在背景執行你電腦上的 Claude Code（claude -p），用你自己的帳號登入，算在你的方案額度裡。
 平常只傳文字，不給 Claude 任何工具。只有「照你說的改」缺圖時（webimg.py）才開搜尋、開網頁，和讀那張候選總覽圖。
 """
+import glob
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import time
 BASE = os.path.dirname(os.path.abspath(__file__))
 CONF = os.path.join(BASE, "config", "claude.json")
 LOG = os.path.join(BASE, "config", "claude_usage.json")
+ILOG = os.path.join(BASE, "config", "claude_install.log")
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 MODELS = {"haiku": "Haiku（最省）", "sonnet": "Sonnet（建議）", "opus": "Opus 5.6（最聰明，較耗用量）"}
 IDS = {"opus": "claude-opus-5-6"}                               # 其他用官方的簡稱，會自動是最新版
@@ -29,21 +31,119 @@ def conf():
             "effort": c.get("effort") if c.get("effort") in EFFORT else "low"}
 
 
+def conf_exe():
+    """使用者自己指定的 claude.exe"""
+    try:
+        return str(json.load(open(CONF, encoding="utf-8")).get("exe") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def set_conf(patch):
-    c = {**conf(), **{k: v for k, v in patch.items() if k in ("model", "account", "effort")}}
+    c = {**conf(), **({"exe": conf_exe()} if conf_exe() else {}), **{k: v for k, v in patch.items() if k in ("model", "account", "effort", "exe")}}
     os.makedirs(os.path.dirname(CONF), exist_ok=True)
     json.dump(c, open(CONF, "w", encoding="utf-8"))
     return conf()
 
 
+def _reg_path():
+    """登錄檔裡最新的 PATH。剛裝好的程式，開著的工作台看不到新的 PATH，要自己去讀"""
+    if os.name != "nt":
+        return []
+    import winreg
+    out = []
+    for root, key in ((winreg.HKEY_CURRENT_USER, "Environment"), (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+        try:
+            with winreg.OpenKey(root, key) as k:
+                out += [os.path.expandvars(x.strip().strip('"')) for x in str(winreg.QueryValueEx(k, "Path")[0]).split(";") if x.strip()]
+        except OSError:
+            pass
+    return out
+
+
+def is_desktop(p):
+    """Claude 桌面版的執行檔（不是 Claude Code）。不可以拿來執行，會跳出桌面版視窗"""
+    return bool(re.search(r"[\\/](WindowsApps|AnthropicClaude)[\\/]", p, re.I))
+
+
+def places():
+    """claude 可能在的位置，官方安裝程式的排最前面"""
+    home, la, ad, pf = os.path.expanduser("~"), os.environ.get("LOCALAPPDATA", ""), os.environ.get("APPDATA", ""), os.environ.get("ProgramFiles", "")
+    J, new = os.path.join, lambda *p: sorted(glob.glob(os.path.join(*p)), key=os.path.getmtime, reverse=True)
+    npm = ("node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe")
+    out = [conf_exe(), J(home, ".local", "bin", "claude.exe"), J(home, ".local", "bin", "claude"), J(la, "Microsoft", "WinGet", "Links", "claude.exe"), *new(la, "Microsoft", "WinGet", "Packages", "Anthropic.ClaudeCode*", "claude.exe"),
+           J(pf, "WinGet", "Links", "claude.exe"), *new(pf, "WinGet", "Packages", "Anthropic.ClaudeCode*", "claude.exe"), J(ad, "npm", *npm), J(ad, "npm", "claude.cmd")]
+    for d in _reg_path() + os.environ.get("PATH", "").split(os.pathsep):
+        if d:
+            out += [J(d, "claude.exe"), J(d, *npm), J(d, "claude.cmd")] if os.name == "nt" else [J(d, "claude")]
+    out += [J(home, ".claude", "local", "claude.exe"), J(home, ".claude", "local", "node_modules", ".bin", "claude.cmd"), J(home, ".claude", "local", "claude")]
+    for v in (".vscode", ".cursor", ".vscode-insiders", ".windsurf"):          # 編輯器外掛附的也是同一個程式
+        out += new(home, v, "extensions", "anthropic.claude-code-*", "resources", "native-binary", "claude*")
+    seen = set()
+    return [p for p in out if p and os.path.isabs(p) and not (os.path.normcase(p) in seen or seen.add(os.path.normcase(p)))]
+
+
+_OK, _BAD, _AT = {}, {}, {}
+
+
+def works(p):
+    """真的執行一次 --version，確定是 Claude Code"""
+    try:
+        k = (p, os.path.getmtime(p), os.path.getsize(p))
+    except OSError:
+        return False
+    if k in _OK:
+        return True
+    if k in _BAD and time.time() - _BAD[k][0] < 60:
+        return False
+    try:
+        r = subprocess.run([p, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40, stdin=subprocess.DEVNULL, creationflags=NOWIN)
+        t = (r.stdout + r.stderr).strip()
+        if re.search(r"\d+\.\d+\.\d+.*Claude Code", t):
+            _OK[k] = re.search(r"\d+\.\d+\.\d+", t).group(0)
+            return True
+        why = t[:200] or f"沒有回應（代碼 {r.returncode}）"
+    except Exception as e:  # noqa: BLE001
+        why = str(e)[:200]
+    _BAD[k] = (time.time(), why)
+    return False
+
+
 def exe():
-    home = os.path.expanduser("~")
-    for p in (shutil.which("claude"), os.path.join(home, ".local", "bin", "claude.exe"), os.path.join(home, ".local", "bin", "claude"),
-              os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Links", "claude.exe"),
-              os.path.join(os.environ.get("APPDATA", ""), "npm", "claude.cmd")):
-        if p and os.path.isfile(p):
+    if _AT.get("p") and time.time() - _AT["t"] < 30 and os.path.isfile(_AT["p"]):
+        return _AT["p"]
+    for p in places():
+        if os.path.isfile(p) and not is_desktop(p) and works(p):
+            _AT.update(p=p, t=time.time())
             return p
+    _AT.clear()
     return None
+
+
+def has_desktop():
+    la = os.environ.get("LOCALAPPDATA", "")
+    return any(glob.glob(os.path.join(la, *p)) for p in (("AnthropicClaude",), ("Packages", "Claude_*"), ("Microsoft", "WindowsApps", "Claude.exe"))) if la else False
+
+
+def why_not():
+    """找不到時，用白話說原因"""
+    bad = [f"{k[0]}：{v[1]}" for k, v in _BAD.items()]
+    if bad:
+        return "找到 Claude Code 但打不開，請按「安裝」重裝一次。" + bad[0][:260]
+    d = os.path.join(os.path.expanduser("~"), ".local", "bin")
+    if glob.glob(os.path.join(d, "claude.exe.old.*")):
+        return "Claude Code 上次更新到一半中斷了，請按「安裝」重裝一次。"
+    try:
+        t = open(ILOG, encoding="utf-8", errors="replace").read()
+    except OSError:
+        t = ""
+    if "VIDEOAI_FAIL" in t and re.search(r"\b403\b|unavailable in region", t.split("VIDEOAI_FAIL")[0], re.I):
+        return "上次安裝時，Claude 的網站拒絕連線。通常是公司網路、防火牆擋住，或所在地區不支援。"
+    if "VIDEOAI_FAIL" in t:
+        return "上次安裝沒有成功。請再按一次「安裝」，看視窗裡的紅字。"
+    if has_desktop():
+        return "你裝的是 Claude 桌面版，它和 Claude Code 是兩個程式，桌面版不能讓別的軟體呼叫。請按「安裝」加裝 Claude Code，兩個可以同時存在。"
+    return "這台電腦還沒有 Claude Code。"
 
 
 def env(account=None):
@@ -60,11 +160,14 @@ _ST = {}
 
 
 def status(fresh=False):
+    if fresh:
+        _AT.clear()
+        _BAD.clear()
     c, x = conf(), exe()
     key = (c["account"], x)
     if not fresh and _ST.get("key") == key and time.time() - _ST["t"] < 60:
         return {**_ST["v"], **c}
-    v = {"installed": bool(x), "ok": False, "email": "", "plan": ""}
+    v = {"installed": bool(x), "ok": False, "email": "", "plan": "", "why": "" if x else why_not(), "path": x or "", "desktop": not x and has_desktop()}
     if x:
         try:
             r = subprocess.run([x, "auth", "status"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, env=env(), creationflags=NOWIN)
@@ -84,9 +187,73 @@ def window(cmd):
     _ST.clear()
 
 
+PS = r"""$ErrorActionPreference = 'Continue'
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}      # 使用者名稱是中文時，路徑才不會變亂碼
+$py = '{py}'; $me = '{me}'; $log = '{log}'
+try { Start-Transcript -Path $log -Force | Out-Null } catch {}
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+function Find-Claude { $p = & $py $me find; if ($LASTEXITCODE -eq 0) { return ($p | Select-Object -Last 1) } return $null }
+Write-Host ''
+Write-Host '  安裝 Claude Code（Anthropic 官方程式）' -ForegroundColor Yellow
+Write-Host '  它和 Claude 桌面版是兩個程式，可以同時存在。'
+Write-Host '  下載時不會顯示進度，請等 1 到 5 分鐘，不要關掉視窗。'
+Write-Host ''
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"
+$c = Find-Claude
+if (-not $c -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+  Write-Host ''
+  Write-Host '  第一種方法沒有成功，改用 Windows 內建的 winget 安裝（問你同不同意時，輸入 Y 再按 Enter）' -ForegroundColor Yellow
+  winget install --id Anthropic.ClaudeCode -e --source winget
+  $c = Find-Claude
+}
+Write-Host ''
+if ($c) {
+  Write-Host "  裝好了：$c" -ForegroundColor Green
+  try { Stop-Transcript | Out-Null } catch {}
+  Write-Host '  接著登入。按 Enter 會打開瀏覽器，用你的 Claude 帳號登入（免費方案不能用，要 Pro、Max 這類付費方案）。'
+  Read-Host '  按 Enter 繼續' | Out-Null
+  & $c auth login
+  Write-Host ''
+  Read-Host '  登入完成後，按 Enter 關閉視窗，回到剪輯器就會自動更新' | Out-Null
+} else {
+  Write-Host '  VIDEOAI_FAIL' -ForegroundColor DarkGray
+  Write-Host '  沒有安裝成功。常見原因：' -ForegroundColor Red
+  Write-Host '  1. 出現 403 或 unavailable in region：公司網路或防火牆擋住，或所在地區不支援。換手機熱點再試一次。'
+  Write-Host '  2. 防毒軟體把 claude.exe 擋掉：到防毒軟體的隔離區允許它。'
+  Write-Host '  3. 出現 being used by another process：關掉其他安裝視窗，等一分鐘再試。'
+  Write-Host '  把這個視窗截圖下來，比較好找原因。'
+  try { Stop-Transcript | Out-Null } catch {}
+  Write-Host ''
+  Read-Host '  按 Enter 關閉' | Out-Null
+}
+"""
+
+
 def install():
-    window(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-            "Write-Host '安裝 Claude Code（官方程式），請稍候…'; irm https://claude.ai/install.ps1 | iex; Write-Host ''; Read-Host '裝好了，按 Enter 關閉，再回剪輯器按「登入」'"])
+    os.makedirs(os.path.dirname(ILOG), exist_ok=True)
+    q = lambda p: p.replace("'", "''")  # noqa: E731
+    f = os.path.join(BASE, "config", "install_claude.ps1")
+    t = PS.replace("{py}", q(sys.executable)).replace("{me}", q(os.path.abspath(__file__))).replace("{log}", q(ILOG))
+    with open(f, "w", encoding="utf-8-sig", newline="\r\n") as h:            # 要有 BOM，Windows 內建的 PowerShell 才看得懂中文
+        h.write(t)
+    window(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", f])
+
+
+def pick():
+    """自己指定 claude.exe。選錯會說原因"""
+    code = ("import sys,tkinter as tk\nfrom tkinter import filedialog\nr=tk.Tk(); r.withdraw(); r.attributes('-topmost',True)\n"
+            "sys.stdout.buffer.write(filedialog.askopenfilename(title='選 Claude Code 的 claude.exe',filetypes=[('claude','claude.exe claude.cmd'),('全部','*.*')]).encode('utf-8'))")
+    p = subprocess.run([sys.executable, "-c", code], capture_output=True, creationflags=NOWIN).stdout.decode("utf-8").strip()
+    if not p:
+        return
+    p = os.path.normpath(p)
+    if is_desktop(p):
+        raise RuntimeError("這是 Claude 桌面版，不是 Claude Code。請改按「安裝」")
+    if not works(p):
+        raise RuntimeError("這個檔案不是 Claude Code，或打不開")
+    set_conf({"exe": p})
+    _ST.clear()
+    _AT.clear()
 
 
 def login():
@@ -160,4 +327,11 @@ def month_use():
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    print(status(True))
+    if sys.argv[1:] == ["find"]:                                 # 安裝視窗用：印出路徑，找不到就回傳 1
+        found = exe()
+        print(found or "")
+        sys.exit(0 if found else 1)
+    print(json.dumps(status(True), ensure_ascii=False, indent=1))
+    for q_ in places():
+        if os.path.isfile(q_):
+            print("  有這個檔案：", q_, "（桌面版，不能用）" if is_desktop(q_) else "可以用" if works(q_) else "打不開")

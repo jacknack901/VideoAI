@@ -1445,7 +1445,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/api/claude_set":
             return self._json(fresh("claude_call").set_conf(body))
-        if path in ("/api/claude_install", "/api/claude_login"):
+        if path in ("/api/claude_install", "/api/claude_login", "/api/claude_pick"):
             try:
                 getattr(fresh("claude_call"), path.rsplit("_", 1)[1])()
                 return self._json({"ok": True})

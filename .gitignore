@@ -16,4 +16,6 @@ config/claude*.json
 config/post.json
 config/dj_index.json
 config/anime_names.json
+config/claude_install.log
+config/install_claude.ps1
 config/learned_rules.json

@@ -100,6 +100,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - config\claude.json 多了 effort（思考程度）。opus 固定用 claude-opus-5-6，在 claude_call.IDS。
 
 ## 注意
+- 找 Claude Code：claude_call.places 列出所有可能的位置，works 真的執行 --version 確認。桌面版的 Claude.exe（WindowsApps、AnthropicClaude）不可以執行，會跳出桌面版。安裝視窗是 install 寫出來的 config\install_claude.ps1，紀錄在 config\claude_install.log。`python claude_call.py` 會印出找到什麼，排查用。
 - 輸出的時間：roughcut.render 每段的格數從累計時間算（檔名的 _f 是格數），聲音另外接成 PCM 再壓，不可以改回一段一段相接，否則每剪一刀都會累積誤差，字幕和聲音越來越對不上。
 - 成品先寫成 output\_輸出中_*.mp4，做好才換名。輸出進度印「輸出 N%」，介面靠這行和「已輸出 a/b」算進度。
 - 工作台刪除影片是搬到 projects\_已刪除。

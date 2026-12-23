@@ -476,7 +476,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json({"error": "沒有可用的影片檔"}, 400)
             name = create_project(b.get("title") or "未命名影片", b.get("brand"), b.get("type"), src, b.get("start"), b.get("mode"), b.get("claude"))
             return self._json({"ok": True, "name": name})
-        if path in ("/api/claude_install", "/api/claude_login"):
+        if path in ("/api/claude_install", "/api/claude_login", "/api/claude_pick"):
             try:
                 import claude_call
                 getattr(claude_call, path.rsplit("_", 1)[1])()
