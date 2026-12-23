@@ -15,6 +15,8 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 3. 失敗時看最後的訊息，修好後重新執行同一個指令，它會接續。動畫工具的紀錄在 `tools\install.log`，測試結果在 `install_report.txt`。
 4. 完成後，請使用者打開桌面的「VideoAI 工作台」。不要代替使用者登入 Claude 或輸入密碼。
 
+更新用同一個指令。已經裝好的只會換程式和補套件，不會重新下載模型；更新前請使用者先關掉工作台的黑色視窗。使用者也可以自己在工作台按「有新版」更新。
+
 更新不會動到 `projects`、`brands`、`config`、`素材庫`。
 
 ## 改程式時
@@ -61,6 +63,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - python build_dist.py 輸出資料夾 GitHub帳號 倉庫名：產生不含個人資料的版本，最後會列出掃到的個人字眼，要是空的才能發佈。
 - 發佈位置：https://github.com/jacknack901/VideoAI（公開，main 分支）。要先經使用者同意才能推送。
 - setup_all.py 是安裝和更新程式，dist_src 是 install.ps1、README、CLAUDE.md 的原稿。
+- update.py：工作台右上角「檢查更新／有新版」。比對自己的 version.json 和 GitHub 上的，按更新會關掉工作台、下載 main.zip、跑 setup_all.py（已裝好的只換程式和補套件）、再打開。發佈前把這次的內容寫在 dist_src\changes.txt 最上面的「== 這次」。
 - 素材庫位置用 studio.library_root()，不要寫死 H 槽。品牌可以在工作台新增。
 
 ## 資料（work 資料夾）

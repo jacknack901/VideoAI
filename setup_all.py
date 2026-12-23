@@ -1,6 +1,6 @@
 """VideoAI 安裝／更新。install.ps1 會呼叫它，也可以自己執行：
     python setup_all.py --dst 安裝資料夾 [--no-ai] [--no-start] [--dry]
-重複執行就是更新：程式換成新版，專案、品牌、設定、素材庫都保留。
+重複執行就是更新：程式換成新版，專案、品牌、設定、素材庫都保留。已經裝好的只換程式和缺的套件（--full 會全部重新檢查）。
 """
 import argparse
 import json
@@ -42,6 +42,17 @@ def copy_files(src, dst):
     return n
 
 
+def stamp(dst):
+    return os.path.join(dst, "venv", "videoai_pkgs.txt")
+
+
+def hub_open():
+    import socket
+    with socket.socket() as s:
+        s.settimeout(.5)
+        return s.connect_ex(("127.0.0.1", 8760)) == 0
+
+
 def run(cmd, what, must=True, **kw):
     say(f"      {what}…")
     code = subprocess.run(cmd, **kw).returncode
@@ -60,6 +71,7 @@ def main():
     ap.add_argument("--no-ai", action="store_true", help="不裝本機文字 AI（Ollama，約 11 GB）")
     ap.add_argument("--no-start", action="store_true")
     ap.add_argument("--dry", action="store_true", help="只複製檔案，不下載")
+    ap.add_argument("--full", action="store_true", help="更新時也重新檢查模型、動畫工具、本機文字 AI")
     a = ap.parse_args()
     dst = os.path.abspath(a.dst)
     new = not os.path.exists(os.path.join(dst, "hub.py"))
@@ -69,6 +81,12 @@ def main():
     if new and free < need and not a.dry:
         raise SystemExit(f"[失敗] 磁碟剩 {free:.0f} GB，需要約 {need} GB。請清出空間，或指定別的安裝位置。")
     say(f"[1/6] {'安裝' if new else '更新'} VideoAI 到 {dst}")
+    done = not new and not a.full and all(os.path.exists(os.path.join(dst, *p)) for p in (("venv", "Scripts" if WIN else "bin", "python.exe" if WIN else "python"), ("models", "large-v3-turbo", "model.bin"), ("install_report.txt",)))
+    if not new and WIN and not a.dry and not a.no_start and hub_open():
+        say("\n請先關掉「VideoAI 工作台」的黑色視窗，關掉後會自動繼續。")
+        t = time.time()
+        while hub_open() and time.time() - t < 900:
+            time.sleep(1)
     if os.path.normcase(SRC) != os.path.normcase(dst):
         say(f"      {copy_files(SRC, dst)} 個檔案")
     for d in ("projects", os.path.join("素材庫", "最常使用"), os.path.join("素材庫", "BGM"), os.path.join("素材庫", "迷因")):
@@ -78,11 +96,27 @@ def main():
     if not shutil.which("ffmpeg"):
         raise SystemExit("[失敗] 找不到 FFmpeg。請重新開一個視窗，再執行一次安裝指令。")
     vpy = os.path.join(dst, "venv", "Scripts" if WIN else "bin", "python.exe" if WIN else "python")
+    if done:                                                # 已經裝好的：只補缺的套件，不重新下載模型，也不會多裝本機文字 AI
+        try:
+            with open(stamp(dst), encoding="utf-8") as f:
+                same = f.read().split("\n") == PKGS
+        except OSError:
+            same = False
+        if not same:
+            run([vpy, "-m", "pip", "install", "--no-input", "-q", *PKGS], "檢查 Python 套件")
+            with open(stamp(dst), "w", encoding="utf-8") as f:
+                f.write("\n".join(PKGS))
+        say("\n更新完成！專案、品牌、設定、素材庫都沒有動。")
+        if WIN and not a.no_start:
+            os.startfile(os.path.join(dst, "VideoAI.bat"))  # noqa: S606
+        return
     say("[2/6] 安裝 Python 套件（幾百 MB，畫面停一下是正常的）")
     if not os.path.exists(vpy):
         run([sys.executable, "-m", "venv", os.path.join(dst, "venv")], "建立獨立環境")
     run([vpy, "-m", "pip", "install", "-q", "--upgrade", "pip"], "更新 pip", must=False)
     run([vpy, "-m", "pip", "install", "--no-input", *PKGS], "下載套件")
+    with open(stamp(dst), "w", encoding="utf-8") as f:
+        f.write("\n".join(PKGS))
     gpu = bool(shutil.which("nvidia-smi"))
     say("[3/6] " + ("安裝顯示卡加速" if gpu else "沒有 NVIDIA 顯示卡：會改用處理器，辨識和輸出比較慢"))
     if gpu:

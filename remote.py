@@ -33,7 +33,7 @@ MEDIA = VIDEO | {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 TAIL = ipaddress.ip_network("100.64.0.0/10")
 AGE = 7 * 86400
 SESS, FAIL, SRV, LOCK = {}, {}, {}, threading.RLock()
-BLOCK = {"/api/remote", "/api/pick", "/api/open_folder", "/api/open_output", "/api/open_library", "/api/ai_memes_open", "/api/shortcut", "/api/library",
+BLOCK = {"/api/remote", "/api/update", "/api/pick", "/api/open_folder", "/api/open_output", "/api/open_library", "/api/ai_memes_open", "/api/shortcut", "/api/library",
          "/api/claude_install", "/api/claude_login", "/api/incoming", "/api/quit"}          # 會在主電腦開視窗、或只該在主電腦設定的
 
 

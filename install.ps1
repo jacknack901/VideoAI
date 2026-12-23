@@ -12,6 +12,16 @@
   try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
   $dst = $env:VIDEOAI_DIR
+  if (-not $dst) {
+    # already installed somewhere else? follow the desktop shortcut so we update that copy
+    try {
+      $sh = New-Object -ComObject WScript.Shell
+      foreach ($l in Get-ChildItem -LiteralPath ([Environment]::GetFolderPath('Desktop')) -Filter 'VideoAI*.lnk' -ErrorAction SilentlyContinue) {
+        $w = $sh.CreateShortcut($l.FullName).WorkingDirectory
+        if ($w -and (Test-Path -LiteralPath (Join-Path $w 'hub.py'))) { $dst = $w; break }
+      }
+    } catch {}
+  }
   if (-not $dst) { $dst = Join-Path ([Environment]::GetFolderPath('MyVideos')) 'VideoAI' }
   Write-Host "VideoAI -> $dst"
 

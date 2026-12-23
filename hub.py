@@ -333,6 +333,9 @@ class H(http.server.BaseHTTPRequestHandler):
         elif path == "/api/claude":
             import claude_call
             self._json(claude_call.status(fresh="fresh=1" in self.path))
+        elif path == "/api/update":
+            import update
+            self._json(update.check("force=1" in self.path))
         elif path == "/api/remote":
             self._json(remote.status())
         elif path == "/api/library":
@@ -399,6 +402,16 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             except Exception as e:  # noqa: BLE001
                 return self._json({"error": str(e)})
+        if path == "/api/update":                # 開更新視窗，然後把工作台關掉；更新完會自己再打開
+            if self.headers.get("X-VA") != "1":
+                return self._json({"error": "請重新整理工作台"}, 403)
+            import update
+            if any(q.poll() is None for v in PROCS.values() for q in v.values()) or update.busy():
+                return self._json({"error": "有影片正在粗剪或輸出，等它完成再更新"})
+            update.launch()
+            self._json({"ok": True})
+            threading.Timer(1.0, self.server.shutdown).start()
+            return
         if path == "/api/remote":                # 只有主電腦能改（遠端入口會擋掉）
             if self.headers.get("X-VA") != "1":   # 自訂標頭：別的網站沒辦法偷偷打開
                 return self._json({"error": "請重新整理工作台"}, 403)
