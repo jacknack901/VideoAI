@@ -5,7 +5,7 @@ const GROUPS = [
   { id: 'assets', n: '素材', t: [['assets:mine', '我的素材'], ['assets:ai', 'AI 產生']] },
   { id: 'text', n: '字卡', t: [['text', '字卡'], ['anim', '動畫']] },
   { id: 'music', n: '聲音', t: [['music', '配樂'], ['sfx', '音效'], ['voice', '配音']] },
-  { id: 'look', n: '風格', t: [['look', '畫面風格']] },
+  { id: 'look', n: '風格', t: [['look', '調色'], ['beauty', '美顏']] },
   { id: 'cover', n: '發佈', t: [['cover', '封面'], ['post', '文案'], ['short', '短片'], ['check', '檢查']] },
 ];
 const grpOf = t => GROUPS.find(g => g.t.some(([k]) => k.split(':')[0] === t)), grpLast = {};

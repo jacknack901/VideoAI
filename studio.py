@@ -15,6 +15,8 @@ import shutil
 import subprocess
 import time
 
+import color
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 FF = shutil.which("ffmpeg") or "ffmpeg"
 FP = shutil.which("ffprobe") or "ffprobe"
@@ -53,24 +55,9 @@ def sound_path(root, rel):
 
 
 # ------------------------------------------------------------------ 設定
-DEFAULT = {"look": "none", "voice": "none", "bgm": "", "bgm_segs": [], "bgm_vol": "mid", "punch": "off"}
+DEFAULT = {"look": "none", "voice": "none", "bgm": "", "bgm_segs": [], "bgm_vol": "mid", "punch": "off", "adj": {}, "beauty": {}}
 
-# name, ffmpeg 濾鏡, 剪輯器預覽用的近似 CSS
-LOOKS = {
-    "none": ("原本顏色", "", ""),
-    "clean": ("明亮乾淨", "eq=brightness=0.025:contrast=1.05:saturation=1.10:gamma=1.06",
-              "brightness(1.07) contrast(1.05) saturate(1.1)"),
-    "toy": ("公仔鮮豔", "vibrance=intensity=0.35,eq=contrast=1.09:saturation=1.10",
-            "contrast(1.09) saturate(1.32)"),
-    "warm": ("溫暖質感", "colorbalance=rm=0.05:bm=-0.05:rh=0.03:bh=-0.04,eq=contrast=1.04:saturation=1.05",
-             "sepia(.14) saturate(1.12) contrast(1.04)"),
-    "cool": ("冷調俐落", "colorbalance=rm=-0.04:bm=0.05:bh=0.03,eq=contrast=1.08:saturation=0.98",
-             "hue-rotate(-6deg) contrast(1.08) saturate(.98)"),
-    "film": ("電影感", "curves=master='0/0.03 0.25/0.20 0.5/0.50 0.75/0.80 1/0.97',colorbalance=rs=-0.03:bs=0.05:rh=0.05:bh=-0.05",
-             "contrast(1.14) saturate(.94) brightness(.98)"),
-    "dark": ("暗場提亮", "eq=gamma=1.28:contrast=1.03:saturation=1.08",
-             "brightness(1.2) contrast(.98) saturate(1.08)"),
-}
+LOOKS = {k: (v[0],) for k, v in color.LOOKS.items()}          # 風格都在 color.py
 VOICES = {
     "none": ("原音", ""),
     "clear": ("人聲清晰", "highpass=f=80,afftdn=nr=8:nf=-40,equalizer=f=250:t=q:w=1.2:g=-2,equalizer=f=3400:t=q:w=1.2:g=2.5,"
@@ -125,8 +112,10 @@ def _write(p, o):
 def settings(work):
     s = {**DEFAULT, **_read(os.path.join(work, "studio.json"), {})}
     for k, opts in (("look", LOOKS), ("voice", VOICES), ("bgm_vol", BGM_LUFS), ("punch", PUNCH)):
-        if s[k] not in opts:
+        if s[k] not in opts and not (k == "look" and str(s[k]).startswith("u:") and s[k] in color.user_luts()):
             s[k] = DEFAULT[k]
+    import beauty
+    s["adj"], s["beauty"] = color.adj_of(s["adj"]), beauty.clean(s["beauty"])
     return s
 
 
@@ -140,7 +129,9 @@ def save_settings(work, patch):
 
 
 def options():
-    return {"looks": {k: {"n": v[0], "css": v[2]} for k, v in LOOKS.items()},
+    import beauty
+    return {"looks": {**{k: {"n": v[0], "c": v[1], "d": v[2]} for k, v in color.LOOKS.items()}, **{k: {"n": n, "c": "mine", "d": ""} for k, n in color.user_luts().items()}},
+            "cats": color.CATS, "beauty": {k: {"n": v[0], "v": v[1]} for k, v in beauty.PRESETS.items()},
             "voices": {k: v[0] for k, v in VOICES.items()},
             "bgm_vols": {k: v[0] for k, v in BGM_LUFS.items()},
             "punches": {k: {"n": v[0], "z": v[1]} for k, v in PUNCH.items()},

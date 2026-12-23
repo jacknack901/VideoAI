@@ -15,6 +15,8 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
 import roughcut as R  # noqa: E402
 import cards
+import beauty  # noqa: E402
+import color  # noqa: E402
 import studio as ST  # noqa: E402
 
 FF, FP = shutil.which("ffmpeg"), shutil.which("ffprobe")
@@ -384,7 +386,11 @@ def main():
     print(f"[1/2] 輸出主體影片 {W}x{H}…", flush=True)
     reframe = bool(short) and not src_vertical
     body_h = (H if short.get("frame") != "blur" else W) if reframe else short_side      # 橫式裁成直式要用高的那邊，畫質才夠
-    body = R.render(spans, clips, work, work, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18)
+    post = None
+    if beauty.active(studio["beauty"]):
+        print("  美顏：" + "、".join(f"{beauty.KEYS[k]} {v}" for k, v in studio["beauty"].items() if v), flush=True)
+        post = lambda files, enc: beauty.render(files, spans, clips, work, studio["beauty"], enc, lambda m: print(m, flush=True))  # noqa: E731
+    body = R.render(spans, clips, work, work, post=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18)
 
     # 3) brand package
     logo_cfg = brand.get("logo") or {}
@@ -437,10 +443,10 @@ def main():
         layers = [(*l_[:6], None, {k: v for k, v in l_[7].items() if k not in ("x", "y", "w")}) for l_ in layers]   # 橫式的位置不適合直式 → 用直式預設
     else:
         chain = f"[{b}:v]scale={W}:{H},setsar=1,fps={fps},format=yuv420p"
-    look = ST.LOOKS[studio["look"]]
-    if look[1]:
-        chain += "," + look[1] + ",format=yuv420p"
-        print(f"  畫面風格：{look[0]}", flush=True)
+    if color.active(studio["look"], studio["adj"]):
+        color.write_cube(os.path.join(work, "_look.cube"), studio["look"], studio["adj"])
+        chain += "," + color.lut_filter("_look.cube")           # ffmpeg 在 work 裡執行，用檔名就好，不怕路徑有特殊字
+        print(f"  調色：{ST.LOOKS.get(studio['look'], (studio['look'][2:],))[0]}" + ("" if studio["adj"]["amt"] == 100 else f" {studio['adj']['amt']}%") + ("，加上微調" if any(v for k, v in studio["adj"].items() if k != "amt") else ""), flush=True)
     pz = ST.punch_expr(spans, studio["punch"])
     if pz:
         zw, zh = int(W * pz[0] / 2) * 2, int(H * pz[0] / 2) * 2

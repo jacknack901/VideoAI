@@ -458,6 +458,26 @@ def run_studio(what):
 CLJ = {"running": False, "id": 0}
 
 
+# ---- 美顏：先在背景找出整支影片的臉在哪裡（本機算）
+FACE = {"running": False, "pct": 0, "err": ""}
+
+
+def face_state():
+    return {**FACE, "ready": bool(fresh("beauty").load(WORK))}
+
+
+def run_faces():
+    try:
+        if not os.path.exists(os.path.join(WORK, "proxy.json")):
+            raise ValueError("影片還在準備，等可以播放了再試")
+        BE = fresh("beauty")
+        BE.track(WORK, json.load(open(os.path.join(WORK, "clips.json"), encoding="utf-8")), lambda p: FACE.update(pct=int(p * 100)))
+    except Exception as e:  # noqa: BLE001
+        FACE.update(err="找臉沒有成功：" + str(e)[:160])
+    finally:
+        FACE["running"] = False
+
+
 # ---- 配樂混音：章節配樂或剪接改了，就在背景重混一條（本機算，不花用量）
 MIX = {"running": False, "sig": None, "k": "", "msg": "", "err": "", "rep": []}
 
@@ -673,7 +693,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b)
         elif path == "/api/presence":
             self._json({"proj": os.path.basename(PROJ)})
-        elif path in ("/ai.js", "/ui.js", "/ui.css"):
+        elif path in ("/ai.js", "/ui.js", "/fx.js", "/ui.css"):
             b = open(os.path.join(BASE, "editor", path[1:]), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", ("text/css" if path.endswith(".css") else "text/javascript") + "; charset=utf-8")
@@ -880,6 +900,47 @@ class H(http.server.BaseHTTPRequestHandler):
                         "tokens": {k: CP.export(JOB, k)["tokens"] for k in CP.TASKS if k != "ask"}, "quiz": len((rd("claude/quiz.json") or {}).get("items") or []), "applied": rd("claude/applied.json"),
                         "can_restore": CP.can_restore(WORK), "auto": rd("claude_auto.json"),
                         "out": open(op, encoding="utf-8-sig").read() if os.path.exists(op) else ""})
+        elif path == "/lut":
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            CO = fresh("color")
+            if q.get("all"):
+                d = b""
+                for k in [*CO.LOOKS, *CO.user_luts()]:
+                    try:
+                        t = CO.table(k, {}, 17)
+                    except (ValueError, OSError):               # 壞掉的 .cube
+                        t = CO.table("none", {}, 17)
+                    d += (t * 255 + .5).astype("uint8").tobytes()
+            else:
+                try:
+                    d = (CO.table(q.get("look", ["none"])[0], json.loads(q.get("adj", ["{}"])[0])) * 255 + .5).astype("uint8").tobytes()
+                except (ValueError, OSError):
+                    return self.send_error(400)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(d)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(d)
+        elif path == "/api/look_tips":
+            try:
+                CO, ST = fresh("color"), fresh("studio")
+                fc = fresh("beauty").load(WORK)
+                sp = ST.context(JOB)["spans"]
+                off = (ST._read(os.path.join(WORK, "proxy.json"), {}) or {}).get("offsets") or [0] * 99
+                sp = sp[::max(1, len(sp) // 8)][:9]
+                m = CO.look_at(os.path.join(WORK, "proxy.mp4"), [off[c] + (s + e) / 2 for c, s, e in sp])
+                jb = ST._read(JOB, {})
+                self._json({"m": m, "fix": CO.fix(m), "tips": CO.suggest(m, f"{jb.get('title', '')} {jb.get('brand', '')} " + " ".join(x["text"] for x in ST.context(JOB)["lines"][:60]), not fc or bool(fc["tracks"]))})
+            except Exception as e:  # noqa: BLE001
+                self._json({"err": str(e)[:200]})
+        elif path == "/api/faces":
+            self._json(face_state())
+        elif path == "/facedata":
+            fp = os.path.join(WORK, "faces.json")
+            if not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, "application/json")
         elif path == "/api/mix":
             if not MIX["running"] and MIX["sig"] != mix_sig():
                 MIX["running"] = True
@@ -1335,6 +1396,27 @@ class H(http.server.BaseHTTPRequestHandler):
             if q and isinstance(body.get("ans"), dict):
                 ST._write(qp, {**q, "ans": body["ans"], "done": bool(body.get("done"))})
             return self._json({"ok": True})
+        if path == "/api/face_track":
+            if not FACE["running"] and not face_state()["ready"]:
+                FACE.update(running=True, pct=0, err="")
+                threading.Thread(target=run_faces, daemon=True).start()
+            return self._json(face_state())
+        if path == "/api/lut_upload":
+            CO = fresh("color")
+            n = re.sub(r'[\\/:*?"<>|&#%\']+', "_", os.path.splitext(os.path.basename(str(body.get("name") or "LUT").replace("\\", "/")))[0]).strip(" .")[:60] or "LUT"
+            os.makedirs(CO.user_dir(), exist_ok=True)
+            p = os.path.join(CO.user_dir(), n + ".cube")
+            tmp = p + ".tmp"
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(str(body.get("text") or ""))
+                CO.cube(tmp)
+                os.replace(tmp, p)
+            except (ValueError, OSError, IndexError) as e:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+                return self._json({"error": str(e)[:120] or "這個檔案讀不懂"})
+            return self._json({"ok": True, "key": "u:" + n})
         if path == "/api/post_save":
             fresh("posts").save(JOB, str(body.get("id") or "main"), str(body.get("plat")), body.get("d") or {})
             return self._json({"ok": True})

@@ -621,7 +621,7 @@ def has_nvenc():
     return r.returncode == 0
 
 
-def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21):
+def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=None):
     segdir = os.path.join(work, "segs" if height == 1080 else f"segs{height}")
     os.makedirs(segdir, exist_ok=True)
     nv = has_nvenc()
@@ -667,6 +667,8 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21):
             done += 1
             if done % 25 == 0 or done == total:
                 print(f"  已輸出 {done}/{total} 個片段", flush=True)
+    if post:                             # 美顏：片段切好之後再逐格處理
+        files = post(files, [str(int(x) - 2) if venc[i - 1] in ("-cq", "-crf") else x for i, x in enumerate(venc)])
     lst = os.path.join(work, "concat.txt")
     with open(lst, "w", encoding="utf-8") as f:
         for f_ in files:

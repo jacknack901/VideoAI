@@ -125,6 +125,13 @@ header h1 { font-size:13.5px; font-weight:600; }
 .ced { padding:12px; } .ced label { font-size:12px; margin:14px 0 6px; } .pals button { width:28px; height:28px; } .cvg { grid-template-columns:36px 1fr; }
 .scgrid { grid-template-columns:1fr 1fr; } .scn .evs span { background:#ffffff12; font-size:11.5px; } .chkl { font-size:12.5px; }
 
+/* ---------- 調色、美顏 ---------- */
+#fx { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:none; pointer-events:none; }
+.fxtop { display:flex; gap:8px; margin-bottom:10px; } .lkc { margin:4px 0 12px; }
+.lkg { display:grid; grid-template-columns:repeat(3,1fr); gap:12px 10px; } .lkg .lookb { min-width:0; border:0; line-height:1.35; } .lkg canvas { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; background:var(--well); display:block; margin-bottom:3px; } .lkg small { font-size:11.5px; color:var(--faint); white-space:normal; } .lkg .on { color:var(--accent); font-weight:600; } .lkg .on canvas { box-shadow:0 0 0 2px var(--accent); }
+.fxsl { display:grid; gap:8px; } .fxs { display:grid; grid-template-columns:56px 1fr 34px; gap:10px; align-items:center; font-size:12.5px; color:var(--dim); } .fxs input { width:100%; } .fxs b { font-weight:400; text-align:right; font-variant-numeric:tabular-nums; }
+#beSt { font-size:12.5px; color:var(--dim); margin-top:10px; min-height:18px; display:flex; align-items:center; gap:7px; }
+
 /* ---------- 配樂混音狀態 ---------- */
 #mxSt { font-size:12.5px; color:var(--dim); margin-top:10px; min-height:18px; display:flex; align-items:center; gap:7px; } #mxSt:empty { display:none; }
 .spn { width:12px; height:12px; border:2px solid var(--line2); border-top-color:var(--text); border-radius:50%; animation:spn .8s linear infinite; flex:none; } @keyframes spn { to { transform:rotate(1turn); } }

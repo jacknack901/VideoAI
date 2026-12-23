@@ -95,7 +95,7 @@ A12|原文|bars|標題|名稱:數值;名稱:數值　　A12|原文|list|標題|�
     "short": """精華短片（挑 3～5 段，每段 25～50 秒約 130～280 字，要能單獨看懂）
 S12|開頭原文|18|結尾原文|標題""",
     "look": """風格（各一次）
-L|{looks}|配樂：{moods} 或 無|推近：不要 輕微 明顯""",
+L|{looks}|配樂：{moods} 或 無|推近：不要 輕微 明顯|美顏：不用 自然 上鏡 明顯（有提到才寫）""",
     "edit": """改時間軸上已經有的東西（編號看下面的「時間軸」清單）
 X3 刪掉　E3|新文字|樣式|秒數（不改的留空；素材的樣式填 全 或 小）　M3|12|原文 移到第 12 行講這幾個字的時候
 找圖　N12|原文|搜尋關鍵字　軟體會上網找到、去背、放在講到那幾個字的時候（素材清單沒有的 LOGO、作品圖、商品圖都用這個）
@@ -406,7 +406,7 @@ def parse(job_path, text, task="full"):
                 continue
             o["label"] = f"記住「{f[0]}」"
         elif op == "L":
-            o["label"] = " ".join(re.sub(r"^.*?：", "", x) for x in f[:3] if x)
+            o["label"] = " ".join(re.sub(r"^.*?：", "", x) for x in f[:4] if x)
         if op not in TASKS[task][2]:
             continue
         ops.append(o)
@@ -819,8 +819,12 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
     # 7) 風格
     for o in ops:
         if o["op"] == "L":
-            v = [re.sub(r"^.*?：", "", x) for x in o["f"][:3]]
+            v = [re.sub(r"^.*?：", "", x) for x in o["f"][:4]]
             patch = {}
+            import beauty
+            be = {n[0]: n[1] for n in beauty.PRESETS.values()}
+            if len(v) > 3 and v[3].strip() in be:
+                patch["beauty"] = be[v[3].strip()]
             if v[0] in LOOK:
                 patch["look"] = LOOK[v[0]]
             if v[1] == "無":

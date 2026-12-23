@@ -2633,7 +2633,6 @@ async function loadStudio(full) {
 }
 function applyStudioPreview() {
   if (!ST) return;
-  v.style.filter = ST.opt.looks[ST.set.look].css || '';
   tlSig = ''; if (ST.set.bgm_segs.length) mixPoll(); else { MIX = null; const g = ST.set.bgm; bgmSrc(g ? '/asset?p=' + encodeURIComponent(g) : ''); }
   bgmEl.volume = MIX && MIX.k ? { low: .11, mid: .2, high: .36 }[ST.set.bgm_vol] : { low: .06, mid: .11, high: .2 }[ST.set.bgm_vol];
 }
@@ -2730,9 +2729,8 @@ function renderStudio() {
       <div style="display:flex;gap:10px;align-items:center;margin-top:8px"><button class="primary" id="dApply">採用勾選的</button><label class="chk"><input type="checkbox" id="dSfx" checked> 連音效一起放</label></div>`
       : D ? '<div style="color:var(--dim);font-size:13px">沒有找到特別適合放字卡的地方。</div>' : ''}</div>
 
-  <div class="stsec" data-sec="look"><p>點了馬上看得到，輸出時套用在整支影片。</p>
-    <div class="strow"><span>畫面風格</span><div class="opts" data-k="look">${Object.entries(O.looks).map(([k, l]) => `<button class="lookb ${S.look === k ? 'on' : ''}" data-v="${k}"><img src="/sframe?t=${shot.toFixed(1)}" style="filter:${l.css || 'none'}" alt="">${l.n}</button>`).join('')}</div></div>
-    <div class="strow"><span>剪接點推近（跳接看起來像換鏡位）</span>${opts('punch', O.punches)}</div></div>
+  <div class="stsec" data-sec="look"><div id="lkBox"></div>
+    <h4 class="grp">剪接點推近</h4>    <p class="phint">跳接的地方稍微放大，看起來像換鏡位。</p><div class="strow">${opts('punch', O.punches)}</div></div>
   <div class="stsec" data-sec="music" id="mxBox"></div>
   <div class="stsec" data-sec="music"><h3>整支用同一首</h3><p>播放時會直接聽到配樂。講話時音樂會自動變小。人聲處理在輸出時套用。</p>
     <div class="strow"><span>背景音樂</span><div class="opts" style="align-items:center">${O.moods.map(m => `<button data-mood="${m}">${m}</button>`).join('')}
@@ -3558,6 +3556,7 @@ load().then(() => { loadStudio(); loadNotes(); loadMarks(); loadSubs(); loadBran
 </script>
 <script src="/ai.js"></script>
 <link rel="stylesheet" href="/ui.css">
+<script src="/fx.js"></script>
 <script src="/ui.js" onerror="document.getElementById('updBar').style.display='flex'"></script>
 </body>
 </html>
