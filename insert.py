@@ -325,7 +325,7 @@ def render_clip(m, a, body, at, W, H, fps, root, out):
     fc.append(f"[bg][fg]overlay=x='(W-w)/2':y='(H-h)/2':eval=frame:shortest=0,trim=duration={d:.3f},format=yuv420p[v]")
     labs, n = [], 2
     if vid and not alpha and vol > 0 and F.has_audio(a["path"]):
-        fc.append(f"[1:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-17:TP=-2:LRA=11,aresample=48000,volume={vol:.2f},afade=t=out:st={max(0, d - .08):.3f}:d=0.08[am]")
+        fc.append(f"[1:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume={ST.level(a['path'], -17.0, ss=ss, d=d, top=12.0)}dB,{ST.LIMIT},volume={vol:.2f},afade=t=out:st={max(0, d - .08):.3f}:d=0.08[am]")
         labs.append("[am]")
     fx = ST.sound_path(root, m["sfx"]) if m.get("sfx") else None
     if fx and os.path.exists(fx):

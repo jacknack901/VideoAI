@@ -684,6 +684,19 @@ def precheck(ctx, asset_root):
     return out
 
 
+def level(path, target=-16.0, af="", ss=None, d=None, top=20.0):
+    """量整段音量，算出固定要加幾 dB。不用 loudnorm 的即時模式：它在沒人講話時會自動拉大，底噪和環境音就變得很吵"""
+    log = subprocess.run([FF, "-hide_banner", "-nostats", *(["-ss", f"{ss:.3f}"] if ss else []), *(["-t", f"{d:.3f}"] if d else []), "-i", path, "-vn", "-af", (af + "," if af else "") + "ebur128", "-f", "null", "-"],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+    m = re.search(r"I:\s+(-?[\d.]+) LUFS", log[log.rfind("Integrated loudness"):])
+    if not m or float(m.group(1)) < -55:
+        return 0.0
+    return round(max(-20.0, min(top, target - float(m.group(1)))), 2)
+
+
+LIMIT = "alimiter=limit=0.84:attack=4:release=90:level=false"
+
+
 def fix_loudness(path, target=-14.0, tol=1.0):
     """量一次成品音量，差太多就只調聲音（畫面不重新壓）。回傳調整的 dB"""
     log = subprocess.run([FF, "-hide_banner", "-nostats", "-i", path, "-vn", "-af", "ebur128", "-f", "null", "-"],

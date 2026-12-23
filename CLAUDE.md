@@ -108,6 +108,9 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 介面不要用表情符號，圖示用 IC 的線條圖。黃色只給主要按鈕、選到的東西和播放頭。動畫清單的分類在 ai.js 的 ANC，新動畫要加進去。
 - 短影音字幕規則在 subtitles.style_for("short")：字寬 6.5%、最多 10 字、一行；fit 會縮小太寬的那一行（字幕行的 k）。libass 的字級要除以 subtitles.LINE 才等於網頁的字級。
 - roughcut.fix_times：辨識偶爾把一句話擠在零點幾秒，看音量把時間攤回去；fix_phrases 讓舊專案打開時也修。短影音字幕遇到換鏡頭（原片跳超過 4 秒）一定斷行，在 subtitles._flows 的 scene。
+- 輸出的音量：先用 studio.level 量整段，再加固定的 dB 和 ST.LIMIT。不要用 loudnorm 的即時模式，它會在停頓時把底噪拉大。
+- finish.py 插入片段的切點用格數（trim=start_frame），格數用 fr() 算，跟 roughcut.render 一樣。用秒數切會漏出 1、2 格。插入片段的聲音要剪到跟畫面一樣長。
+- 特效合成用的原畫質片段：/api/ai_make 的 kind=own，p={c,s,e,name}，切到 work\ai\own_*.mp4，不動原檔。
 - 位置以畫面比例記錄。預覽（index.html）和輸出（finish.py）的預設位置、動畫公式要一起改，兩邊才會一致。
 - 改了 editor_server.py，使用者要按「立即更新剪輯器」才生效；其他多數檔案會自動重新載入。
 - 存 JSON 一律用 dump_json 或 studio._write（寫完才換檔），避免剪輯器讀到一半的檔案。

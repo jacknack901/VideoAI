@@ -453,7 +453,8 @@ def main():
         inputs.extend(a)
         fc.append(f"[{idx}:v]{vf}[v{idx}]")
         if aud:
-            fc.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo[a{idx}]")
+            lv = 0.0 if os.path.basename(path).startswith("_ins") else ST.level(path, -16.0, top=12.0)     # 插入的片段自己已經調過
+            fc.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={lv}dB,apad,atrim=0:{round(dur * fps) / fps:.5f}[a{idx}]")     # AAC 結尾會多一點點，不剪齊會多出 1 格
         else:
             fc.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{dur:.3f}[a{idx}]")
         seq.append(idx)
@@ -474,11 +475,11 @@ def main():
         sum(x[4] != "full" for x in layers), sum(x[4] == "full" for x in layers)) if layers else "（素材分頁沒有放任何素材）"), flush=True)
     if reframe:
         xs = ST.face_x(work, clips, spans) if short.get("frame") != "blur" else []
-        fc.append(ST.reframe_filter(short, spans, xs, W, H, clips[0]["w"] / clips[0]["h"], fps).replace("[IN]", f"[{b}:v]").replace("[OUT]", "[rfout]"))
+        fc.append(ST.reframe_filter(short, spans, xs, W, H, clips[0]["w"] / clips[0]["h"], fps).replace("[IN]", f"[{b}:v]setpts=N/{fps}/TB,").replace("[OUT]", "[rfout]"))
         chain = "[rfout]null"
         layers = [(*l_[:6], None, {k: v for k, v in l_[7].items() if k not in ("x", "y", "w")}) for l_ in layers]   # 橫式的位置不適合直式 → 用直式預設
     else:
-        chain = f"[{b}:v]scale={W}:{H},setsar=1,fps={fps},format=yuv420p"
+        chain = f"[{b}:v]setpts=N/{fps}/TB,scale={W}:{H},setsar=1,fps={fps},format=yuv420p"
     if color.active(studio["look"], studio["adj"]):
         color.write_cube(os.path.join(work, "_look.cube"), studio["look"], studio["adj"])
         chain += "," + color.lut_filter("_look.cube")           # ffmpeg 在 work 裡執行，用檔名就好，不怕路徑有特殊字
@@ -591,7 +592,7 @@ def main():
             print("  字幕略過：", e, flush=True)
     else:
         print("  字幕：關閉", flush=True)
-    fc.append(f"[{last}]format=yuv420p[v{b}]")
+    fc.append(f"[{last}]format=yuv420p[v{b}]")     # 主體一開始就用 setpts=N 對齊整格：_body 的畫面會晚 0.02 秒，不對齊的話插入片段後面會漏出 1、2 格原本的畫面
     import aigen
     snd = [(l_[0], l_[1], l_[2], float(l_[7]["vol"]), float(l_[7].get("duck", 1))) for l_ in layers if l_[3] == "video" and float((l_[7] or {}).get("vol") or 0) > 0 and has_audio(l_[2])]
     vin, vfc, vsrc, n_vo = aigen.voice_filters(work, spans, f"[{b}:a]", nxt, snd)
@@ -602,6 +603,7 @@ def main():
         print(f"  配音：{n_vo - len(snd)} 段，素材原音：{len(snd)} 段", flush=True)
     vox = ST.VOICES[studio["voice"]]
     af0 = "aresample=48000,aformat=channel_layouts=stereo" + ("," + vox[1] + ",aresample=48000,aformat=channel_layouts=stereo" if vox[1] else "")
+    gain = ST.level(body, -16.0, af0)
     if vox[1]:
         print(f"  人聲處理：{vox[0]}", flush=True)
     if sfx:
@@ -613,9 +615,9 @@ def main():
             labs.append(f"[sx{k}]")
             nxt += 1
         fc.append(f"{vsrc}{af0}[ab{b}]")
-        fc.append(f"[ab{b}]{''.join(labs)}amix=inputs={len(labs) + 1}:duration=first:normalize=0[a{b}]")
+        fc.append(f"[ab{b}]{''.join(labs)}amix=inputs={len(labs) + 1}:duration=first:normalize=0,volume={gain}dB[a{b}]")
     else:
-        fc.append(f"{vsrc}{af0}[a{b}]")
+        fc.append(f"{vsrc}{af0},volume={gain}dB[a{b}]")
     idx = nxt
     import insert
     cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, os.path.join(work, "_body_short.mp4" if short else "_body.mp4"), W, H, fps, sfx_root(style), lambda x: print(x, flush=True), not short)]
@@ -637,11 +639,19 @@ def main():
         ns = len(pts) + 1
         fc.append(f"[v{b}]split={ns}" + "".join(f"[vs{k}]" for k in range(ns)))
         fc.append(f"[a{b}]asplit={ns}" + "".join(f"[as{k}s]" for k in range(ns)))
+        edge, at = [(0.0, 0)], 0.0                       # 每個剪接點實際在第幾格：算法跟 roughcut.render 一樣，插入點才不會差 1 格
+        for _, s_, e_ in spans:
+            at += e_ - s_
+            edge.append((at, max(edge[-1][1] + 1, round(at * fps))))
+
+        def fr(t):
+            near = min(edge, key=lambda q: abs(q[0] - t))
+            return near[1] if abs(near[0] - t) < .4 / fps else round(t * fps)
         parts = []
         for k, (x, y) in enumerate(zip([0.0] + pts, pts + [None])):
-            g = lambda t, o=0.0: max(0.0, round(t * fps) / fps - o)  # noqa: E731   切在整格上，畫面和聲音才一樣長
+            g = lambda t: fr(t) / fps  # noqa: E731   切在整格上，畫面和聲音才一樣長
             r_ = f"{g(x):.5f}" + (f":{g(y):.5f}" if y is not None else "")
-            rv = f"{g(x, .5 / fps):.5f}" + (f":{g(y, .5 / fps):.5f}" if y is not None else "")
+            rv = f"start_frame={fr(x)}" + (f":end_frame={fr(y)}" if y is not None else "")     # 用格數切；用秒數會因為進位漏出 1 格
             fc.append(f"[vs{k}]trim={rv},setpts=PTS-STARTPTS[v{b}p{k}]")
             fc.append(f"[as{k}s]atrim={r_},asetpts=PTS-STARTPTS[a{b}p{k}]")
             parts.append((x, f"{b}p{k}"))
@@ -681,11 +691,11 @@ def main():
             print(f"  （配樂沒有放上去：{e}）", flush=True)
     if mix:
         inputs += ["-i", mix]
-        fc.append("[ac]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,asplit[vx1][vx2]")
+        fc.append(f"[ac]{ST.LIMIT},aresample=48000,asplit[vx1][vx2]")
         fc.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={ST.BGM_LUFS[studio['bgm_vol']][1] - dj.LOUD}dB,adelay={int(lead * 1000)}|{int(lead * 1000)},apad=whole_dur={total + lead:.3f}[bg0]")
         fc.append(f"[bg0][vx2]{DUCK}[bg1]")
         fc.append("[vx1][bg1]amix=inputs=2:duration=first:normalize=0[ac2]")
-        fc.append(f"[ac2]loudnorm=I={lufs}:TP=-1.5:LRA=11[ao]")
+        fc.append(f"[ac2]{ST.LIMIT}[ao]")
         idx += 1
         print(f"  配樂混音：{sum(1 for x in how if x['p'])} 首歌接成一條（{ST.BGM_LUFS[studio['bgm_vol']][0]}，講話時自動變小）", flush=True)
     elif bgm and os.path.exists(bgm):
@@ -694,17 +704,17 @@ def main():
         bi, blv = idx, ST.BGM_LUFS[studio["bgm_vol"]][1]
         inputs += ["-stream_loop", "-1", "-t", f"{total:.3f}", "-i", bgm]
         idx += 1
-        fc.append("[ac]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,asplit[vx1][vx2]")
+        fc.append(f"[ac]{ST.LIMIT},aresample=48000,asplit[vx1][vx2]")
         fc.append(f"[{bi}:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-24:TP=-3:LRA=7,aresample=48000,volume={blv + 24}dB,"
                   f"afade=t=in:d=0.8,afade=t=out:st={max(0, total - 2):.3f}:d=2[bg0]")
         fc.append(f"[bg0][vx2]{DUCK}[bg1]")
         fc.append("[vx1][bg1]amix=inputs=2:duration=first:normalize=0[ac2]")
-        fc.append(f"[ac2]loudnorm=I={lufs}:TP=-1.5:LRA=11[ao]")
+        fc.append(f"[ac2]{ST.LIMIT}[ao]")
         print(f"  背景音樂：{os.path.basename(bgm)}（{ST.BGM_LUFS[studio['bgm_vol']][0]}，講話時自動變小）", flush=True)
     else:
         if bgm:
             print(f"  （找不到背景音樂檔，略過：{studio['bgm']}）", flush=True)
-        fc.append(f"[ac]loudnorm=I={lufs}:TP=-1.5:LRA=11[ao]")
+        fc.append(f"[ac]{ST.LIMIT}[ao]")
 
     nv = R.has_nvenc()
     venc = ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "18" if not preview else "23", "-b:v", "0"] if nv else \

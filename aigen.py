@@ -500,7 +500,7 @@ def voice_filters(work, spans, src, nxt, extra=()):
     for o, d, fp, vol, duck in extra:                       # 蓋在畫面上的影片開了原音：(開始, 秒數, 檔案, 音量, 我的聲音剩多少)
         inputs += ["-t", f"{d:.3f}", "-i", fp]
         ms = int(o * 1000)
-        fc.append(f"[{nxt}:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-17:TP=-2:LRA=11,aresample=48000,volume={vol:.2f},afade=t=out:st={max(0, d - .1):.3f}:d=0.1,adelay={ms}|{ms}[vo{n}]")
+        fc.append(f"[{nxt}:a]aresample=48000,aformat=channel_layouts=stereo,volume={ST.level(fp, -23.0, d=d, top=12.0)}dB,{ST.LIMIT},volume={vol:.2f},afade=t=out:st={max(0, d - .1):.3f}:d=0.1,adelay={ms}|{ms}[vo{n}]")
         labs.append(f"[vo{n}]")
         nxt, n = nxt + 1, n + 1
         if duck < .99:
