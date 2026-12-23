@@ -94,6 +94,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - webimg.py：ask 裡的 N 會上網找圖。Claude 開 WebSearch、WebFetch 列候選網址，這裡下載（另外免費查 Wikimedia Commons），拼成總覽圖讓 Claude 用 Read 挑，存進素材庫\網路圖片（同名不再找，@重找 例外）。結果在 claude\web.json，套用時 _take_web 把 N 變成 P。真人照片不找。
 - studio.json 的 bgm_segs：分章節配樂 [{id,c,t,p,name,mood,alts}]，每段播到下一段開始，第一段一定從頭，p 空的是刻意不放。有值時不看 bgm；只設定 bgm 會清掉它。播的是 dj.py 混好的那一條：index.html 的 mixPoll 會等混好再換上，bgSegs、bgNow 只用來畫時間軸和分頁。介面在 ai.js 的 mx 開頭。
 - 推薦選擇題：任務 pick 讓 Claude 出題，save_quiz 檢查後存 claude\quiz.json（items、ans、done），介面在 ai.js 的 QZ。選完用任務 picked 套用：不問 Claude，直接把選好的指令走 ask 的 parse、apply，N 才會上網找圖。位置算法 style_of 和 ai.js 的 qzBox 要一起改。
+- 選擇題的格式在 claude_pack.PICK_OPT：做法和音效（S 行）最後一欄是「%分數 理由」。音效用編號，清單在 claude\sfx_order.json（只會往後加，編號不變），@ 欄寫 音23，套用時 snd_path 換成檔案。答案 ans 有 op 的是使用者自己挑的，o 是選第幾個做法。more_quiz 是「再給我更多」，新做法加在後面，畫面照分數排。
 - A 可以用 hyper.T 的所有代號，欄位照 T 的順序（anim_list）。
 - ask 的 C、A、P、N、E 最後一欄可以寫 @位置 動畫 大小 秒數 音效（extras、style_of）。
 - config\claude.json 多了 effort（思考程度）。opus 固定用 claude-opus-5-6，在 claude_call.IDS。

@@ -564,7 +564,7 @@ def run_claude(jid, task, say):
             if CLJ["id"] == jid:
                 CLJ.update(running=False, task=task, use=use)
             return
-        text, use = fresh("claude_pack").run(JOB, task, [], say, lambda f, m: CLJ.update(msg=m) if CLJ["id"] == jid else None, apply_now=False)
+        text, use = fresh("claude_pack").run(JOB, task, sound_library() if task == "pick" else [], say, lambda f, m: CLJ.update(msg=m) if CLJ["id"] == jid else None, apply_now=False)
         res = {"text": text, "use": use}
     except Exception as e:  # noqa: BLE001
         res = {"error": str(e)}
@@ -930,7 +930,7 @@ class H(http.server.BaseHTTPRequestHandler):
             CC = fresh("claude_call")
             rd = lambda n: fresh("studio")._read(os.path.join(WORK, n), None)  # noqa: E731
             self._json({"st": CC.status(), "models": CC.MODELS, "efforts": CC.EFFORT, "month": CC.month_use(), "tasks": {k: x[0] for k, x in CP.TASKS.items()},
-                        "tokens": {k: CP.export(JOB, k)["tokens"] for k in CP.TASKS if k != "ask"}, "quiz": len((rd("claude/quiz.json") or {}).get("items") or []), "applied": rd("claude/applied.json"),
+                        "tokens": {k: CP.export(JOB, k, sounds=sound_library())["tokens"] for k in CP.TASKS if k != "ask"}, "quiz": len((rd("claude/quiz.json") or {}).get("items") or []), "applied": rd("claude/applied.json"),
                         "can_restore": CP.can_restore(WORK), "auto": rd("claude_auto.json"),
                         "out": open(op, encoding="utf-8-sig").read() if os.path.exists(op) else ""})
         elif path == "/lut":
@@ -996,11 +996,7 @@ class H(http.server.BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001
                 self._json({"error": str(e)})
         elif path == "/api/quiz":
-            CP, ST = fresh("claude_pack"), fresh("studio")
-            q = ST._read(os.path.join(WORK, "claude", "quiz.json"), None) or {"items": [], "ans": {}}
-            q["sfx"] = {zh: ST.find_sfx(sound_library(), k) for zh, k in CP.FEEL.items()}
-            q["sty"] = CP.STY
-            self._json(q)
+            self._json(fresh("claude_pack").quiz(WORK, sound_library()))
         elif path == "/api/claude_status":
             self._json(fresh("claude_call").status(fresh=True))
         elif path == "/api/claude_job":
@@ -1468,6 +1464,11 @@ class H(http.server.BaseHTTPRequestHandler):
             if q and isinstance(body.get("ans"), dict):
                 ST._write(qp, {**q, "ans": body["ans"], "done": bool(body.get("done"))})
             return self._json({"ok": True})
+        if path == "/api/quiz_more":                             # 這一題再多給一些做法
+            try:
+                return self._json(fresh("claude_pack").more_quiz(JOB, int(body["i"]), str(body.get("say") or ""), sound_library()))
+            except Exception as e:  # noqa: BLE001
+                return self._json({"error": str(e)[:300] or type(e).__name__})
         if path == "/api/anime_name":
             try:
                 return self._json({"name": SK.official(str(body.get("q") or ""))})

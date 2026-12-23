@@ -15,7 +15,9 @@ import motion
 import studio as ST
 
 FILES = ("edl_final.json", "corrections.json", "marks.json", "placements.json", "shorts.json", "studio.json", "assets.json", "subs.json")
-STY = {"白": "white", "黃": "c_yellow", "綠": "c_yg", "斜": "c_white", "金": "c_gold", "藍": "c_cyan", "紅標": "c_tag", "紅刷": "c_brush", "黑底": "card"}
+STY = {"白": "white", "黃": "c_yellow", "綠": "c_yg", "斜": "c_white", "金": "c_gold", "藍": "c_cyan", "紅標": "c_tag", "紅刷": "c_brush", "黑底": "card",
+       "火焰": "s_red", "橘": "s_orange", "粉": "s_pink", "紫": "s_purple", "紅框": "s_redline", "藍框": "s_blueline", "立體": "s_3d", "霓虹": "s_neon", "故障": "s_glitch", "螢光筆": "s_marker", "快訊": "s_news", "價格牌": "s_price",
+       "對話框": "s_bubble", "內心話": "s_think", "爆炸框": "s_burst", "便利貼": "s_note", "票券": "s_ticket", "印章": "s_stamp", "漫畫": "s_manga", "警告": "s_warn"}
 LOOK = {v[0]: k for k, v in ST.LOOKS.items()}
 FEEL = {"錢": "money", "驚": "surprise", "贏": "win", "輸": "fail", "問": "question", "叮": "point", "咻": "title"}
 
@@ -41,6 +43,8 @@ def extras(f):
                 x["size"] = SIZE[w]
             elif w in FEEL:
                 x["feel"] = FEEL[w]
+            elif re.fullmatch(r"音\d+", w):
+                x["snd"] = int(w[1:])
             elif w == "重找":
                 x["again"] = True
             elif re.fullmatch(r"\d+(\.\d+)?秒?", w):
@@ -78,6 +82,19 @@ HEAD = """下面是語音辨識的逐字稿（編號|內容），[ ]裡的字、
 只輸出要改的地方，一行一個指令，用 ``` 包起來，不要解釋。沒列到的就是不用改。內容裡不要用 | 符號。
 「原文」要照抄逐字稿裡連續的字，夠長到在那一行只出現一次。所有原文都以下面給的逐字稿為準（改錯字前的樣子）。
 """
+PICK_OPT = """接著每行一個做法，種類盡量混著給（字卡、動畫、圖、插播），同一種也可以給兩個不同風格：
+C|字卡文字（10 字內）|樣式|@位置 動畫 音23|%分數 理由
+A|動畫代號|欄位|欄位|@音23|%分數 理由
+P|素材編號|小|@位置 動畫 音23|%分數 理由　（素材清單裡真的對得上這句話的才用）
+N|搜尋關鍵字|@位置 動畫 音23|%分數 理由　（上網找圖：作品 LOGO、角色、商品；不要真人照片）
+I|素材編號|秒數|%分數 理由　（主影片停住插播這段素材影片，只用在需要笑點或示範的地方）
+做法後面接音效，一行一個：S|音效編號|%分數 理由
+分數 0～100，照這幾點打：跟這句話貼不貼、能不能讓人停下來看、清不清楚、會不會擋到臉或跟別題重複。要老實拉開差距：很適合 90 以上，不錯 75～89，可以考慮 60～74，低於 60 的不要給。理由 12 字內，講為什麼是這個分數。
+@ 後面用空格分開。音23 是最搭這個做法的音效編號（沒有必要就不寫）。位置：左上 上 右上 左 中 右 左下 下 右下（臉通常在中間，盡量放兩側）。動畫：淡入 彈出 放大 左滑入 右滑入 下滑入 上滑入
+字卡樣式：{stys}
+數字一定要是影片裡講過的。原文要照抄逐字稿裡連續的字。音效不要每題都用一樣的，要配合情緒（驚訝、好笑、尷尬、揭曉、報價…），有 * 的是他常用的。
+動畫代號（括號是欄位，照順序）：{anims}
+音效清單：{sfxs}"""
 RULE = {
     "cut": """剪輯{cut}
 -12 刪整行　-12|原文 刪這幾個字　+12 救回整行　+12|原文 救回這幾個字""",
@@ -102,17 +119,9 @@ X3 刪掉　E3|新文字|樣式|秒數（不改的留空；素材的樣式填 �
 位置和動畫　C、P、N、E 最後可以多一欄 @ 開頭，用空格分開，例如 |@左上 彈出 小 3秒 叮
 　位置：左上 上 右上 左 中 右 左下 下 右下　進場：淡入 彈出 放大 左滑入 右滑入 下滑入 上滑入 不動　持續：漂浮 脈動 抖動　大小：小 大 特大　音效同上
 新增　Z12|原文|音效　I12|原文|素材編號|秒數（主影片停住，插進這段素材再繼續）""",
-    "pick": """你要替剪輯師出「選擇題」：挑出 {nq} 個最值得加東西的地方（平均分散在整支影片，開頭 30 秒要有 1～2 個，時間軸已經有東西的地方不要），每個地方給 2～4 個不同做法讓他選。
-每題第一行：Q12|原文|這裡適合放什麼、為什麼（18 字內，講具體）
-接著每行一個選項，第一個是你最推薦的，種類盡量不同（字卡、動畫、圖、音效混著給）：
-C|字卡文字（10 字內）|樣式|@位置 動畫 音效　　樣式：白 黃 綠 斜 金 藍 紅標 紅刷 黑底
-A|動畫代號|欄位|欄位|@音效
-P|素材編號|小|@位置 動畫 音效　（素材清單裡真的對得上這句話的才用）
-N|搜尋關鍵字|@位置 動畫 音效　（上網找圖：作品 LOGO、角色、商品；不要真人照片）
-I|素材編號|秒數　（主影片停住插播這段素材影片，只用在需要笑點或示範的地方）
-@ 後面用空格分開。位置：左上 上 右上 左 中 右 左下 下 右下（臉通常在中間，盡量放兩側）。動畫：淡入 彈出 放大 左滑入 右滑入 下滑入 上滑入　音效：錢 驚 贏 輸 問 叮 咻（沒有必要就不寫）
-數字一定要是影片裡講過的。原文要照抄逐字稿裡連續的字。
-動畫代號（括號是欄位，照順序）：{anims}""",
+    "pick": """你要替剪輯師出「選擇題」：挑出 {nq} 個最值得加東西的地方（平均分散在整支影片，開頭 30 秒要有 2～3 個，時間軸已經有東西的地方不要）。每個地方給 5～8 個真的不一樣的做法和 4～6 個音效讓他選，全部都要打分數。
+每題第一行：Q12|原文|這裡適合放什麼、為什麼（20 字內，講具體）|%重要度
+""" + PICK_OPT,
 }
 # 每個按鈕：名稱, 需要的規則, 允許的指令
 TASKS = {
@@ -125,6 +134,68 @@ TASKS = {
     "ask": ("照你說的改", ("cut", "fix", "card", "edit", "short", "look"), "-+=G/CAPNSLXEMZI"),
     "pick": ("推薦選擇題", ("pick",), ""),
 }
+
+
+# ------------------------------------------------------------------ 選擇題用的音效清單
+SND_CAT = [("驚訝懸疑", r"驚|突然|wow|surprise|dun|登 ?登|懸疑|緊張|心跳|inception|epic|what|ohh|shh|光明會|bad feeling|倒數"), ("歡呼得獎", r"歡呼|掌聲|鼓掌|獲勝|天使|aleluya|魔法|變身|打鼓|喇叭|完成|答對|monster|infinity"),
+           ("失敗尷尬", r"失敗|悲傷|答錯|nope|denied|game over|oh no|aww|蟬|啊喔|尷尬|煞車|suck|慘叫|消音|烏鴉"), ("搞笑", r"笑|鴨|放屁|暈|咪|喂|嗯|啊|海豚|亂叫|吃_|haha|moments|say|hey|gay|quad|顫抖|滑倒|toasty|kobe"),
+           ("打擊爆炸", r"拳|巴掌|槍|爆炸|刀|光劍|炸|墜落|kill|shot|斧|噴濺|fus|boxing"), ("出現轉場", r"咻|揮|滑|拋|掏|投擲|甩|射|倒帶|刷碟|轉場|whoosh"), ("提示重點", r"叮|咚|波|嗶|字幕|想到|拍|!|門鈴|簡訊|鈴聲|手機")]
+
+
+def snd_name(p):
+    return re.sub(r"\s+", " ", re.sub(r"^\d{2,3}[_ ]+", "", os.path.splitext(p.replace("\\", "/").split("/")[-1])[0]).replace("_", " ")).strip()
+
+
+def snd_list(work, sounds):
+    """音效 → [{p, n 名稱, c 分類, d 秒數, fav}]，編號就是順序。清單存在 claude\\sfx_order.json，新的只加在後面，編號不會變"""
+    fp = os.path.join(_dir(work), "sfx_order.json")
+    old = ST._read(fp, [])
+    ok = {s["p"]: s for s in sounds if s.get("kind") == "SFX" and (s.get("d") or 0) <= 12}
+    got = set(old)
+    order = old + [p for p in sorted(ok, key=lambda p: snd_name(p).lower()) if p not in got]
+    if order != old:
+        ST._write(fp, order)
+    n = {}
+    for m in ST._read(os.path.join(work, "marks.json"), []):
+        if m.get("kind") == "sfx":
+            n[m.get("p")] = n.get(m.get("p"), 0) + 1
+    cat = lambda t: next((c for c, rx in SND_CAT if re.search(rx, t, re.I)), "其他")  # noqa: E731
+    return [{"p": p, "n": snd_name(p), "c": cat(snd_name(p)), "d": (ok.get(p) or {}).get("d"), "fav": bool((ok.get(p) or {}).get("fav") or n.get(p, 0) > 1), "gone": p not in ok} for p in order]
+
+
+def snd_text(L):
+    """給 Claude 看的清單：同一種只有編號不同的（拳頭聲 1、2、3）只列一個"""
+    seen, out = set(), []
+    for i, x in enumerate(L):
+        k = re.sub(r"[#\s]*\d*$", "", x["n"]).lower()
+        if not x["gone"] and k not in seen:
+            seen.add(k)
+            out.append(f"{i + 1}{'*' if x['fav'] else ''} {re.sub(r'[|;；]', ' ', x['n'])[:22]}")
+    return "；".join(out[:260]) or "沒有音效，不用寫 S"
+
+
+def quiz(work, sounds):
+    """給畫面的題目＋整個音效清單。舊的題目（只有情緒音效）轉成新的格式"""
+    q = ST._read(os.path.join(_dir(work), "quiz.json"), None) or {"items": [], "ans": {}}
+    L = snd_list(work, sounds)
+    at = {x["p"]: i + 1 for i, x in enumerate(L)}
+    feel = {zh: at.get(ST.find_sfx(sounds, k), 0) for zh, k in FEEL.items()}
+    for o in [o for x in q["items"] for o in x["opts"]] + [a for a in (q.get("ans") or {}).values() if a.get("o") != -1]:
+        if "snd" not in o or not o["snd"] and o.get("feel"):
+            o["snd"] = feel.get(o.get("feel"), 0)
+        o["feel"] = ""
+    for x in q["items"]:
+        x["snds"] = x.get("snds") or [{"i": i, "sc": 0, "why": ""} for i in dict.fromkeys(feel.values()) if i]
+    return {**q, "snds": L, "cats": [c for c, _ in SND_CAT] + ["其他"], "sty": STY}
+
+
+def snd_path(work, ex, sounds, feel=None):
+    """@ 欄的 音23 或情緒 → 音效檔"""
+    k, L = (ex or {}).get("snd"), ST._read(os.path.join(_dir(work), "sfx_order.json"), [])
+    if k and 1 <= k <= len(L):
+        return L[k - 1]
+    f = feel or (ex or {}).get("feel")
+    return ST.find_sfx(sounds, f) if f else None
 
 
 def anim_list():
@@ -197,7 +268,7 @@ def tokens(t):
     return int(han * 1.15 + (len(t) - han) / 3)
 
 
-def export(job_path, task="full", say=""):
+def export(job_path, task="full", say="", sounds=None):
     work, job, ph, edl, _ = load(job_path)
     import proofread as PR
     lines = []
@@ -220,7 +291,8 @@ def export(job_path, task="full", say=""):
     hf = AT.hyper_cmd()
     kv = {"cover": "疊在畫面上的透明動畫" if hf else "會蓋住整個畫面", "more": "\nA12|原文|vs|左邊|左邊補充|右邊|右邊補充　　A12|原文|title|段落大標|副標" if hf else "",
           "cut": "：這支已經剪好，不要用 - 和 +" if nocut else "（刪口誤重講只留最好的一次、贅詞、卡住、離題、拍攝對話；語意和語氣要完整，寧可少刪）",
-          "ncard": max(4, min(25, round(mins * (5 if short else 1.8)))), "nmot": max(2, min(10, round(mins * .8))), "nq": max(4, min(24, round(mins * (6 if short else 1.4)))), "anims": anim_list() if "pick" in secs else "", "looks": " ".join(LOOK), "moods": " ".join(ST.MOODS)}
+          "ncard": max(4, min(25, round(mins * (5 if short else 1.8)))), "nmot": max(2, min(10, round(mins * .8))), "nq": max(5, min(30, round(mins * (7 if short else 1.8)))), "anims": anim_list() if "pick" in secs else "",
+          "stys": " ".join(STY), "sfxs": snd_text(snd_list(work, sounds or [])) if "pick" in secs else "", "looks": " ".join(LOOK), "moods": " ".join(ST.MOODS)}
     rule = HEAD + "\n" + "\n".join(RULE[x].format(**kv) for x in secs)
     if task == "ask":
         rule += "\n所有動畫（A 的第三欄可以用這些代號，欄位照順序，最後可加 @位置 秒數 音效）：" + anim_list()
@@ -379,10 +451,12 @@ def parse(job_path, text, task="full"):
         elif op == "M":
             o["label"] = f"移到「{(f[0] or ''.join(w['x'] for w in p['words']))[:14]}」"
         elif op == "Z":
-            if f[1] not in FEEL:
+            if f[1] not in FEEL and not re.fullmatch(r"音\d+", f[1]):
                 bad.append((ln, "沒有這種音效"))
                 continue
-            o["feel"], o["label"] = FEEL[f[1]], f"音效「{f[1]}」"
+            o["feel"], o["label"] = FEEL.get(f[1]), f"音效「{f[1]}」"
+            if not o["feel"]:
+                o["ex"] = {"snd": int(f[1][1:])}
         elif op == "I":
             i = int(f[1]) - 1 if f[1].isdigit() else keys.index(f[1][1:]) if f[1][1:] in keys else -1      # 編號，或 #素材代號
             if not 0 <= i < len(keys) or keys[i] not in al:
@@ -458,7 +532,7 @@ def run(job_path, task, sounds, say="", progress=lambda f, m: None, apply_now=Tr
         al = [a["key"] for a in assets(os.path.join(os.path.dirname(os.path.abspath(job_path)), "work"))]
         ST._write(os.path.join(_dir(os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")), "assets_order.json"), al)
     else:
-        e = export(job_path, task, say)
+        e = export(job_path, task, say, sounds)
         progress(0.1, "Claude 處理中…")
         text, use = CC.call(e["text"], TASKS[task][0])
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
@@ -486,34 +560,56 @@ def run(job_path, task, sounds, say="", progress=lambda f, m: None, apply_now=Tr
     return apply(job_path, text, sounds, progress, task), use
 
 
-def save_quiz(job_path, text):
-    """推薦選擇題的回答 → claude\\quiz.json。每個選項先用 parse 檢查過，不能用的直接拿掉"""
+def _score(f):
+    """最後一欄的 %92 理由 → (其他欄位, 分數, 理由)"""
+    x = next((v for v in f if re.match(r"^[%％]\s*\d", v)), None)
+    if x is None:
+        return f, 0, ""
+    g = re.match(r"^[%％]\s*(\d+)\s*分?[\s，,:：]*(.*)$", x)
+    return [v for v in f if v is not x], max(0, min(100, int(g.group(1)))), g.group(2).strip()[:30]
+
+
+def _options(job_path, text, items, n_snd):
+    """Claude 寫的 Q、做法、音效 → 題目。items 給了就是替同一題補做法（沒有 Q 行）"""
     work, _, ph, _, _ = load(job_path)
     byid = {p["id"]: p for p in ph}
     order = ST._read(os.path.join(_dir(work), "assets_order.json"), [])
     al = {a["key"]: a for a in assets(work)}
     m = re.findall(r"```[^\n]*\n(.*?)```", text, re.S)
-    qs, cur = [], None
+    qs, cur = ([], None) if items is None else (items, items[0])
+    new = []
     for raw in ("\n".join(m) if m else text).splitlines():
         ln = raw.strip()
         g = re.match(r"^Q\s*(\d+)\s*\|([^|]*)\|(.*)$", ln)
         if g:
+            if items is not None:
+                continue
             p = byid.get(int(g.group(1)))
             hit = _find(p, g.group(2)) if p and g.group(2).strip() else None
+            rest, sc, _ = _score([x.strip() for x in g.group(3).split("|")])
             cur = None
             if p and p["words"]:
                 cov = hit[2] if hit else {0: 1}
                 a, b = p["words"][min(cov)], p["words"][max(cov)]
-                cur = {"id": p["id"], "quote": g.group(2).strip() if hit else "", "say": "".join(w["x"] for w, k in zip(p["words"], p["wkeep"]) if k), "why": g.group(3).strip()[:60],
-                       "c": a["c"], "t": round(a["s"], 2), "e": round(b["e"], 2), "opts": []}
+                cur = {"id": p["id"], "quote": g.group(2).strip() if hit else "", "say": "".join(w["x"] for w, k in zip(p["words"], p["wkeep"]) if k), "why": (rest or [""])[0][:60], "sc": sc,
+                       "c": a["c"], "t": round(a["s"], 2), "e": round(b["e"], 2), "opts": [], "snds": []}
                 qs.append(cur)
             continue
-        g = re.match(r"^(?:\d+[.、)]\s*)?([CAPNI])\s*\|(.+)$", ln)
-        if not g or cur is None or len(cur["opts"]) >= 4:
+        g = re.match(r"^(?:\d+[.、)]\s*)?([CAPNIS])\s*\|(.+)$", ln)
+        if not g or cur is None:
             continue
-        op, f = g.group(1), [x.strip() for x in g.group(2).split("|")]
+        op, (f, sc, why) = g.group(1), _score([x.strip() for x in g.group(2).split("|")])
+        if op == "S":
+            i = int(re.sub(r"\D", "", f[0]) or 0) if f else 0
+            if 1 <= i <= n_snd and len(cur["snds"]) < 16 and all(x["i"] != i for x in cur["snds"]):
+                cur["snds"].append({"i": i, "sc": sc, "why": why})
+            continue
+        if len(cur["opts"]) >= (10 if items is None else 30):
+            continue
         words = [w for s in f if s.startswith("@") for w in re.split(r"[\s@、,，]+", s) if w]
         f = [s for s in f if not s.startswith("@")]
+        if not f:
+            continue
         if op in "PI":
             i = int(f[0]) - 1 if f[0].isdigit() else -1
             if not 0 <= i < len(order) or order[i] not in al or op == "I" and al[order[i]].get("type") != "video":
@@ -522,17 +618,60 @@ def save_quiz(job_path, text):
         if op == "C" and len(f) > 2:                            # 音效寫成第四欄也收
             words += f[2:]
             f = f[:2]
-        feel = next((w for w in words if w in FEEL), "")
+        snd = next((int(w[1:]) for w in words if re.fullmatch(r"音\d+", w)), 0)
         keep = [w for w in words if w in SPOT or w in MOVE or w in LOOP or w in SIZE or re.fullmatch(r"\d+(\.\d+)?秒", w)]
-        cur["opts"].append({"op": op, "f": f, "w": keep, "feel": feel, "line": "|".join([f"{op}{cur['id']}", cur["quote"], *f])})
-    no = {b["line"] for b in parse(job_path, "```\n" + "\n".join(o["line"] for q in qs for o in q["opts"]) + "\n```", "ask")["bad"]}
+        if any(o["op"] == op and o["f"] == f for o in cur["opts"]):
+            continue
+        o = {"op": op, "f": f, "w": keep, "snd": snd if snd <= n_snd else 0, "feel": next((w for w in words if w in FEEL), ""), "sc": sc, "why": why, "line": "|".join([f"{op}{cur['id']}", cur["quote"], *f])}
+        cur["opts"].append(o)
+        new.append(o)
+    no = {b["line"] for b in parse(job_path, "```\n" + "\n".join(o["line"] for o in new) + "\n```", "ask")["bad"]} if new else set()
     for q in qs:
-        q["opts"] = [o for o in q["opts"] if o.pop("line") not in no]
+        q["opts"] = [o for o in q["opts"] if o.pop("line", None) not in no]
+    return qs, sum(1 for q in qs for o in q["opts"] if any(o is x for x in new))
+
+
+def save_quiz(job_path, text):
+    """推薦選擇題的回答 → claude\\quiz.json。每個選項先用 parse 檢查過，不能用的直接拿掉；分數高的排前面"""
+    work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
+    qs, _ = _options(job_path, text, None, len(ST._read(os.path.join(_dir(work), "sfx_order.json"), [])))
     qs = sorted((q for q in qs if q["opts"]), key=lambda q: (q["c"], q["t"]))
     if not qs:
         raise ValueError("Claude 這次沒有給出可以用的題目，請再按一次")
+    for q in qs:
+        q["opts"].sort(key=lambda o: -o["sc"])
+        q["snds"].sort(key=lambda o: -o["sc"])
     ST._write(os.path.join(_dir(work), "quiz.json"), {"time": time.strftime("%m-%d %H:%M"), "items": qs, "ans": {}})
     return len(qs)
+
+
+def more_quiz(job_path, k, say, sounds):
+    """同一題再多給幾個做法和音效。已經有的不重複，新的加在後面（前面的順序不變，選好的答案才不會跑掉）"""
+    import claude_call as CC
+    work, job, ph, _, _ = load(job_path)
+    fp = os.path.join(_dir(work), "quiz.json")
+    qz = ST._read(fp, {})
+    q = (qz.get("items") or [])[k]
+    al = [a for a in assets(work) if not re.match(r"[0-9a-f]{8}-[0-9a-f]{4}-", a.get("user_title") or a.get("title") or a["file"])]
+    ST._write(os.path.join(_dir(work), "assets_order.json"), [a["key"] for a in al])
+    L = snd_list(work, sounds)
+    near = [p for p in ph if p["status"] == "K" and abs(p["id"] - q["id"]) <= 5]
+    has = "；".join(f"{o['op']} {' '.join(o['f'])}" for o in q["opts"]) + "；音效 " + "、".join(L[x["i"] - 1]["n"] for x in q.get("snds", []) if x["i"] <= len(L))
+    txt = (f"你是資深影片剪輯師。下面這一句要加東西，剪輯師想看更多選擇。給 8 個新的做法和 6 個新的音效，要和已經有的不一樣，換個方向想（更誇張、更好笑、更簡潔、更有質感都可以）。只輸出指令，用 ``` 包起來。\n"
+           + (f"他想要的感覺：{say.strip()[:120]}（這個最重要）\n" if say.strip() else "") + PICK_OPT.format(stys=" ".join(STY), anims=anim_list(), sfxs=snd_text(L))
+           + f"\n\n影片：{job.get('title', '')}\n要加東西的地方：第 {q['id']} 行的「{q['quote'] or q['say']}」\n已經有的：{has}\n素材清單：" + ("；".join(f"{i + 1} {a.get('user_title') or a.get('title') or a['file']}" for i, a in enumerate(al)) or "無")
+           + "\n前後文\n" + "\n".join(f"{p['id']}|" + "".join(w["x"] for w, on in zip(p["words"], p["wkeep"]) if on) for p in near))
+    text, use = CC.call(txt, "選擇題再多一點")
+    qz = ST._read(fp, {})                                        # 等的時候可能又選了別題，重新讀
+    q = qz["items"][k]
+    n0, s0 = len(q["opts"]), len(q.setdefault("snds", []))
+    _options(job_path, text, [q], len(L))
+    if len(q["opts"]) == n0 and len(q["snds"]) == s0:
+        raise ValueError("這次沒有新的做法，換個說法再試一次")
+    q["opts"][n0:] = sorted(q["opts"][n0:], key=lambda o: -o["sc"])
+    q["snds"].sort(key=lambda o: -o["sc"])
+    ST._write(fp, qz)
+    return {"item": q, "n": len(q["opts"]) - n0, "use": use}
 
 
 def _ratio(work, a, AS):
@@ -676,21 +815,21 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
         hide = {"hide_sub": {"c": w0["c"], "s": w0["s"], "e": w1["e"]}} if ST.grounded(o["f"][1], o["f"][0]) else {}
         marks.append({"id": f"cl{seq}{i}a", "kind": "text", "c": w0["c"], "t": round(w0["s"], 2), "dur": round(min(3.5, max(1.5, w1["e"] - w0["s"] + .5)), 1),
                       "text": o["f"][1], "style": o["style"], **hide, **style_of(o.get("ex") or {}, "text", vert)})
-        sfx = ST.find_sfx(sounds, o["feel"] or o["ex"]["feel"]) if o["feel"] or (o.get("ex") or {}).get("feel") else None
+        sfx = snd_path(work, o.get("ex"), sounds, o["feel"])
         if sfx:
             marks.append({"id": f"cl{seq}{i}b", "kind": "sfx", "c": w0["c"], "t": round(w0["s"], 2), "p": sfx, "vol": .6})
     cache = ST._read(os.path.join(work, "assets.json"), {})
     at = lambda o: byid[o["id"]]["words"][first(o["cov"])]  # noqa: E731
     num = lambda x: float(re.sub(r"[^\d.]", "", x) or 0)  # noqa: E731
-    for i, o in enumerate(x for x in ops if x["op"] in "PA" and (x.get("ex") or {}).get("feel")):
-        sfx = ST.find_sfx(sounds, o["ex"]["feel"])
+    for i, o in enumerate(x for x in ops if x["op"] in "PA" and ((x.get("ex") or {}).get("feel") or (x.get("ex") or {}).get("snd"))):
+        sfx = snd_path(work, o["ex"], sounds)
         if sfx:
             marks.append({"id": f"cl{seq}{i}p", "kind": "sfx", "c": at(o)["c"], "t": round(at(o)["s"], 2), "p": sfx, "vol": .6})
     for i, o in enumerate(x for x in ops if x["op"] in "ZI"):
         w0 = at(o)
         base = {"id": f"cl{seq}{i}{o['op'].lower()}", "c": w0["c"], "t": round(w0["s"], 2)}
         if o["op"] == "Z":
-            sfx = ST.find_sfx(sounds, o["feel"])
+            sfx = snd_path(work, o.get("ex"), sounds, o["feel"])
             if sfx:
                 marks.append({**base, "kind": "sfx", "p": sfx, "vol": .6})
             else:
