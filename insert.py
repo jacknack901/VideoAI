@@ -18,6 +18,7 @@ import aigen as G
 import assets as AS
 import hyper
 import studio as ST
+import vcut
 
 EXT = AS.IMG | AS.VID
 NOWIN = G.NOWIN
@@ -290,18 +291,22 @@ def check(x, lib, said):
 G.FN.update(insert=do_insert, ideas=do_ideas, ins_fetch=do_fetch)
 G.NAME.update(ins_fetch="下載")
 G.NAME.update(insert="插入片段", ideas="點子")
+vcut.register(G)
 
 
 # ------------------------------------------------------------------ 輸出成品時用
 def render_clip(m, a, body, at, W, H, fps, root, out):
     """插入的那段先做成跟成品一樣大的影片：定格畫面模糊當底，素材放中間"""
     d, ss, vol, vid, alpha = max(.3, float(m.get("dur") or 2)), float(m.get("ss") or 0), float(m.get("vol", 1)), a["type"] == "video", bool(a.get("alpha"))
+    cutv = bool(a.get("cutv"))                    # 去背過的影片：畫面透明，但一樣有原音、可以選從第幾秒開始
     import finish as F
     w0, h0 = F.media_size(a["path"])
     sw = subprocess.run([ST.FP, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", body], capture_output=True, text=True, creationflags=NOWIN).stdout.strip()
     at = max(0, min(at, float(sw or 1) - .2) - .04)
     inp = ["-ss", f"{at:.3f}", "-i", body]
-    if alpha:
+    if cutv:
+        inp += ["-c:v", "libvpx-vp9", "-ss", f"{ss:.3f}", "-t", f"{d:.3f}", "-i", a["path"]]
+    elif alpha:
         inp += ["-c:v", "libvpx-vp9", "-i", a["path"]]
     elif vid:
         inp += ["-ss", f"{ss:.3f}", "-t", f"{d:.3f}", "-i", a["path"]]
@@ -315,10 +320,10 @@ def render_clip(m, a, body, at, W, H, fps, root, out):
         from PIL import Image
         im = Image.open(a["path"])
         png = (im.mode in ("RGBA", "LA") or "transparency" in im.info) and im.convert("RGBA").getchannel("A").getextrema()[0] < 250
-    if not alpha and not png and .86 < ar / AR < 1.16:
+    if not alpha and not cutv and not png and .86 < ar / AR < 1.16:
         size = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
     else:
-        k = .9 if alpha or png else 1
+        k = .9 if alpha or cutv or png else 1
         size = f"scale={int(W * k)}:{int(H * k)}:force_original_aspect_ratio=decrease"
     pop = ",scale=w='max(2,trunc(iw*(0.6+0.4*min(1,t/0.14))/2)*2)':h=-2:eval=frame" if not vid else ""
     fc.append(f"[1:v]setpts=PTS-STARTPTS,fps={fps},{size},setsar=1,format=yuva420p{pop},tpad=stop_mode=clone:stop_duration={d:.2f},trim=duration={d:.3f}[fg]")
@@ -340,7 +345,7 @@ def render_clip(m, a, body, at, W, H, fps, root, out):
 
 def clips_for(work, spans, body, W, H, fps, root, say=print, full=True):
     """→ [(成品時間, 檔案, 秒數, 標記)]"""
-    cache, out = ST._read(os.path.join(work, "assets.json"), {}), []
+    cache, out = vcut.live_all(ST._read(os.path.join(work, "assets.json"), {}), work), []
     for i, m in enumerate(x for x in ST._read(os.path.join(work, "marks.json"), []) if x.get("kind") == "insert"):
         t, a = ST.mark_time(spans, m["c"], m["t"]), cache.get(m.get("key"))
         if t is None and full:                                   # 插入點被剪掉了：跟剪輯器一樣，接在後面第一個留下的地方，沒有就放最後

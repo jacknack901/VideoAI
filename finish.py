@@ -96,7 +96,8 @@ def asset_layers(work, phrases, spans, W, H, fps, vertical):
     if not (os.path.exists(pl_p) and os.path.exists(ca_p)):
         return []
     pls = json.load(open(pl_p, encoding="utf-8"))
-    cache = {a["key"]: a for a in json.load(open(ca_p, encoding="utf-8")).values()}
+    import vcut
+    cache = {a["key"]: vcut.live(a, work) for a in json.load(open(ca_p, encoding="utf-8")).values()}      # 去背過的影片換成透明的那份
     byid = {p["id"]: p for p in phrases}
     total = sum(e - s for _, s, e in spans)
     out, skipped = [], []
@@ -118,7 +119,7 @@ def asset_layers(work, phrases, spans, W, H, fps, vertical):
             continue
         d = min(float(p.get("dur") or 4), total - st)
         if d > 0.4:
-            path, typ = a["path"], "alpha" if a.get("alpha") else a["type"]
+            path, typ = a["path"], "alpha" if a.get("alpha") or a.get("cutv") else a["type"]
             if typ == "image" and not a.get("keep_bg"):
                 try:
                     import assets as AS
@@ -529,9 +530,9 @@ def main():
             inputs += ["-c:v", "libvpx-vp9", "-t", f"{d:.3f}", "-i", path]
         else:
             inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{d:.3f}", "-i", path]
-        if mode == "full" and typ in ("image", "video") and not tf:      # 滿版海報 / B 畫面：固定全螢幕
+        if mode == "full" and typ in ("image", "video", "alpha") and not tf:      # 滿版海報 / B 畫面：固定全螢幕。去背影片的空白處是透明的
             fd = min(0.25, d / 4)
-            fc.append(f"[{nxt}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black,"
+            fc.append(f"[{nxt}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,format={'yuva420p' if typ == 'alpha' else 'yuv420p'},pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black{'@0' if typ == 'alpha' else ''},"
                       f"setsar=1,fps={fps},format=rgba,fade=t=in:st=0:d={fd:.2f}:alpha=1,fade=t=out:st={d - fd:.2f}:d={fd:.2f}:alpha=1,"
                       f"setpts=PTS-STARTPTS+{st:.3f}/TB[as{n_}]")
             fc.append(f"[{last}][as{n_}]overlay=0:0:eof_action=pass:enable='between(t,{st:.3f},{st + d:.3f})'[ao{n_}]")
@@ -594,7 +595,7 @@ def main():
         print("  字幕：關閉", flush=True)
     fc.append(f"[{last}]format=yuv420p[v{b}]")     # 主體一開始就用 setpts=N 對齊整格：_body 的畫面會晚 0.02 秒，不對齊的話插入片段後面會漏出 1、2 格原本的畫面
     import aigen
-    snd = [(l_[0], l_[1], l_[2], float(l_[7]["vol"]), float(l_[7].get("duck", 1))) for l_ in layers if l_[3] == "video" and float((l_[7] or {}).get("vol") or 0) > 0 and has_audio(l_[2])]
+    snd = [(l_[0], l_[1], l_[2], float(l_[7]["vol"]), float(l_[7].get("duck", 1))) for l_ in layers if l_[3] in ("video", "alpha") and float((l_[7] or {}).get("vol") or 0) > 0 and has_audio(l_[2])]
     vin, vfc, vsrc, n_vo = aigen.voice_filters(work, spans, f"[{b}:a]", nxt, snd)
     if n_vo:
         inputs += vin

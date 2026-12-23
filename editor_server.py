@@ -35,6 +35,7 @@ import sakuga as SK  # noqa: E402
 import pick as PK  # noqa: E402
 import studio as ST0  # noqa: E402
 import quick as QK  # noqa: E402
+import vcut as VC  # noqa: E402
 
 JOB = os.path.abspath(sys.argv[1])
 PROJ = os.path.dirname(JOB)
@@ -323,7 +324,7 @@ def pv_state(items, pls):
     used |= {p["key"] for p in pls if p.get("source") != "removed"}
     out = {}
     for a in items:
-        if a["key"] in used and a.get("type") == "video":
+        if a["key"] in used and a.get("type") == "video" and not VC.ready(a, WORK):
             r = QK.pv_need(WORK, a)
             if r is not None:
                 out[a["key"]] = r
@@ -345,6 +346,7 @@ def assets_state():
     rep = json.load(open(rep_p, encoding="utf-8")) if os.path.exists(rep_p) else None
     for a in known.values():
         a["cut"] = a.get("type") == "image" and not a.get("keep_bg") and os.path.exists(AS.cut_path(WORK, a["key"]))
+        a["cutv"] = bool(VC.ready(a, WORK))
     return {"assets": sorted(known.values(), key=lambda a: a["file"]), "new_files": [os.path.basename(f) for f in new_files],
             "cutting": CUT,
             "placements": [p for p in pls if p.get("source") != "removed"], "removed": [p["key"] for p in pls if p.get("source") == "removed"],
@@ -441,7 +443,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -791,6 +793,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_error(404)
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             cp = AS.cut_path(WORK, key)
+            vc = VC.ready(a, WORK)
+            if vc and not q.get("org"):
+                return self._file(vc, "video/webm")
             if q.get("pv") and os.path.exists(QK.pv_path(WORK, key)):
                 return self._file(QK.pv_path(WORK, key), "video/mp4")
             if q.get("cut") and a.get("type") == "image" and not a.get("keep_bg") and os.path.exists(cp):
@@ -1363,6 +1368,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if "keep_bg" in body:
                 a["keep_bg"] = bool(body["keep_bg"])
                 a.pop("cut_fail", None)
+            if "vcut" in body and a.get("vcut"):                 # 影片去背：先關掉或再打開，做好的檔案留著
+                a["vcut"]["on"] = bool(body["vcut"])
             for k, f in (("title", "user_title"), ("kind", "user_kind"), ("note", "user_note")):
                 if k in body:
                     v = (body[k] or "").strip()

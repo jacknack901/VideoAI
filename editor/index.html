@@ -1337,7 +1337,7 @@ function phraseStart(pid) {
 }
 let SG_OPEN = false, SG = [], SG_ARM = null, SG_ALL = false;
 // 大影片的預覽用小影片：還沒做好先播原檔，做好就換
-const vsrc = k => '/afile?key=' + k + (A.pv && A.pv[k] ? '&pv=1' : '');
+const vsrc = k => '/afile?key=' + k + (aByKey[k] && aByKey[k].cutv ? '&c=' + encodeURIComponent(aByKey[k].vcut.file) : A.pv && A.pv[k] ? '&pv=1' : '');
 function pvWait() {
   if (pvWait.t || !A.pv || !Object.values(A.pv).includes(false)) return;
   pvWait.t = setTimeout(async () => { pvWait.t = null; try { const n = (await jget('/api/pv')).pv; if (Object.keys(n).some(k => n[k] && !A.pv[k])) { A.pv = n; if (v.paused && !INS.now) { ovlKey = null; const M = $('#insL .m'); if (M) { M.dataset.k = ''; $('#insL').dataset.k = ''; } } } else A.pv = n; } catch (e) { } pvWait(); }, 3000);
@@ -1370,6 +1370,7 @@ function renderAssets() {
     return `<div class="acard${off ? ' off' : ''}${NEWK.has(a.key) ? ' new' : ''}" data-key="${a.key}">
       ${a.cut ? `<img class="cutimg" draggable="true" data-drag="${a.key}" loading="lazy" decoding="async" src="/afile?key=${a.key}&cut=1&th=1&v=${a.keep_bg ? 0 : 1}" title="拖到預覽畫面上就會放在目前時間">`
         : a.thumb ? `<img draggable="true" loading="lazy" decoding="async" data-drag="${a.key}" src="/athumb/${encodeURI(a.thumb.replace(/^asset_thumbs\//, ''))}" title="拖到預覽畫面上就會放在目前時間">` : ''}
+      ${a.type === 'video' && !a.alpha && window.vcRow ? vcRow(a) : ''}
       <details ${a.user_title || a.user_note ? '' : ''}><summary title="改名稱、說明、去背">⋯</summary>
       ${a.type === 'image' ? `<label class="chk" style="font-size:12px;margin-top:4px"><input type="checkbox" data-a="keepbg" ${a.keep_bg ? 'checked' : ''}> 保留背景${a.cut ? '<span style="color:var(--ok)">　✓ 已去背</span>' : a.keep_bg ? '' : a.cut_fail ? '<span style="color:#ffb84d">　去背不成功，用原圖</span>' : a.cut_error ? '<span style="color:#ffb84d" title="' + esc2(a.cut_error) + '">　去背工具還沒準備好，重開剪輯器會再試</span>' : '<span style="color:var(--accent)">　去背中…</span>'}</label>` : ''}
       <input class="aname" data-f="title" value="${esc2(a.user_title || a.title || a.file)}" title="這是什麼？（AI 認錯就直接改，字幕裡同音的錯字也會跟著改對）">

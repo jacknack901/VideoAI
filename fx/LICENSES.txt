@@ -1,3 +1,7 @@
 yunet.onnx     YuNet face detector, OpenCV Zoo. MIT License. https://github.com/opencv/opencv_zoo
 facemesh.onnx  Face landmark model with attention, Google MediaPipe 0.10.18. Apache License 2.0. https://github.com/google-ai-edge/mediapipe
                Converted from TFLite to ONNX; the three custom ops were rewritten with standard ONNX ops. Weights are unchanged.
+
+影片去背（第一次使用時由程式下載，不包含在這個專案裡）：
+- RobustVideoMatting（PeterL1n），GPL-3.0
+- ISNet general-use、anime（DIS、rembg），Apache-2.0

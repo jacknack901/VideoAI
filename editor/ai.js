@@ -135,7 +135,7 @@ async function animEdit(key, patch) {
 }
 const _saveSel = saveSel;
 saveSel = async function (patch) { const it = selItem(), h = it && it.a && it.a.hf; if (h && patch.dur && Math.abs(patch.dur - h.sec) > .05) { const { dur, ...rest } = patch; if (Object.keys(rest).length) await _saveSel(rest); tlSig = ''; toast('正在依新的長度重做動畫…'); return animEdit(it.o.key, { sec: dur }); } return _saveSel(patch); };
-const _defAnim = defAnim; defAnim = (k, a) => a && a.alpha ? ['none', 'none'] : _defAnim(k, a);
+const _defAnim = defAnim; defAnim = (k, a) => a && (a.alpha || a.cutv) ? ['none', 'none'] : _defAnim(k, a);
 const _renderInsp = renderInsp;
 renderInsp = function () {
   _renderInsp(); const box = $('#insp');
@@ -150,14 +150,14 @@ const T_blur = () => { const a = document.activeElement; if (a && a.blur) a.blur
 
 // 預覽：同一時間可以有好幾個素材（動畫疊在圖片上）
 overlay = function (t) {
-  const o = $('#ovl'), act = A.placements.map(p => [p, plStart(p)]).filter(([p, s]) => s !== null && t >= s && t < s + p.dur && aByKey[p.key]), vert = v.videoHeight > v.videoWidth, sig = act.map(([p]) => p.key + p.mode).join();
+  const o = $('#ovl'), act = A.placements.map(p => [p, plStart(p)]).filter(([p, s]) => s !== null && t >= s && t < s + p.dur && aByKey[p.key]), vert = v.videoHeight > v.videoWidth, vcf = p => (aByKey[p.key].cutv ? aByKey[p.key].vcut.file : ''), sig = act.map(([p]) => p.key + p.mode + vcf(p)).join();
   if (sig !== ovlKey) {
     const old = ovlKey === null ? new Map() : new Map([...o.children].map(e => [e.dataset.sg, e])); ovlKey = sig; const want = [];
     act.forEach(([p]) => {
-      const a = aByKey[p.key], sg = p.key + p.mode; let e = old.get(sg);
+      const a = aByKey[p.key], sg = p.key + p.mode, cf = vcf(p); let e = old.get(sg); if (e && e.dataset.cf !== cf) e = null;
       if (!e) {
         const media = a.type === 'video' ? `<video src="${vsrc(a.key)}" muted playsinline preload="auto"></video>` : `<img src="/afile?key=${a.key}${a.cut ? '&cut=1' : ''}">`, full = p.mode === 'full' && !a.cut && p.x == null, d = document.createElement('div'), bx = plBox(p, a, vert);
-        d.innerHTML = full ? `<div class="full">${media}</div>` : `<div class="ed ${a.cut || a.alpha ? '' : 'box'}" data-ek="pl" data-id="${p.key}" title="拖曳移動、拉右下角調大小、點兩下回到預設位置" style="left:${bx.x * 100}%;top:${bx.y * 100}%;width:${bx.w * 100}%">${media}<i class="hd"></i></div>`; e = d.firstChild; e.dataset.sg = sg;
+        d.innerHTML = full ? `<div class="full${a.cutv ? ' cv' : ''}">${media}</div>` : `<div class="ed ${a.cut || a.alpha || a.cutv ? '' : 'box'}" data-ek="pl" data-id="${p.key}" title="拖曳移動、拉右下角調大小、點兩下回到預設位置" style="left:${bx.x * 100}%;top:${bx.y * 100}%;width:${bx.w * 100}%">${media}<i class="hd"></i></div>`; e = d.firstChild; e.dataset.sg = sg; e.dataset.cf = cf;
       }
       want.push(e);
     });
@@ -291,6 +291,7 @@ function drawIns() {
     const k = IN.ask, left = Math.max(0, tlTotal() - et);
     h += `<h4 style="margin-top:14px">${esc2(k.name)}${k.dur ? ` <small class="dimt">全長 ${lenZh(k.dur)}</small>` : ''}</h4>${IN.err ? `<p class="warn">${esc2(IN.err)}</p>` : ''}
       <div class="ipick big"><button data-in="whole"><b>整支放進去</b><small>${IN.mode === 'insert' ? `從頭播到尾${k.dur ? `，成品會多 ${lenZh(k.dur)}` : ''}` : `從頭蓋到尾${k.dur > left + .5 ? `，但後面只剩 ${lenZh(left)}，超過的不會播。想整支播完請選上面的「插進去」` : ''}`}</small></button><button data-in="part"><b>選片段</b><small>打開整支影片，只挑要用的部分</small></button></div>
+      <label class="chk" style="margin:8px 0"><input type="checkbox" id="inC" ${IN.cut ? 'checked' : ''}> 去掉影片的背景（放進去之後在背景處理，3 分鐘以內的影片）</label>
       <p class="dimt">放進去之後，還是可以在右邊改長度。</p><div class="rw"><button data-in="unask">‹ 換一個檔案</button></div>`;
   } else {
     h += `<div class="ipick big"><button data-in="h-web" class="${IN.how === 'web' ? 'on' : ''}"><b>我自己找</b><small>上網找、選檔案，或用迷因庫</small></button><button data-in="h-auto" class="${IN.how === 'auto' ? 'on' : ''}"><b>幫我處理</b><small>看前後幾句，提幾個點子給你選</small></button></div>${IN.err ? `<p class="warn">${esc2(IN.err)}</p>` : ''}`;
@@ -300,7 +301,7 @@ function drawIns() {
         <div id="inDrop" tabindex="0">${IN.up ? `<b>${esc2(IN.upN)}</b><br><button class="primary" data-in="useup">放進影片</button>` : '找到之後，把檔案或圖片拖進來<br>影片丟進來後，可以整支放，也可以只選片段<br>也可以複製圖片，在這裡按 Ctrl+V<br><button data-in="file">選擇檔案</button>'}</div>
         <div class="rw"><input type="text" id="inU" placeholder="或貼上圖片、影片、GIPHY 的網址" value="${esc2(IN.url)}" style="flex:1"><button data-in="url">使用網址</button></div>
         ${IN.soc ? `<div id="inSoc" class="soc"><b>${IN.soc.n} 不能用網址直接放進來</b><p>${IN.soc.n} 的規定不允許軟體直接下載影片，所以要先有影片檔。拿到檔案後拖進上面的框，就能選整支放或選片段。</p><div class="rw"><button class="primary" data-in="file">選擇影片檔</button><button data-in="socopen">打開這支影片</button>${IN.soc.n === 'YouTube' ? '<button data-in="studio" title="自己頻道的影片：內容 → 影片右邊的選單 → 下載">我自己頻道的影片</button>' : ''}</div><p class="dimt">${IN.soc.n === 'YouTube' ? '自己頻道的影片，可以在 YouTube 工作室下載。' : ''}別人的影片要先取得同意。想找能自由使用的，可以用上面的 Pixabay 或 Pexels。</p></div>` : ''}
-        <label class="chk" style="margin:8px 0"><input type="checkbox" id="inK" ${IN.keep ? 'checked' : ''}> 存進迷因庫，下一支影片也能用（1 分鐘以內的影片）</label><input type="file" id="inF" accept="image/*,video/*" hidden>
+        <label class="chk" style="margin:8px 0"><input type="checkbox" id="inK" ${IN.keep ? 'checked' : ''}> 存進迷因庫，下一支影片也能用（1 分鐘以內的影片）</label><label class="chk" style="margin:8px 0"><input type="checkbox" id="inC" ${IN.cut ? 'checked' : ''}> 影片去掉背景</label><input type="file" id="inF" accept="image/*,video/*" hidden>
         ${SRCS.length ? `<h4>選過片段的長影片</h4>${SRCS.map(x => `<div class="sfi"><button class="primary" data-sro="${x.id}">選片段</button><span class="nm">${esc2(x.name)}</span><small>${fmt(x.dur)}，${x.mb} MB</small><button data-srd="${x.id}">刪除</button></div>`).join('')}` : ''}<h4>迷因庫 <small class="dimt">${MEME ? MEME.items.length : '…'} 個</small> <button data-in="open" style="height:26px">打開資料夾</button></h4>${it.length ? `<div class="igrid">${it.slice(0, 60).map(x => `<div class="iw"><button data-lib="${esc2(x.f)}" title="${esc2(x.n)}">${x.v ? `<video src="/meme?f=${encodeURIComponent(x.f)}#t=0.3" muted loop playsinline preload="metadata"></video>` : `<img src="/meme?f=${encodeURIComponent(x.f)}" loading="lazy">`}<span>${esc2(x.n)}</span></button>${x.v ? `<button class="pkb" data-pk="lib:${esc2(x.f)}" data-n="${esc2(x.n)}">選片段</button>` : ''}</div>`).join('')}</div>` : '<p class="dimt">還沒有。從上面加進來的會存在這裡，也可以直接把檔案丟進資料夾。</p>'}
         ${as.length ? `<h4>這支影片的素材</h4><div class="igrid">${as.slice(0, 40).map(a => `<div class="iw"><button data-as="${a.key}" title="${esc2(a.file)}">${a.thumb ? `<img src="/athumb/${encodeURI(a.thumb.replace(/^asset_thumbs\//, ''))}" loading="lazy">` : ''}<span>${esc2(a.user_title || a.title || a.file)}</span></button>${a.type === 'video' ? `<button class="pkb" data-pk="asset:${a.key}" data-n="${esc2(a.user_title || a.title || a.file)}">選片段</button>` : ''}</div>`).join('')}</div>` : ''}`;
     } else if (IN.how === 'auto') {
@@ -325,8 +326,9 @@ const tlTotal = () => typeof editLen === 'number' && editLen > 0 ? editLen : 1e9
 // 影片：問要整支放還是選片段。迷因庫和素材裡 6 秒以內的直接放（縮圖角落仍有「選片段」）
 const askVid = (src, name, dur) => { IN.ask = { src, name, dur: dur || 0 }; IN.err = ''; drawIns(); };
 const inTile = (src, name, dur) => dur > 6 ? askVid(src, name, dur) : inPut(src, { whole: true });
+const inVcut = k => { if (IN.cut && aByKey[k] && aByKey[k].type === 'video' && !aByKey[k].alpha) vcSet(k, 'auto'); };
 const inPut = (src, o) => { const at = IN.mode === 'insert' ? IN.snap : IN.pos; return inRun('insert', { src, mode: IN.mode, ...at, keep: IN.keep, ...o }, '放進影片…', async r => {
-  closeIns(); await loadAssets();
+  closeIns(); await loadAssets(); inVcut(r.key || r.mark.key);
   if (r.mode === 'insert') { const m = await saveMark(r.mark); selectItem({ kind: 'mk', id: m.id }); seekRaw(Math.max(0, offsets[r.mark.c] + r.mark.t - .9)); tlSig = ''; toast(`插好了，成品會多 ${r.mark.dur} 秒`); setTimeout(() => v.play().catch(() => { }), 300); }
   else { const pl = clone(A.placements.find(x => x.key === r.key)), set = async p => { await post2('/api/placement_set', { key: r.key, pl: p }); await loadAssets(); ovlKey = null; tlSig = ''; }; pushAction('蓋上片段', () => set(null), () => set(pl)); ovlKey = null; tlSig = ''; selectItem({ kind: 'pl', id: r.key }); toast('放好了，右邊可以調長度和原音'); }
 }); };
@@ -367,7 +369,7 @@ let insPrev = null, insWas = false; const insFx = new Audio();
 const insEt = m => rawToEdit(markRaw(m));
 function insShow(m, play, off = 0) {
   const L = $('#insL'), cv_ = L.querySelector('canvas'), M = L.querySelector('.m'); try { cv_.getContext('2d').drawImage(v, 0, 0, 96, 96); } catch (e) { }
-  if (M.dataset.k !== m.key) { M.dataset.k = m.key; M.innerHTML = m.video ? `<video src="${vsrc(m.key)}" playsinline preload="auto"></video>` : `<img src="/afile?key=${m.key}">`; } M.className = 'm' + (m.alpha || !m.video ? ' in' : ''); L.style.display = 'block';
+  const cv = aByKey[m.key] && aByKey[m.key].cutv, mk = m.key + (cv ? aByKey[m.key].vcut.file : ''); if (M.dataset.k !== mk) { M.dataset.k = mk; M.innerHTML = m.video ? `<video src="${vsrc(m.key)}" playsinline preload="auto"></video>` : `<img src="/afile?key=${m.key}">`; } M.className = 'm' + (m.alpha || cv || !m.video ? ' in' : ''); L.style.display = 'block';
   const vd = M.querySelector('video'); if (vd) { vd.volume = m.alpha ? 0 : Math.min(1, m.vol ?? 1); vd.currentTime = (m.ss || 0) + (play ? off : m.alpha ? Math.max(off, 1.2) : Math.max(off, .1)); if (play) vd.play().catch(() => { }); else vd.pause(); }
 }
 function stopIns() { if (INS.now) { clearTimeout(INS.now.tm); INS.now = null; } insFx.pause(); const L = $('#insL'), vd = L && L.querySelector('video'); if (vd) vd.pause(); if (L) { L.style.display = 'none'; L.dataset.k = ''; } }
@@ -417,6 +419,7 @@ renderInsp = function () {
     g.insertAdjacentHTML('beforeend', `<span>原音</span><div class="rw"><input type="range" id="plV" min="0" max="1.5" step="0.05" value="${o.vol || 0}"></div><span>我的聲音</span><select id="plD"><option value="1" ${(o.duck ?? 1) === 1 ? 'selected' : ''}>照常</option><option value="0.15" ${o.duck > 0 && o.duck < 1 ? 'selected' : ''}>壓低</option><option value="0" ${o.duck === 0 ? 'selected' : ''}>關掉</option></select>`);
     $('#plV').onchange = e => saveSel({ vol: +e.target.value }); $('#plD').onchange = e => saveSel({ duck: +e.target.value });
   }
+  if (vs && !vs.alpha) g.insertAdjacentHTML('beforeend', `<span>去背景</span><div>${vcRow(vs, true)}</div>`);
 };
 const _saveSel2 = saveSel; saveSel = async function (p) { await _saveSel2(p); const it = selItem(); if (it && it.o.kind === 'insert') $('#insL').dataset.k = ''; };
 document.head.insertAdjacentHTML('beforeend', `<style>
@@ -872,3 +875,29 @@ $('#postPane').addEventListener('input', e => {
 });
 $('#postPane').addEventListener('change', e => { if (e.target.id === 'poId') { PO.id = e.target.value; PO.pl = null; poDraw(); } else if (e.target.id === 'poN') { poD().nochap = !e.target.checked; poSave(); poDraw(); } });
 $('#postPane').addEventListener('toggle', e => { if (e.target.classList.contains('poft')) PO.ftOpen = e.target.open; }, true);
+
+// ===================================================================
+//  影片去背：素材卡片和右邊的設定都用這一列。做好的檔案會留著，切換不用重做
+// ===================================================================
+const VCM = { auto: '自動判斷', person: '真人', object: '商品或其他', anime: '動漫人物', key: '綠幕或純色背景' };
+const vcJob = k => AIJ.find(j => j.kind === 'vcut' && VCJ[k] === j.id && /run|wait/.test(j.state)); const VCJ = {}, VCE = {};
+function vcRow(a, wide) {
+  const j = vcJob(a.key), c = a.vcut || {}, cur = a.cutv ? c.mode : ''; if (j) return `<div class="vc" data-vc="${a.key}"><span class="vcm">${esc2(j.msg || '排隊中')}</span><button data-vcs="${j.id}">取消</button></div>`;
+  return `<div class="vc" data-vc="${a.key}"><select title="去掉影片的背景">${`<option value="" ${cur ? '' : 'selected'}>${wide ? '不去背' : '去背：不用'}</option>`}${Object.entries(VCM).map(([k, n]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${wide ? '' : '去背：'}${n}${cur === k && k === 'auto' && VCM[c.used] ? `（${VCM[c.used]}）` : ''}</option>`).join('')}</select></div>${VCE[a.key] ? `<p class="warn vce">${esc2(VCE[a.key])}</p>` : wide && cur ? `<p class="dimt vce">邊緣不乾淨就換一種。真人只留人，手上的東西要一起留請選「商品或其他」。</p>` : ''}`;
+}
+window.vcRow = vcRow;
+const vcDraw = () => { document.querySelectorAll('.vc[data-vc]').forEach(e => { const a = aByKey[e.dataset.vc]; if (!a || e.contains(document.activeElement) && !vcJob(a.key) && document.activeElement.tagName === 'SELECT') return; const wide = !!e.closest('#insp'), n = document.createElement('div'); n.innerHTML = vcRow(a, wide); const x = e.nextElementSibling; if (x && x.classList.contains('vce')) x.remove(); e.replaceWith(...n.childNodes); }); };
+const vcDone = async () => { await loadAssets(); ovlKey = null; const L = $('#insL .m'); if (L) L.dataset.k = ''; $('#insL').dataset.k = ''; tlSig = ''; vcDraw(); };
+async function vcSet(key, mode) {
+  delete VCE[key]; const a = aByKey[key]; if (!a) return;
+  if (!mode) { await post2('/api/asset_edit', { key, vcut: false }); await vcDone(); return toast('已經放回原本的背景'); }
+  if (a.dur > 181) { VCE[key] = `這支有 ${lenZh(a.dur)}，去背最多 3 分鐘。先用「選片段」切短再去背。`; return vcDraw(); }
+  const id = await make('vcut', { key, mode }, async r => { delete VCJ[key]; await vcDone(); toast(`去背好了（${r.used}）`); }, async m => { delete VCJ[key]; if (m) VCE[key] = m; vcDraw(); });
+  if (id) { VCJ[key] = id; vcDraw(); }
+}
+document.addEventListener('change', e => { const b = e.target.closest && e.target.closest('.vc[data-vc]'); if (b && e.target.tagName === 'SELECT') { e.stopPropagation(); const k = b.dataset.vc, m = e.target.value; e.target.blur(); vcSet(k, m); } if (e.target.id === 'inC') IN.cut = e.target.checked; }, true);
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-vcs]'); if (b) { e.stopPropagation(); post2('/api/ai_cancel', { id: b.dataset.vcs }); b.disabled = true; } }, true);
+setInterval(() => { document.querySelectorAll('.vc[data-vc]').forEach(e => { const j = vcJob(e.dataset.vc), s = e.querySelector('.vcm'); if (!!j !== !!s) vcDraw(); else if (j && s.textContent !== j.msg) s.textContent = j.msg || '排隊中'; }); }, 500);
+document.head.insertAdjacentHTML('beforeend', `<style>
+.vc { display:flex; gap:6px; align-items:center; margin:4px 0; min-width:0; } .vc select { flex:1; min-width:0; width:100%; } .vc .vcm { flex:1; min-width:0; font-size:12px; color:var(--accent); line-height:1.4; } .vc button { flex:none; } .vce { margin:4px 0 !important; font-size:12px !important; line-height:1.5; } #ovl .full.cv, #ovl .full.cv video { background:none !important; }
+</style>`);
