@@ -66,7 +66,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 工作台和剪輯器只聽 127.0.0.1。打開遠端連線後，remote.py 另外開有密碼的入口：本機連接埠 +1000（工作台 9760、剪輯器 9765 起），只收區域網路和 Tailscale 的位址。
 - 會在主電腦開視窗的 API 都列在 remote.BLOCK，新增這類功能要加進去，並在 remote.js 給遠端的替代做法。
 - 設定在 config\\remote.json（密碼只存雜湊），上傳的影片在 uploads\\日期。
-- 同一支影片一次只有一個畫面能編輯：editor_server.presence。舊畫面的存檔會收到 409。
+- 同一支影片一次只有一個畫面能編輯：editor_server.presence。stale：離開時別的畫面改過，回來要先重新載入（409 或 stale）。外部程式要改剪接時先 take，改完至少再等 5 秒才 leave。舊畫面的存檔會收到 409。
 
 ## 給別人用的版本
 - python build_dist.py 輸出資料夾 GitHub帳號 倉庫名：產生不含個人資料的版本，最後會列出掃到的個人字眼，要是空的才能發佈。

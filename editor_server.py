@@ -1164,7 +1164,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if path == "/api/quit":
             return self._json(quit_soon(self._body()))
         cid = self.headers.get("X-VA-Client")
-        if cid and path != "/api/spans" and EDIT["id"] and EDIT["id"] != cid and time.time() - EDIT["t"] < EDIT_TTL:      # 別台接手了：這裡的舊畫面不能再存檔
+        if cid and path != "/api/spans" and (stale(cid) or EDIT["id"] and EDIT["id"] != cid and time.time() - EDIT["t"] < EDIT_TTL):      # 別台接手了：這裡的舊畫面不能再存檔
             n = int(self.headers.get("Content-Length") or 0)
             self.close_connection = True
             if n < 5_000_000:
@@ -1880,7 +1880,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 pass
 
 
-EDIT, EDIT_TTL, EDIT_LOCK = {"id": None, "tab": None, "who": "", "t": 0.0}, 20, threading.Lock()
+SEEN = set()                                                     # 這次開著的時候編輯過的畫面
+EDIT, EDIT_TTL, EDIT_LOCK = {"id": None, "tab": None, "who": "", "t": 0.0, "last": None}, 20, threading.Lock()
 
 
 def take_over(port):
@@ -1907,6 +1908,10 @@ def quit_soon(b):
     return {"ok": True}
 
 
+def stale(i):
+    return i in SEEN and EDIT["last"] not in (None, i)
+
+
 def presence(b):
     """同一支影片一次只讓一個畫面編輯。take：接手；leave：離開"""
     with EDIT_LOCK:
@@ -1919,7 +1924,11 @@ def presence(b):
         if b.get("peek"):
             return {"mine": free}
         if free or EDIT["id"] == i or b.get("take") or (b.get("reload") and b.get("tab") and b["tab"] == EDIT["tab"]):
-            EDIT.update(id=i, tab=b.get("tab"), who=str(b.get("who") or "")[:40], t=now)
+            if stale(i):                                         # 你離開的時候別的畫面改過：先重新載入，才不會用舊的蓋掉新的
+                SEEN.discard(i)
+                return {"mine": True, "stale": True}
+            EDIT.update(id=i, tab=b.get("tab"), who=str(b.get("who") or "")[:40], t=now, last=i)
+            SEEN.add(i)
             return {"mine": True}
         return {"mine": False, "who": EDIT["who"]}
 

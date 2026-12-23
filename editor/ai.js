@@ -681,6 +681,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
     if (busy) return; busy = true;
     try {
       const r = await (await F0('/api/presence', { method: 'POST', body: JSON.stringify({ id, tab, who, take, reload: first && reload, peek: !mine }) })).json(); first = false; take = false;
+      if (r.stale) { mine = false; clearTimeout(saveTimer); dirty = false; location.reload(); return; }      // 別的畫面改過，重新載入才是最新的
       if (r.mine === false && mine) { mine = false; clearTimeout(saveTimer); dirty = false; v.pause(); document.activeElement && document.activeElement.blur(); $('#lkT').textContent = r.who === who ? '這支影片已經在另一個視窗打開' : `這支影片正在「${r.who}」編輯`; $('#lkDlg').style.display = 'flex'; }
       else if (r.mine && !mine) $('#lkT').textContent = '對方已經離開，可以在這裡編輯了';
     } catch (e) { } busy = false;
