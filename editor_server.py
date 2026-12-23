@@ -30,6 +30,7 @@ import ai_tools as AT  # noqa: E402
 import aigen as AG  # noqa: E402
 import hyper as HY  # noqa: E402
 import insert as IN  # noqa: E402
+import sakuga as SK  # noqa: E402
 import pick as PK  # noqa: E402
 import studio as ST0  # noqa: E402
 import quick as QK  # noqa: E402
@@ -413,7 +414,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "sakuga.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -693,7 +694,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b)
         elif path == "/api/presence":
             self._json({"proj": os.path.basename(PROJ)})
-        elif path in ("/ai.js", "/ui.js", "/fx.js", "/ui.css"):
+        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/ui.css"):
             b = open(os.path.join(BASE, "editor", path[1:]), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", ("text/css" if path.endswith(".css") else "text/javascript") + "; charset=utf-8")
@@ -1001,6 +1002,16 @@ class H(http.server.BaseHTTPRequestHandler):
             self._json({"pv": pv_state(QK.assets(WORK).values(), ST0._read(pp, []))})
         elif path == "/api/ai_jobs":
             self._json({"jobs": AG.jobs(), "install": AT.running() or {}})
+        elif path == "/api/sakuga":
+            self._json({"items": SK.library(), "used": SK.used(), "fx": SK.FX})
+        elif path == "/api/sakuga_job":
+            self._json({k: SK.JOB[k] for k in ("id", "running", "msg", "err", "result")})
+        elif path in ("/sakuga/thumb", "/sakuga/file"):
+            f_ = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("f", [""])[0]
+            try:
+                self._file(SK.thumb(f_), "image/jpeg") if path == "/sakuga/thumb" else self._file(SK.lib_path(f_), "video/mp4")
+            except (ValueError, RuntimeError):
+                self.send_error(404)
         elif path == "/api/memes":
             self._json({"items": IN.library(), "dir": IN.lib_dir(), "claude": bool(fresh("claude_call").status().get("ok"))})
         elif path == "/api/sources":
@@ -1401,6 +1412,31 @@ class H(http.server.BaseHTTPRequestHandler):
             if q and isinstance(body.get("ans"), dict):
                 ST._write(qp, {**q, "ans": body["ans"], "done": bool(body.get("done"))})
             return self._json({"ok": True})
+        if path == "/api/sakuga_find":
+            try:
+                t_, tg = str(body.get("tag") or ""), None
+                if not t_ and str(body.get("q") or "").strip():
+                    tg = SK.tags(str(body["q"])[:80])
+                    if not tg:
+                        return self._json({"items": [], "more": False, "page": 1, "tags": [], "tag": ""})
+                    t_ = tg[0]["t"]
+                r_ = SK.search(t_, str(body.get("fx") or ""), int(body.get("page") or 1), str(body.get("order") or "score"))
+                return self._json({**r_, **({"tags": tg, "tag": t_} if tg else {})})
+            except (ValueError, RuntimeError) as e:
+                return self._json({"error": str(e)})
+        if path == "/api/sakuga_save":
+            try:
+                return self._json({"job": SK.start(body)})
+            except (ValueError, KeyError) as e:
+                return self._json({"error": str(e)})
+        if path == "/api/sakuga_stop":
+            SK.JOB["stop"] = True
+            return self._json({"ok": True})
+        if path in ("/api/sakuga_use", "/api/sakuga_del"):
+            try:
+                return self._json({"key": SK.use(str(body.get("f"))), "mute": SK.notes().get(str(body.get("f")), {}).get("mute", True)} if path.endswith("use") else {"ok": SK.remove(str(body.get("f"))) is None})
+            except (ValueError, OSError) as e:
+                return self._json({"error": str(e)})
         if path == "/api/face_track":
             if not FACE["running"] and not face_state()["ready"]:
                 FACE.update(running=True, pct=0, err="")

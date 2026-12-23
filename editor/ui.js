@@ -2,7 +2,7 @@
 const GROUPS = [
   { id: 'ai', n: 'AI', t: [['ai', 'AI 助理']] },
   { id: 'caps', n: '字幕', t: [['caps:text', '改字幕'], ['caps:cut', '剪影片']] },
-  { id: 'assets', n: '素材', t: [['assets:mine', '我的素材'], ['assets:ai', 'AI 產生']] },
+  { id: 'assets', n: '素材', t: [['assets:mine', '我的素材'], ['assets:anime', '動畫片段'], ['assets:ai', 'AI 產生']] },
   { id: 'text', n: '字卡', t: [['text', '字卡'], ['anim', '動畫']] },
   { id: 'music', n: '聲音', t: [['music', '配樂'], ['sfx', '音效'], ['voice', '配音']] },
   { id: 'look', n: '風格', t: [['look', '調色'], ['beauty', '美顏']] },
