@@ -4,6 +4,7 @@
 座標以畫面高度為 1；S 是兩眼距離和眼睛到嘴巴距離取大的，所有範圍都用 S 的倍數，遠近都一樣。
 臉的座標 (X,Y)：兩眼中間是 (0,0)，嘴巴大約 (0,1)，下巴大約 (0,1.9)，額頭頂大約 (0,-1)。
 """
+import ctypes as ct
 import hashlib
 import json
 import os
@@ -317,8 +318,15 @@ NEED = {"face": (), "lips": (), "inner": (), "eyes": (), "brows": (), "under": (
 def mask(sh, w, h, T, px):
     """→ uint8 0~255。T：點 → 小圖座標；px：1 S 是幾個像素"""
     import cv2
+    sg = max(.3, sh[1] * px)
     z = np.zeros((h, w), np.uint8)
     f = lambda q: np.round((T(np.asarray(q)) - .5) * 16).astype(np.int32)  # noqa: E731
+    lo, hi, m = np.array([w, h]), np.array([0, 0]), int(sg * 4) + 3
+    for s in sh[0]:
+        q = T(np.concatenate(s[1]) if s[0] == "poly" else np.atleast_2d(s[1]))
+        e = m + (0 if s[0] == "poly" else s[2] * px)
+        lo, hi = np.minimum(lo, q.min(0) - e), np.maximum(hi, q.max(0) + e)
+    (x0, y0), (x1, y1) = np.clip(lo, 0, [w, h]).astype(int), np.clip(hi + 1, 0, [w, h]).astype(int)      # 只模糊有東西的那一塊
     for s in sh[0]:
         if s[0] == "poly":
             cv2.fillPoly(z, [f(q) for q in s[1]], 255, cv2.LINE_AA, 4)
@@ -327,7 +335,14 @@ def mask(sh, w, h, T, px):
         else:
             c = f(s[1])
             cv2.circle(z, (int(c[0]), int(c[1])), int(s[2] * px * 16), 255, -1, cv2.LINE_AA, 4)
-    return cv2.GaussianBlur(z, (0, 0), max(.3, sh[1] * px))
+    if x1 > x0 and y1 > y0:
+        q = z[y0:y1, x0:x1]
+        n = 1 if sg < 5 else 2 if sg < 10 else 4                 # 很模糊的先縮小再模糊，看起來一樣，快很多
+        if n > 1 and min(q.shape) >= 32:
+            q[:] = cv2.resize(cv2.GaussianBlur(cv2.resize(q, (q.shape[1] // n, q.shape[0] // n), interpolation=cv2.INTER_AREA), (0, 0), sg / n), (q.shape[1], q.shape[0]), interpolation=cv2.INTER_LINEAR)
+        else:
+            q[:] = cv2.GaussianBlur(q, (0, 0), sg)
+    return z
 
 
 def brushes(p, P, ec, S, r, d):
@@ -465,6 +480,34 @@ def shade(im, X, Y, M, m, A, B, L, sk, P, w, iris):
     return c0 + (c - c0) * w if w < 1 else c
 
 
+# 快速版（fx\\beauty_fast.dll，原始碼 native\\beauty_fast.c）：上色、加回去、變形用 C 算，公式和這裡一樣。載不進來就用這裡的 numpy 版
+ORD = ("smooth", "even", "white", "rosy", "bag", "fold", "matte", "teeth", "bright", "sharp", "lip", "blush", "shadow", "liner", "brow", "contour")
+MORD = ("face", "lips", "inner", "eyes", "brows", "under", "folds", "cheeks", "sides", "light", "lids", "lash")
+_LIB = [0]
+
+
+def lib():
+    if _LIB[0] == 0:
+        _LIB[0] = None
+        try:
+            import cv2
+            f = os.path.join(ST.BASE, "fx", "beauty_fast." + ("dll" if os.name == "nt" else "so"))
+            if cv2.checkHardwareSupport(11) and cv2.checkHardwareSupport(12) and not os.environ.get("VIDEOAI_SLOW_BEAUTY"):
+                d = ct.CDLL(f)
+                if d.bf_version() == 1:
+                    I, V = ct.c_int, ct.c_void_p
+                    d.bf_shade.argtypes = [I, I, V, I, I, V, V, V, V, V, V, V, ct.c_float, V]
+                    d.bf_apply.argtypes = [V, I, I, I, V, I, I, V, V, I, I]
+                    _LIB[0] = d
+        except (OSError, AttributeError):
+            pass
+    return _LIB[0]
+
+
+def pt(a):
+    return a.ctypes.data_as(ct.c_void_p)
+
+
 _BUF = {}
 
 
@@ -486,6 +529,7 @@ def paint(Y, U, V, x0, y0, H, f, P):
     h_, w_ = Y.shape[:2]
     p = p.astype(np.float64) * H
     ec, S, r, d, e1, e2 = axes(p)
+    fast, D = lib(), None
 
     def local(a, b, y1=0, y2=None):
         gx, gy = np.meshgrid(x0 + (np.arange(a, dtype=np.float32) + .5) * (w_ / a), y0 + (np.arange(y1, b if y2 is None else y2, dtype=np.float32) + .5) * (h_ / b))
@@ -496,13 +540,16 @@ def paint(Y, U, V, x0, y0, H, f, P):
         ww, wh = max(8, round(w_ * z)), max(8, round(h_ * z))
         small = lambda q: cv2.resize(q, (ww, wh), interpolation=cv2.INTER_AREA if q.shape[1] > ww else cv2.INTER_LINEAR)  # noqa: E731
         y3 = cv2.merge([small(Y), small(U), small(V)], buf("y3", (wh, ww, 3), np.uint8))
-        wk = buf("wk", (wh, ww, 3))
-        STRIP = 48
-        for a in range(0, wh, STRIP):
-            wk[a:a + STRIP] = clip(cv2.transform(y3[a:a + STRIP].astype(np.float32), TO_RGB))
         z = min(1, Q / max(w_, h_))
         lw, lh = max(8, round(w_ * z)), max(8, round(h_ * z))
-        lo = cv2.resize(wk, (lw, lh), interpolation=cv2.INTER_AREA)
+        STRIP = 48
+        if fast:
+            lo = clip(cv2.transform(cv2.resize(y3, (lw, lh), interpolation=cv2.INTER_AREA).astype(np.float32), TO_RGB))
+        else:
+            wk = buf("wk", (wh, ww, 3))
+            for a in range(0, wh, STRIP):
+                wk[a:a + STRIP] = clip(cv2.transform(y3[a:a + STRIP].astype(np.float32), TO_RGB))
+            lo = cv2.resize(wk, (lw, lh), interpolation=cv2.INTER_AREA)
         px = S * lw / w_
         bx = lambda q, k: cv2.blur(q, (2 * k + 1, 2 * k + 1), borderType=cv2.BORDER_REPLICATE)  # noqa: E731
         rad = max(1, int(round(.11 * px)))
@@ -520,21 +567,36 @@ def paint(Y, U, V, x0, y0, H, f, P):
         R2 = max(1, int(round(.3 * px)))
         a, b = bx(bx(lo * g[..., None], R2), R2), bx(bx(g, R2), R2)
         L = (a + sk * .02) / (b + .02)[..., None]
+        low = [m, A, B, L]
         big = lambda k, q: cv2.resize(q, (ww, wh), buf("big" + k, (wh, ww, 3)), interpolation=cv2.INTER_LINEAR) if (ww, wh) != (lw, lh) else q  # noqa: E731
-        m, A, B, L = big("m", m), big("A", A), big("B", B), big("L", L)
         M = {q: mask(sh[q], ww, wh, T(ww, wh), S * ww / w_) for q, v in NEED.items() if not v or P[v[0]]}
         ir = []
         for q in ("irl", "irr"):
             c = p[IX[q]]
             ir.append((float((c[0] - ec) @ r / S), float((c[0] - ec) @ d / S), float(np.hypot(*(c[1:] - c[0]).T).mean() / S)))
         D = buf("D", (3, wh, ww))
-        for a in range(0, wh, STRIP):
+        if fast:
+            o = lambda q: (q @ [r[0], r[1]], q @ [d[0], d[1]])  # noqa: E731
+            c0, cx, cy = o((np.array([x0 + .5 * w_ / ww, y0 + .5 * h_ / wh]) - ec) / S), o(np.array([w_ / ww / S, 0])), o(np.array([0, h_ / wh / S]))
+            fl = lambda q: np.ascontiguousarray(q, np.float32)  # noqa: E731
+            ls = buf("low", (12, lh, lw))
+            for i, q in enumerate(low):
+                for a, c in enumerate(cv2.split(q.astype(np.float32, copy=False))):
+                    ls[i * 3 + a] = c
+            ks, gs, irs, cs = fl([P[q] / 100 for q in ORD]), fl([c0[0], cx[0], cy[0], c0[1], cx[1], cy[1]]), fl(ir).ravel(), np.concatenate([hexc(COLORS[q][P[q + "C"]][1]) for q in ("lip", "blush", "shadow")])
+            ms = (ct.c_void_p * len(MORD))(*[M[q].ctypes.data if q in M else None for q in MORD])
+            if fast.bf_shade(ww, wh, pt(y3), lw, lh, pt(ls), ms, pt(ks), pt(gs), pt(irs), pt(cs), pt(fl(sk)), float(w), pt(D)):
+                raise MemoryError("bf_shade")
+        else:
+            m, A, B, L = [big(k, q) for k, q in zip("mABL", low)]
+        for a in range(0, 0 if fast else wh, STRIP):
             b = min(wh, a + STRIP)
             X, Y_ = local(ww, wh, a, b)
             o = shade(wk[a:b], X, Y_, {q: F(v[a:b]) for q, v in M.items()}, m[a:b], A[a:b], B[a:b], L[a:b], sk, P, w, ir)
             D[0][a:b], D[1][a:b], D[2][a:b] = cv2.split(cv2.transform(o - wk[a:b], DELTA))
-        for i, q in enumerate((Y, U, V)):
+        for i, q in enumerate(() if fast else (Y, U, V)):
             cv2.add(q, cv2.resize(D[i], (q.shape[1], q.shape[0]), buf("up", q.shape), interpolation=cv2.INTER_LINEAR), dst=q, dtype=cv2.CV_8U)
+    dx = None
     if any(P[q] for q, v in KEYS.items() if v[1] == "shape"):
         z = min(1, 128 / max(w_, h_))
         lw, lh = max(8, round(w_ * z)), max(8, round(h_ * z))
@@ -551,7 +613,7 @@ def paint(Y, U, V, x0, y0, H, f, P):
                 dx, dy = dx + (X - a) * z, dy + (Y_ - b) * z
         edge = (1 - sstep(.82, 1.0, np.sqrt(X ** 2 + (Y_ - .5) ** 2) / 2.1)) * (-S * w)          # 範圍邊緣一定不動，接縫才看不出來
         dx, dy = dx * edge, dy * edge
-        for q in (Y, U, V):
+        for q in () if fast else (Y, U, V):
             hh, wx = q.shape[:2]
             kx, ky = wx / w_, hh / h_
             up = lambda n, g, k_: cv2.resize((g * k_).astype(np.float32), (wx, hh), buf(n, (hh, wx)), interpolation=cv2.INTER_LINEAR)  # noqa: E731, B023
@@ -559,6 +621,16 @@ def paint(Y, U, V, x0, y0, H, f, P):
             mx += np.arange(wx, dtype=np.float32)
             my += np.arange(hh, dtype=np.float32)[:, None]
             q[:] = cv2.remap(q, mx, my, cv2.INTER_CUBIC, buf("rm", q.shape, np.uint8), borderMode=cv2.BORDER_REPLICATE)
+    if fast and (D is not None or dx is not None):
+        for i, q in enumerate((Y, U, V)):
+            hh, wx = q.shape[:2]
+            g = [None, None, 0, 0]
+            if dx is not None:
+                gx, gy = [np.ascontiguousarray((dx * float(a[0]) + dy * float(a[1])) * k, np.float32) for a, k in (((r[0], d[0]), wx / w_), ((r[1], d[1]), hh / h_))]
+                g = [pt(gx), pt(gy), gx.shape[1], gx.shape[0]]
+            dd = (pt(D[i]), D.shape[2], D.shape[1]) if D is not None else (None, 0, 0)
+            if fast.bf_apply(pt(q), q.strides[0], wx, hh, *dd, *g):
+                raise MemoryError("bf_apply")
 
 
 def box(f, W, H):
@@ -586,9 +658,14 @@ def frame(b0, W, H, faces, P):
             continue
         g = []
         for i, q in enumerate((Yp[b:d, a:c], U[b // 2:d // 2, a // 2:c // 2], V[b // 2:d // 2, a // 2:c // 2])):
+            if lib():
+                g.append(q)                                      # 快速版自己會處理，不用先複製出來
+                continue
             g.append(buf(f"g{i}", q.shape, np.uint8))
             g[i][:] = q
         paint(*g, a, b, H, f, P)
+        if lib():
+            continue
         Yp[b:d, a:c], U[b // 2:d // 2, a // 2:c // 2], V[b // 2:d // 2, a // 2:c // 2] = g
 
 
@@ -609,6 +686,7 @@ def one(src, dst, t0, tracks, P, enc, beat=lambda: None):
     wr = subprocess.Popen([ST.FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{W}x{H}", "-r", j["r_frame_rate"], "-color_range", "tv", "-i", "-", "-i", src, "-map", "0:v", "-map", "1:a?", "-c:a", "copy", *enc,
                            "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", dst], stdin=in_r, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=NOWIN)
     in_r.close()
+    free = queue.Queue()                                         # 用完的記憶體拿回來再用，不要每格重新要 12MB
     err, got, put, T = [], queue.Queue(3), queue.Queue(3), [0.0, 0.0, 0.0]      # T：等讀、計算、等寫，各花幾秒
     th = threading.Thread(target=lambda: err.append(wr.stderr.read()), daemon=True)
     th.start()
@@ -616,8 +694,11 @@ def one(src, dst, t0, tracks, P, enc, beat=lambda: None):
     def reader():                                                # 讀、算、寫同時進行，不用互相等
         try:
             while True:
-                b, v, k = bytearray(n), None, 0
-                v = memoryview(b)
+                try:
+                    b = free.get_nowait()
+                except queue.Empty:
+                    b = bytearray(n)
+                v, k = memoryview(b), 0
                 while k < n:
                     q = out_r.readinto(v[k:])
                     if not q:
@@ -639,6 +720,7 @@ def one(src, dst, t0, tracks, P, enc, beat=lambda: None):
                         v = v[in_w.write(v):]
                 except OSError:
                     ok = False                                   # 編碼的程式先停了：剩下的丟掉，不要卡住
+            free.put(b)
         try:
             in_w.close()
         except OSError:
@@ -713,7 +795,7 @@ def _work(x):
             n, T = one(f, o + ".part.mp4", t0, tr, P, en, _beat)
             os.replace(o + ".part.mp4", o)
             with open(os.path.join(os.path.dirname(os.path.dirname(o)), "beauty_time.txt"), "a", encoding="utf-8") as h:      # 哪裡慢，查問題用
-                h.write(f"{n} 格　每格毫秒：等讀 {T[0] / n * 1000:.0f}　計算 {T[1] / n * 1000:.0f}　等寫 {T[2] / n * 1000:.0f}　{en[1]}\n")
+                h.write(f"{n} 格　每格毫秒：等讀 {T[0] / n * 1000:.0f}　計算 {T[1] / n * 1000:.0f}　等寫 {T[2] / n * 1000:.0f}　{en[1]}{"" if lib() else "　（慢速版）"}\n")
             return ""
         except (RuntimeError, OSError, ValueError) as e:
             why = str(e)[-200:]
@@ -749,7 +831,11 @@ def render(files, spans, clips, work, beauty, enc, say=print, tick=None):
         if not any(t["s"] / FPS < t0 + e - s + .2 and (t["s"] + t["n"]) / FPS > t0 - .2 for t in r["tracks"]):
             continue
         st = os.stat(f)
-        k = hashlib.md5(repr((VER, 5, P, os.path.basename(f), st.st_size, int(st.st_mtime), r["id"], c, s, e, enc)).encode()).hexdigest()[:16]
+        name = lambda en: hashlib.md5(repr((VER, 5, P, os.path.basename(f), st.st_size, int(st.st_mtime), r["id"], c, s, e, en)).encode()).hexdigest()[:16]  # noqa: E731, B023
+        k = name(enc)
+        if enc[1:4] == ["h264_nvenc", "-preset", "p3"] and not os.path.exists(os.path.join(od, k + ".mp4")):      # 2026.12.24 以前壓得比較細的，做過就沿用
+            o = name([*enc[:3], "p4", "-cq", str(int(enc[5]) - 3), *enc[6:]])
+            k = o if os.path.exists(os.path.join(od, o + ".mp4")) else k
         out[i] = os.path.join(od, k + ".mp4")
         made.add(k + ".mp4")
         if not os.path.exists(out[i]):

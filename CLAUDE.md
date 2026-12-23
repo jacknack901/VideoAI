@@ -48,6 +48,8 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | posts.py | 發佈文案：各平台的標題、內文、標籤、章節。字數和標籤上限在 PLAT，寫法在 RULES（平台改規定時改這裡）。結果在 work\post.json，固定內容在 config\post.json（依品牌）。介面在 ai.js 的 PO |
 | color.py | 調色：風格在 LOOKS（一行一種），每種算成 33 格色彩表。預覽（/lut）和輸出（work\_look.cube）用同一份。suggest 看畫面推薦，fix 自動校正，都不用 AI。使用者的 .cube 在素材庫\LUT，代號 u:檔名 |
 | beauty.py | 美顏、美型、美妝：項目在 KEYS（分 skin、shape、make 三類，最小值 -100 的可以往兩邊調），顏色在 COLORS，一鍵在 PRESETS。track 用 fx\yunet.onnx 找臉、fx\facemesh.onnx 抓 478 點，一秒 30 次，記在 work\faces.json 和 faces.bin（改算法 VER 加 1）。shapes 是遮罩、brushes 是變形、shade 是顏色，render 逐格處理切好的片段，結果留在 work\segs_face |
+| native/beauty_fast.c | 美顏的快速版（shade、加回去和變形），編成 fx\beauty_fast.dll，beauty.lib() 載入。載不進來或沒有 AVX2 就用 beauty.py 的 numpy 版。公式要跟 beauty.py、fx.js 一起改，改完執行 python native/build.py（要 pip install ziglang）。VIDEOAI_SLOW_BEAUTY=1 強制用慢速版，拿來比對 |
+| pieces.py | 最後合成分段同時做：在片段接點切開，每段先算好幾格，做完無損接起來。聲音另外做一條。失敗時 finish.py 改回一次做完。VIDEOAI_PIECES=1 強制一次做完，拿來比對（每一格都要一樣） |
 | editor/fx.js | 調色和美顏的即時預覽（WebGL2，蓋在 #v 上的 #fx）和介面。faceMasks、faceBrushes、face shader 對應 beauty.py 的 shapes、brushes、shade，公式要一起改 |
 | sakuga.py、editor/sakuga.js | 素材的「動畫片段」：用 Sakugabooru 公開 API 搜尋（/tag.json、/post.json），使用者挑一支、選秒數才下載，存進素材庫\動畫片段（來源記在來源.json）。中文作品名對照在 NAMES。不要讓 Claude 去抓這個網站（robots.txt 不收），不做批次下載，只顯示 rating:s |
 | anime_name.py | 中文動畫名 → 官方英文名、羅馬拼音、日文名：對照表（sakuga.NAMES）→ 中文維基百科找日文名 → AniList 核對 → 最後才問 Claude，答案也要 AniList 對得上。結果記在 config\anime_names.json。只查使用者打的，不做大量下載 |
@@ -128,6 +130,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - roughcut.fix_times：辨識偶爾把一句話擠在零點幾秒，看音量把時間攤回去；fix_phrases 讓舊專案打開時也修。短影音字幕遇到換鏡頭（原片跳超過 4 秒）一定斷行，在 subtitles._flows 的 scene。
 - 輸出的音量：先用 studio.level 量整段，再加固定的 dB 和 ST.LIMIT。不要用 loudnorm 的即時模式，它會在停頓時把底噪拉大。
 - finish.py 插入片段的切點用格數（trim=start_frame），格數用 fr() 算，跟 roughcut.render 一樣。用秒數切會漏出 1、2 格。插入片段的聲音要剪到跟畫面一樣長。
+- 主體不接成大檔：roughcut.render(split=True) 回傳 concat.txt、聲音檔、片段清單，finish.py 直接讀 concat.txt。finish.py 新增會改變格數的濾鏡時，pieces.jobs 也要跟著改。
 - 預覽的插入：主影片播到片段結尾由 tick 呼叫 insHit，不可以先跳到下一段。insVid 先載好下兩個插入，insShow 等畫面真的出來才蓋上去，insDone 等主影片轉到下一段才拿掉。
 - 合成的片段要跟原片同一套顏色：ffmpeg 轉 JPG 再用 OpenCV 讀，BT.709 會被當成 BT.601，畫面會偏綠。接點前後的平均顏色要量過。
 - 美顏和調色只套在主影片。合成的開門片段（同一個人、同一個鏡頭）要先用專案的 studio.json 美顏設定處理過再插入（beauty.track、beauty.one），不然接點會變臉。使用者改了美顏就要重做。

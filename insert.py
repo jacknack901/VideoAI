@@ -3,6 +3,7 @@
 來源：自己找（檔案、貼上、網址、迷因庫、專案素材）或 AI 處理（讀前後幾句，提 3 個點子，使用者選了才放）。
 插進去的存成 marks.json 的 kind=insert；蓋上去的存成 placements.json。
 """
+import hashlib
 import ipaddress
 import os
 import re
@@ -12,6 +13,7 @@ import subprocess
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 import ai_tools as T
 import aigen as G
@@ -296,14 +298,23 @@ vcut.register(G)
 
 # ------------------------------------------------------------------ 輸出成品時用
 def render_clip(m, a, body, at, W, H, fps, root, out):
-    """插入的那段先做成跟成品一樣大的影片：定格畫面模糊當底，素材放中間"""
+    """插入的那段先做成跟成品一樣大的影片：定格畫面模糊當底，素材放中間。body：[(片段, 秒數)]。跟上次一樣就不重做"""
     d, ss, vol, vid, alpha = max(.3, float(m.get("dur") or 2)), float(m.get("ss") or 0), float(m.get("vol", 1)), a["type"] == "video", bool(a.get("alpha"))
     cutv = bool(a.get("cutv"))                    # 去背過的影片：畫面透明，但一樣有原音、可以選從第幾秒開始
     import finish as F
     w0, h0 = F.media_size(a["path"])
-    sw = subprocess.run([ST.FP, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", body], capture_output=True, text=True, creationflags=NOWIN).stdout.strip()
-    at = max(0, min(at, float(sw or 1) - .2) - .04)
-    inp = ["-ss", f"{at:.3f}", "-i", body]
+    at = max(0, min(at, sum(x for _, x in body) - .2) - .04)
+    for seg, x in body:                                      # 底圖在哪一個片段
+        if at < x or seg == body[-1][0]:
+            break
+        at -= x
+    at = max(0, min(at, x - .1))
+    fx = ST.sound_path(root, m["sfx"]) if m.get("sfx") else None
+    st = lambda f: (f, os.path.getsize(f), int(os.path.getmtime(f))) if f and os.path.exists(f) else f  # noqa: E731
+    key = hashlib.md5(repr((3, d, ss, vol, a["type"], alpha, cutv, st(a["path"]), st(seg), round(at, 3), W, H, fps, st(fx))).encode()).hexdigest()
+    if os.path.exists(out) and ST._read(out + ".json", {}).get("k") == key:
+        return out
+    inp = ["-ss", f"{at:.3f}", "-i", seg]
     if cutv:
         inp += ["-c:v", "libvpx-vp9", "-ss", f"{ss:.3f}", "-t", f"{d:.3f}", "-i", a["path"]]
     elif alpha:
@@ -332,20 +343,29 @@ def render_clip(m, a, body, at, W, H, fps, root, out):
     if vid and not alpha and vol > 0 and F.has_audio(a["path"]):
         fc.append(f"[1:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume={ST.level(a['path'], -17.0, ss=ss, d=d, top=12.0)}dB,{ST.LIMIT},volume={vol:.2f},afade=t=out:st={max(0, d - .08):.3f}:d=0.08[am]")
         labs.append("[am]")
-    fx = ST.sound_path(root, m["sfx"]) if m.get("sfx") else None
     if fx and os.path.exists(fx):
         inp += ["-i", fx]
         fc.append(f"[{n}:a]aresample=48000,aformat=channel_layouts=stereo,volume={.7 * vol:.2f}[ax]")
         labs.append("[ax]")
     fc.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{d:.3f}[as]")
     fc.append(f"[as]{''.join(labs)}amix=inputs={len(labs) + 1}:duration=first:normalize=0,atrim=0:{d:.3f}[a]")
-    G.run(*inp, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]", "-t", f"{d:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", out)
+    import roughcut as R
+    go = lambda enc: G.run(*inp, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]", "-t", f"{d:.3f}", *enc, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", out)  # noqa: E731
+    soft = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "16"]
+    enc = ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "17", "-b:v", "0"] if R.hw()["use"] == "nvenc" else soft
+    try:
+        go(enc)
+    except RuntimeError:
+        if enc is soft:
+            raise
+        go(soft)
+    ST._write(out + ".json", {"k": key})
     return out
 
 
 def clips_for(work, spans, body, W, H, fps, root, say=print, full=True):
     """→ [(成品時間, 檔案, 秒數, 標記)]"""
-    cache, out = vcut.live_all(ST._read(os.path.join(work, "assets.json"), {}), work), []
+    cache, out, jobs = vcut.live_all(ST._read(os.path.join(work, "assets.json"), {}), work), [], []
     for i, m in enumerate(x for x in ST._read(os.path.join(work, "marks.json"), []) if x.get("kind") == "insert"):
         t, a = ST.mark_time(spans, m["c"], m["t"]), cache.get(m.get("key"))
         if t is None and full:                                   # 插入點被剪掉了：跟剪輯器一樣，接在後面第一個留下的地方，沒有就放最後
@@ -358,6 +378,8 @@ def clips_for(work, spans, body, W, H, fps, root, say=print, full=True):
         if t is None or not a or not os.path.exists(a["path"]):
             say(f"  插入片段「{m.get('label', '')}」略過（{'放在被剪掉的地方' if t is None else '找不到檔案'}）")
             continue
-        f = render_clip(m, a, body, t, W, H, fps, root, os.path.join(work, f"_ins{i}.mp4"))
-        out.append((t, f, float(m.get("dur") or 2), m))
+        jobs.append((t, m, a, os.path.join(work, f"_ins{i}.mp4")))
+    with ThreadPoolExecutor(3) as ex:                                              # 同時做 3 個
+        for (t, m, a, _), f in zip(jobs, ex.map(lambda j: render_clip(j[1], j[2], body, j[0], W, H, fps, root, j[3]), jobs)):
+            out.append((t, f, float(m.get("dur") or 2), m))
     return sorted(out, key=lambda x: (round(x[0], 2), x[3].get("o") or 0))          # o：插在同一個位置時的先後

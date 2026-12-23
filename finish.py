@@ -18,6 +18,7 @@ import cards
 import beauty  # noqa: E402
 import color  # noqa: E402
 import onejob  # noqa: E402
+import pieces  # noqa: E402
 import safe  # noqa: E402
 import studio as ST  # noqa: E402
 import vcut  # noqa: E402
@@ -338,7 +339,7 @@ def overlay_layers(job, kind, W, H):
     return ""
 
 
-def encode(cmd, cwd, total, tick):
+def encode(cmd, cwd, total, tick, stop=None):
     """跑 ffmpeg，隨時回報進度。超過 4 分鐘完全沒動就停掉。→ (代碼, 錯誤訊息)"""
     import threading
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=cwd,
@@ -349,7 +350,10 @@ def encode(cmd, cwd, total, tick):
 
     def watch():
         while p.poll() is None:
-            time.sleep(2)
+            time.sleep(1)
+            if stop is not None and stop.is_set():           # 別段失敗了，這段也不用做了
+                onejob.end(p)
+                return
             if time.time() - beat[0] > 240:
                 stuck.append(1)
                 onejob.end(p)
@@ -362,6 +366,8 @@ def encode(cmd, cwd, total, tick):
             tick(int(ln[12:]) / 1e6 / max(1, total))
     code = p.wait()
     th.join(10)
+    if code and stop is not None and stop.is_set():
+        return code, "停止"
     return (code or 1, "停住不動太久") if stuck else (code, "".join(err)[-1500:].strip())
 
 
@@ -455,7 +461,13 @@ def main():
     if beauty.active(studio["beauty"]):
         print("  美顏：" + "、".join(f"{v[0]} {studio['beauty'][k]}" for k, v in beauty.KEYS.items() if studio["beauty"][k]), flush=True)
         post = lambda files, enc: beauty.render(files, spans, clips, work, studio["beauty"], enc, lambda m: print(m, flush=True), lambda f: pro("face", f, "美顏處理中"))  # noqa: E731
-    body = R.render(spans, clips, work, work, post=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18, fps=bfps, tick=lambda f: pro("cut", f, "切片段"))
+    old = os.path.join(work, "_body_short.mp4" if short else "_body.mp4")
+    if os.path.exists(old):                                   # 舊版接好的大檔，現在用不到
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    vlist, body, segs = R.render(spans, clips, work, work, post=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18, fps=bfps, tick=lambda f: pro("cut", f, "切片段"), split=True)
 
     # 3) brand package
     import fixed
@@ -471,7 +483,7 @@ def main():
           (f"（brand.json 有設定但找不到檔案：{'、'.join(zh[m] for m in missing)}）" if missing else ""), flush=True)
 
     inputs, fc, seq = [], [], []
-    clen = {}
+    clen, cardn = {}, {}
     idx = 0
 
     def add_card(path, seconds, push):
@@ -485,6 +497,7 @@ def main():
             fc.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={lv}dB,apad,atrim=0:{round(dur * fps) / fps:.5f}[a{idx}]")     # AAC 結尾會多一點點，不剪齊會多出 1 格
         else:
             fc.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{dur:.3f}[a{idx}]")
+        cardn[idx] = max(1, round(dur * fps))
         seq.append(idx)
         idx += 1
 
@@ -496,7 +509,7 @@ def main():
         pass
     if intro and not intro_mark:
         add_card(intro, 3, False)
-    inputs += ["-i", body]
+    inputs += ["-f", "concat", "-safe", "0", "-i", vlist, "-i", body]            # 畫面直接讀一段一段的片段，聲音是另一個檔
     b = idx
     layers = asset_layers(work, phrases, spans, W, H, fps, vertical)
     print(f"  素材：{len(layers)} 個" + ("（子母畫面 {} / 全螢幕 {}）".format(
@@ -524,7 +537,7 @@ def main():
         chain += "," + extra
     fc.append(chain + f"[body{b}]")
     last = f"body{b}"
-    nxt = b + 1
+    nxt = b + 2
     bw = max(6, round(min(W, H) * 0.008))  # white border
     try:
         import automarks
@@ -623,7 +636,7 @@ def main():
     fc.append(f"[{last}]format=yuv420p[v{b}]")     # 主體一開始就用 setpts=N 對齊整格：_body 的畫面會晚 0.02 秒，不對齊的話插入片段後面會漏出 1、2 格原本的畫面
     import aigen
     snd = [(l_[0], l_[1], l_[2], float(l_[7]["vol"]), float(l_[7].get("duck", 1))) for l_ in layers if l_[3] in ("video", "alpha") and float((l_[7] or {}).get("vol") or 0) > 0 and has_audio(l_[2])]
-    vin, vfc, vsrc, n_vo = aigen.voice_filters(work, spans, f"[{b}:a]", nxt, snd)
+    vin, vfc, vsrc, n_vo = aigen.voice_filters(work, spans, f"[{b + 1}:a]", nxt, snd)
     if n_vo:
         inputs += vin
         fc += vfc
@@ -648,7 +661,7 @@ def main():
         fc.append(f"{vsrc}{af0},volume={gain}dB[a{b}]")
     idx = nxt
     import insert
-    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, os.path.join(work, "_body_short.mp4" if short else "_body.mp4"), W, H, fps, sfx_root(style), lambda x: print(x, flush=True), not short)]
+    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, segs, W, H, fps, sfx_root(style), lambda x: print(x, flush=True), not short)]
     if cuts:
         print(f"  插入片段：{len(cuts)} 個，成品多 {sum(x[2] for x in cuts):.1f} 秒", flush=True)
     ins_at = [(t, d, m) for t, _, d, m in cuts]
@@ -661,17 +674,21 @@ def main():
     cuts.sort(key=lambda x: x[0])
     total_b = sum(e - s for _, s, e in spans)
     pts = sorted({round(t, 3) for t, *_ in cuts if 0.05 < t < total_b - 0.05})
+    edge, at, en = [(0.0, 0)], 0.0, 0                           # 每個剪接點實際在第幾格：算法跟 roughcut.render 一樣，插入點才不會差 1 格
+    eb = [(0, 0)]                                              # 同上：(主體第幾格, 成品第幾格)
+    for _, s_, e_ in spans:
+        at += e_ - s_
+        en = max(en + 1, round(at * bfps))                   # 主體的第幾格
+        edge.append((at, int(en / bfps * fps + .5)))          # 換成成品的第幾格，跟 ffmpeg 的 fps 濾鏡一樣四捨五入
+        eb.append((en, edge[-1][1]))
+    where = {}                                                 # 每一段主體是第幾格到第幾格
     if not pts:
         parts = [(0.0, b)]
+        where[b] = (0, edge[-1][1])
     else:                            # 主體切成幾段，中間放插入的片段
         ns = len(pts) + 1
         fc.append(f"[v{b}]split={ns}" + "".join(f"[vs{k}]" for k in range(ns)))
         fc.append(f"[a{b}]asplit={ns}" + "".join(f"[as{k}s]" for k in range(ns)))
-        edge, at, en = [(0.0, 0)], 0.0, 0                       # 每個剪接點實際在第幾格：算法跟 roughcut.render 一樣，插入點才不會差 1 格
-        for _, s_, e_ in spans:
-            at += e_ - s_
-            en = max(en + 1, round(at * bfps))               # 主體的第幾格
-            edge.append((at, int(en / bfps * fps + .5)))      # 換成成品的第幾格，跟 ffmpeg 的 fps 濾鏡一樣四捨五入
 
         def fr(t):
             near = min(edge, key=lambda q: abs(q[0] - t))
@@ -684,6 +701,7 @@ def main():
             fc.append(f"[vs{k}]trim={rv},setpts=PTS-STARTPTS[v{b}p{k}]")
             fc.append(f"[as{k}s]atrim={r_},asetpts=PTS-STARTPTS[a{b}p{k}]")
             parts.append((x, f"{b}p{k}"))
+            where[f"{b}p{k}"] = (fr(x), fr(y) if y is not None else edge[-1][1])
     for k, (x, lab) in enumerate(parts):
         for t, f, _, m in cuts:
             tt = round(t, 3) if 0.05 < t < total_b - 0.05 else (0.0 if t <= 0.05 else None)
@@ -780,7 +798,22 @@ def main():
            *venc, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", part]
     length = sum(e - s for _, s, e in spans) + sum(clen.values())
     go = lambda c: encode(c, work, length, lambda f: pro("out", f, "合成字幕、素材、音樂"))  # noqa: E731
-    code, why = go(cmd)
+    code, why, files, snd = 1, "", [], ""
+    order = [("b", *where[x]) if x in where else ("c", x, cardn[x]) for x in seq]
+    k = 1 if reframe else pieces.count(sum(x[2] - x[1] if x[0] == "b" else x[2] for x in order), fps, W, H, R.hw()["use"])
+    if k > 1:                                                 # 分成幾段同時合成
+        try:
+            todo = pieces.jobs(fc, inputs, b, bfps, fps, order, eb, segs, [(n_, x[0], x[0] + x[1]) for n_, x in enumerate(layers)], k, work)
+            print(f"  分成 {len(todo)} 段同時合成", flush=True)
+            code, why, files, snd = pieces.make(todo, fc, inputs, venc, encode, work, part, fps, lufs, lambda f: pro("out", f, "合成字幕、素材、音樂"), lambda m: print(m, flush=True))
+        except (OSError, ValueError, KeyError, IndexError, RuntimeError) as e:
+            code, why = 1, repr(e)
+        if code:
+            files = []
+            pro.t.pop("out", None)
+            print(f"  分段合成沒有成功（{why[-200:]}），改成一次做完…", flush=True)
+    if code != 0:
+        code, why = go(cmd)
     if code != 0 and nv:                                     # 顯示卡編碼失敗或停住：改用 CPU 再做一次，不要整支重來
         print(f"  顯示卡編碼沒有成功（{why[-160:]}），改用 CPU 再做一次，會比較慢…", flush=True)
         k = cmd.index(venc[1]) - 1
@@ -793,7 +826,7 @@ def main():
     try:                                     # 成品自我檢查：真的把輸出的影片看過一遍
         pro("check", 0, "檢查成品")
         print("檢查成品…", flush=True)
-        g = ST.fix_loudness(part, lufs)
+        g = 0 if files else ST.fix_loudness(part, lufs)
         if g:
             print(f"  整體音量自動調整 {g:+.1f} dB", flush=True)
         body_len = sum(e - s for _, s, e in spans)
@@ -814,7 +847,7 @@ def main():
             quiet.append((off + t_, off + t_ + d_))
             off += d_
         out = swap(part, out)
-        q = ST.qc(out, body_len + sum(clen.values()), qs, clen.get(intro, 0.0) if at_start else 0.0, vertical, quiet)
+        q = ST.qc(out, body_len + sum(clen.values()), qs, clen.get(intro, 0.0) if at_start else 0.0, vertical, quiet, files, snd)
         if not short:
             ST._write(os.path.join(work, "qc.json"), q)
         for it in q["items"]:
@@ -827,6 +860,7 @@ def main():
             ST._write(os.path.join(work, "shorts.json"), sj)
     except Exception as e:  # noqa: BLE001
         print("  成品檢查略過：", e, flush=True)
+    pieces.clean(work)
     if os.path.exists(part):
         out = swap(part, out)
     msg = f"成品完成！花了 {time.time() - t0:.0f} 秒\n檔案：{out}"

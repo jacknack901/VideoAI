@@ -750,8 +750,8 @@ def fix_loudness(path, target=-14.0, tol=1.0):
     return 0
 
 
-def qc(path, expect=None, spans=None, intro=0.0, vertical=None, quiet=()):
-    """輸出後：真的把成品看過聽過一遍（黑畫面、沒聲音、音量、長度、直橫式）"""
+def qc(path, expect=None, spans=None, intro=0.0, vertical=None, quiet=(), files=None, snd=None):
+    """輸出後：真的把成品看過聽過一遍（黑畫面、沒聲音、音量、長度、直橫式）。files、snd：分段合成的檔案，可以同時看，快很多"""
     pr = json.loads(subprocess.run([FP, "-v", "error", "-show_entries", "stream=codec_type,width,height,avg_frame_rate:format=duration", "-of", "json", path],
                                    capture_output=True, text=True, encoding="utf-8", errors="replace").stdout or "{}")
     vs = next((s for s in pr.get("streams", []) if s["codec_type"] == "video"), None)
@@ -769,16 +769,28 @@ def qc(path, expect=None, spans=None, intro=0.0, vertical=None, quiet=()):
     if not vs or not au:
         add(False, "成品缺少" + ("畫面" if not vs else "聲音"))
         return {"items": items, "file": path, "dur": dur}
-    cmd = [FF, "-hide_banner", "-nostats", "-hwaccel", "auto", "-i", path, "-vf", "scale=320:-2,blackdetect=d=0.5:pix_th=0.08", "-af",
-           "ebur128=peak=true,silencedetect=n=-48dB:d=1.5", "-f", "null", "-"]
-    log = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+    base, vf, af = [FF, "-hide_banner", "-nostats", "-hwaccel", "auto", "-i"], ["-vf", "fps=10,scale=320:-2:flags=fast_bilinear,blackdetect=d=0.5:pix_th=0.08"], ["-af", "ebur128=peak=true,silencedetect=n=-48dB:d=1.5"]
+    see = lambda f, *o: subprocess.run([*base, f, *o, "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL).stderr  # noqa: E731
+    from concurrent.futures import ThreadPoolExecutor
+    parts = files or [(path, dur)]
+    with ThreadPoolExecutor(5) as ex:
+        a_, b_ = ex.submit(see, snd or path, "-vn", *af), [ex.submit(see, f, "-an", *vf) for f, _ in parts]
+        log, black, at = a_.result(), [], 0.0
+        for q, (_, d) in zip(b_, parts):
+            black += [(at + float(a), at + float(b)) for a, b in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", q.result())]
+            at += d
     a_, b_ = (vs.get("avg_frame_rate") or "0/1").split("/")
     add(True, f"畫面 {vs['width']}×{vs['height']}，一秒 {float(a_) / max(1, float(b_)):.0f} 格，長度 {int(dur // 60)}:{int(dur % 60):02d}")
     if vertical is not None and (vs["height"] > vs["width"]) != vertical:
         add(False, "直式／橫式不對")
     if expect and abs(dur - expect) > max(1.0, expect * .01):
         add(False, f"長度和剪輯結果差 {abs(dur - expect):.1f} 秒")
-    blacks = [(float(a), float(b)) for a, b in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", log)]
+    blacks = []
+    for a, b in black:                                        # 剛好跨在兩段中間的接成一個
+        if blacks and a - blacks[-1][1] < .15:
+            blacks[-1] = (blacks[-1][0], b)
+        else:
+            blacks.append((a, b))
     for a, b in blacks[:5]:
         add(False, f"黑畫面 {b - a:.1f} 秒", a)
     if not blacks:

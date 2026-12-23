@@ -726,7 +726,9 @@ def venc_for(cq, side, fps, mid=False):
     """編碼參數。cq 是品質（越小越好）；mid 是中間檔：求快、檔案大一點沒關係"""
     u = hw()["use"]
     if u == "nvenc":
-        return ["-c:v", "h264_nvenc", "-preset", "p4" if mid else "p5", "-cq", str(cq), "-b:v", "0"]
+        if mid and side >= 1800:                             # 4K 的點很小，中間檔不用壓得這麼細：檔案小一半，讀寫都快
+            return ["-c:v", "h264_nvenc", "-preset", "p3", "-cq", str(cq + 3), "-b:v", "0"]
+        return ["-c:v", "h264_nvenc", "-preset", "p4" if mid or side >= 1800 else "p5", "-cq", str(cq), "-b:v", "0"]
     if u == "mf":
         m = side * side * 16 / 9 * fps * (.16 if mid else .12) * 2 ** ((18 - cq) / 6) / 1e6
         return ["-c:v", "h264_mf", "-hw_encoding", "true", "-rate_control", "u_vbr", "-b:v", f"{max(8, min(200, m)):.0f}M"]
@@ -744,7 +746,8 @@ def _exact_wav(f, d):
     return o
 
 
-def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=None, fps=None, tick=None):
+def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=None, fps=None, tick=None, split=False):
+    """split：不接成一個大檔（4K 長片會有好幾 GB，光是搬就要好幾分鐘），回傳 (畫面清單 concat.txt, 聲音檔, [(片段, 秒數)])"""
     segdir = os.path.join(work, "segs" if height == 1080 else f"segs{height}")
     os.makedirs(segdir, exist_ok=True)
     nv = has_nvenc()
@@ -825,13 +828,19 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
         for f_ in wavs:
             f.write(f"file '{f_}'\n")
     final = os.path.join(outdir, out_name or f"粗剪_預覽_{height}p.mp4")
-    r = sh([FF, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-f", "concat", "-safe", "0", "-i", lsa, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+    if split:
+        final = os.path.splitext(final)[0] + ".wav"
+        r = sh([FF, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lsa, "-c:a", "copy", "-rf64", "auto", final])
+    else:
+        r = sh([FF, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-f", "concat", "-safe", "0", "-i", lsa, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
         "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", final])
     if r.returncode != 0:
         raise RuntimeError("片段接不起來：" + r.stderr.strip()[-200:])
     for f_ in wavs:
         if os.path.exists(f_):
             os.remove(f_)
+    if split:
+        return lst, final, [(f_, n / fps) for f_, n in zip(files, frames)]
     return final
 
 
