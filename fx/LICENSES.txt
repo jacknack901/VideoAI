@@ -5,3 +5,6 @@ facemesh.onnx  Face landmark model with attention, Google MediaPipe 0.10.18. Apa
 影片去背（第一次使用時由程式下載，不包含在這個專案裡）：
 - RobustVideoMatting（PeterL1n），GPL-3.0
 - ISNet general-use、anime（DIS、rembg），Apache-2.0
+
+找音樂（背景音樂避開）：
+music.onnx     CED-tiny audio tagging model (RicherMans), exported by k2-fsa/sherpa-onnx. Apache License 2.0. https://github.com/RicherMans/CED

@@ -20,6 +20,7 @@ import color  # noqa: E402
 import onejob  # noqa: E402
 import safe  # noqa: E402
 import studio as ST  # noqa: E402
+import vcut  # noqa: E402
 
 FF, FP = shutil.which("ffmpeg"), shutil.which("ffprobe")
 IMG = (".png", ".jpg", ".jpeg", ".webp")
@@ -96,7 +97,6 @@ def asset_layers(work, phrases, spans, W, H, fps, vertical):
     if not (os.path.exists(pl_p) and os.path.exists(ca_p)):
         return []
     pls = json.load(open(pl_p, encoding="utf-8"))
-    import vcut
     cache = {a["key"]: vcut.live(a, work) for a in json.load(open(ca_p, encoding="utf-8")).values()}      # 去背過的影片換成透明的那份
     byid = {p["id"]: p for p in phrases}
     total = sum(e - s for _, s, e in spans)
@@ -690,10 +690,31 @@ def main():
                                  lambda m: print("  " + m, flush=True))
         except (ValueError, RuntimeError, OSError) as e:
             print(f"  （配樂沒有放上去：{e}）", flush=True)
+    gate = "anull"
+    if mix or bgm:                                             # 插入的影片自己有聲音、或指定不放的地方，背景音樂先停
+        try:
+            import bgmskip
+            kc = {a_["key"]: a_ for a_ in ST._read(os.path.join(work, "assets.json"), {}).values()}
+            ps, seen, ins_, more = {a_["path"]: k_ for k_, a_ in vcut.live_all(kc, work).items()}, set(), [], []
+            f_lead = clen.get(intro, 0.0) if intro and intro not in [f for _, f, *_ in cuts] else 0.0
+            if f_lead and has_audio(intro) and studio["bgm_skip"] and bgmskip.measure(intro):
+                more.append((0.0, f_lead))
+            for t, f, d, m in cuts:
+                a_ = kc.get((m or {}).get("key")) or {}
+                on = (bgmskip.measure(f) if has_audio(f) else False) if m is None else \
+                    a_.get("type") == "video" and not a_.get("alpha") and float(m.get("vol", 1)) > 0 and m.get("bgm") != "on" and bgmskip.heard(work, a_["key"], a_["path"])
+                ins_.append((t, d or clen.get(f, 0), bool(on)))
+            cov = [(l_[0], l_[1]) for l_ in layers if l_[3] in ("video", "alpha") and float((l_[7] or {}).get("vol") or 0) > 0 and (l_[7] or {}).get("bgm") != "on" and l_[2] in ps and bgmskip.heard(work, ps[l_[2]], kc[ps[l_[2]]]["path"])]
+            off = bgmskip.ranges(studio, spans, ins_, cov, f_lead, more)
+            gate = bgmskip.filt(off)
+            if off:
+                print(f"  背景音樂避開 {len(off)} 個地方：" + "、".join(f"{int(a // 60)}:{int(a % 60):02d}～{int(b // 60)}:{int(b % 60):02d}" for a, b in off[:8]) + ("…" if len(off) > 8 else ""), flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"  （背景音樂沒有避開插入片段：{e!r}）", flush=True)
     if mix:
         inputs += ["-i", mix]
         fc.append(f"[ac]{ST.LIMIT},aresample=48000,asplit[vx1][vx2]")
-        fc.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={ST.BGM_LUFS[studio['bgm_vol']][1] - dj.LOUD}dB,adelay={int(lead * 1000)}|{int(lead * 1000)},apad=whole_dur={total + lead:.3f}[bg0]")
+        fc.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={ST.BGM_LUFS[studio['bgm_vol']][1] - dj.LOUD}dB,adelay={int(lead * 1000)}|{int(lead * 1000)},apad=whole_dur={total + lead:.3f},{gate}[bg0]")
         fc.append(f"[bg0][vx2]{DUCK}[bg1]")
         fc.append("[vx1][bg1]amix=inputs=2:duration=first:normalize=0[ac2]")
         fc.append(f"[ac2]{ST.LIMIT}[ao]")
@@ -707,7 +728,7 @@ def main():
         idx += 1
         fc.append(f"[ac]{ST.LIMIT},aresample=48000,asplit[vx1][vx2]")
         fc.append(f"[{bi}:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-24:TP=-3:LRA=7,aresample=48000,volume={blv + 24}dB,"
-                  f"afade=t=in:d=0.8,afade=t=out:st={max(0, total - 2):.3f}:d=2[bg0]")
+                  f"afade=t=in:d=0.8,afade=t=out:st={max(0, total - 2):.3f}:d=2,{gate}[bg0]")
         fc.append(f"[bg0][vx2]{DUCK}[bg1]")
         fc.append("[vx1][bg1]amix=inputs=2:duration=first:normalize=0[ac2]")
         fc.append(f"[ac2]{ST.LIMIT}[ao]")

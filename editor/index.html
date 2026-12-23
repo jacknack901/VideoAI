@@ -641,7 +641,7 @@
   <div style="text-align:right;margin-top:12px"><button id="keysClose" class="primary">知道了</button></div>
 </div></div>
 <div id="qp"></div>
-<div id="selbar"><button class="hot" data-sb="img" title="在框起來的這段時間上圖（I）">上圖</button><button data-sb="txt" title="把框起來的字做成字卡（T）">字卡</button><button data-sb="sfx" title="在開頭放音效（S）">音效</button><button data-sb="del" title="刪除／還原（Delete）">刪除</button><button data-sb="more" title="補回、移動句子">⋯</button></div>
+<div id="selbar"><button class="hot" data-sb="img" title="在框起來的這段時間上圖（I）">上圖</button><button data-sb="txt" title="把框起來的字做成字卡（T）">字卡</button><button data-sb="sfx" title="在開頭放音效（S）">音效</button><button data-sb="mute" title="這段時間不放背景音樂">不放音樂</button><button data-sb="del" title="刪除／還原（Delete）">刪除</button><button data-sb="more" title="補回、移動句子">⋯</button></div>
 <div id="flow"><h4>一鍵完成<span style="flex:1"></span><button class="icon ghost" id="flowX" title="關閉">✕</button></h4><div id="flowList"></div></div>
 <div class="toast" id="toast"></div>
 <div id="big"><img></div>
@@ -887,6 +887,7 @@ $('#selbar').addEventListener('click', e => {
   if (k === 'img') openImgPick();
   else if (k === 'txt') openText();
   else if (k === 'sfx') openSfx();
+  else if (k === 'mute') bsAdd(r.a.c, r.a.s, r.b.c === r.a.c ? r.b.e : r.a.e);
   else if (k === 'del') toggleRange(r.lo, r.hi);
   else if (k === 'res') openRestore();
   else if (k === 'edit') editText();
@@ -2638,17 +2639,17 @@ async function loadStudio(full) {
 function applyStudioPreview() {
   if (!ST) return;
   tlSig = ''; if (ST.set.bgm_segs.length) mixPoll(); else { MIX = null; const g = ST.set.bgm; bgmSrc(g ? '/asset?p=' + encodeURIComponent(g) : ''); }
-  bgmEl.volume = MIX && MIX.k ? { low: .11, mid: .2, high: .36 }[ST.set.bgm_vol] : { low: .06, mid: .11, high: .2 }[ST.set.bgm_vol];
+  bgBase = MIX && MIX.k ? { low: .11, mid: .2, high: .36 }[ST.set.bgm_vol] : { low: .06, mid: .11, high: .2 }[ST.set.bgm_vol];
 }
 // 分章節配樂：每段播到下一段開始（輸出在 music.py，算法一樣）
 function bgSegs() { const L = (ST && ST.set.bgm_segs || []).filter(s => offsets[s.c] != null).map(s => ({ s, et: rawToEdit(offsets[s.c] + s.t) })).sort((a, b) => a.et - b.et); L.forEach((x, i) => { if (!i) x.et = 0; }); L.forEach((x, i) => x.end = L[i + 1] ? L[i + 1].et : editLen); return L.filter(x => x.end - x.et > .05); }
 function bgNow(et) { const L = bgSegs(); if (!L.length) return { p: ST.set.bgm || '', at: 0, end: editLen }; const x = L.find(y => et < y.end - .001) || L[L.length - 1]; return { p: x.s.p, at: x.et, end: x.end, id: x.s.id }; }
 // 章節配樂播的是混好的那一條（後端 dj.py），輸出也用同一條。改了剪接或歌，背景重混，混好自動換上
-let MIX = null, mixT = null;
+let MIX = null, mixT = null; var bgBase = .11;
 const bgmSrc = s => { if (bgmEl.dataset.src === s) return; bgmEl.dataset.src = s; bgmEl.pause(); if (s) bgmEl.src = s; else bgmEl.removeAttribute('src'); };
 async function mixPoll() {
   clearTimeout(mixT); if (!ST || !ST.set.bgm_segs.length) return; let m; try { m = await jget('/api/mix'); } catch (e) { return; }
-  const was = MIX; MIX = m; bgmSrc(m.k ? '/mixfile?k=' + m.k : ''); if (m.k) bgmEl.volume = { low: .11, mid: .2, high: .36 }[ST.set.bgm_vol];
+  const was = MIX; MIX = m; bgmSrc(m.k ? '/mixfile?k=' + m.k : ''); if (m.k) bgBase = { low: .11, mid: .2, high: .36 }[ST.set.bgm_vol];
   if (!was || was.running !== m.running || was.msg !== m.msg || was.k !== m.k || was.err !== m.err) { const b = $('#mxSt'); if (b && typeof mxStat === 'function') b.innerHTML = mxStat(); }
   mixT = setTimeout(mixPoll, m.running ? 900 : 4000);
 }
@@ -2660,9 +2661,9 @@ function studioTick() {
   const i = z > 1 && mode === 'edit' ? spans.findIndex(s => t >= s.ps && t < s.pe) : -1;
   const tr = i >= 0 && punchOn.has(i) ? `scale(${z})` : '';
   if (v.style.transform !== tr) { v.style.transformOrigin = '50% 38%'; v.style.transform = tr; }
-  const mx = ST.set.bgm_segs.length > 0, play = (!v.paused || mx && !!INS.now) && mode === 'edit' && !!bgmEl.dataset.src;
+  const mx = ST.set.bgm_segs.length > 0, play = (!v.paused || !!INS.now) && mode === 'edit' && !!bgmEl.dataset.src;
   if (play) {
-    const want = mx ? nowD() : rawToEdit(t) || 0, d = bgmEl.duration;
+    const want = nowD() || 0, d = bgmEl.duration, vo_ = bgBase * (window.bsGate ? bsGate(want) : 1); if (Math.abs(bgmEl.volume - vo_) > .001) bgmEl.volume = vo_;
     if (mx ? d && want < d && Math.abs(want - bgmEl.currentTime) > .35 : d && Math.abs((want % d) - bgmEl.currentTime) > 1.2) bgmEl.currentTime = mx ? want : want % d;
     if (bgmEl.paused && !(mx && d && want >= d - .1)) bgmEl.play().catch(() => {});
   } else if (!bgmEl.paused) bgmEl.pause();
@@ -2736,6 +2737,7 @@ function renderStudio() {
   <div class="stsec" data-sec="look"><div id="lkBox"></div>
     <h4 class="grp">剪接點推近</h4>    <p class="phint">跳接的地方稍微放大，看起來像換鏡位。</p><div class="strow">${opts('punch', O.punches)}</div></div>
   <div class="stsec" data-sec="music" id="mxBox"></div>
+  <div class="stsec" data-sec="music" id="bsBox"></div>
   <div class="stsec" data-sec="music"><h3>整支用同一首</h3><p>播放時會直接聽到配樂。講話時音樂會自動變小。人聲處理在輸出時套用。</p>
     <div class="strow"><span>背景音樂</span><div class="opts" style="align-items:center">${O.moods.map(m => `<button data-mood="${m}">${m}</button>`).join('')}
       <select id="bgmSel" style="max-width:280px"><option value="">不放音樂</option>${ST.bgm.map(b => `<option value="${esc2(b.p)}" ${b.p === S.bgm ? 'selected' : ''}>${esc2(baseName(b.p))}</option>`).join('')}</select></div></div>
@@ -3177,6 +3179,7 @@ function tlItems() {
   MARKS.forEach(m => { const a = rawToEdit(markRaw(m)); if (m.kind === 'text') o.push({ k: 'tx', id: m.id, lane: 'txt', a, b: a + (m.dur || 2), n: m.text }); else if (m.kind === 'image') o.push({ k: 'mk', id: m.id, lane: 'img', a, b: a + (m.dur || 4), n: m.label || '品牌標籤' }); else if (m.kind === 'intro') o.push({ k: 'mk', id: m.id, lane: 'img', a, b: a + 1.5, n: '片頭' }); else if (m.kind === 'sfx') { const s = SOUNDS && SOUNDS.find(x => x.p === m.p); o.push({ k: 'sx', id: m.id, lane: 'sfx', a, b: a + Math.min(8, s && s.d || .8), n: SFX_NAME(m.p || '') }); } });
   const bg_ = ST ? bgSegs() : []; bg_.forEach((x, i) => o.push({ k: 'bg', id: x.s.id, lane: 'bgm', a: x.et, b: x.end, seg: i + 1, last: i === bg_.length - 1, n: (x.s.name ? x.s.name + '：' : '') + (x.s.p ? baseName(x.s.p).replace(/^\d+_/, '') : '不放音樂'), cls: x.s.p ? '' : ' off' }));
   if (ST && !bg_.length && ST.set.bgm) o.push({ k: 'bg', id: 'bgm', lane: 'bgm', a: 0, b: editLen, n: baseName(ST.set.bgm) });
+  if (window.bsRanges) bsRanges().forEach((r, i) => o.push({ k: 'bg', id: 'bsoff' + i, lane: 'bgm', a: r[0], b: r[1], disp: true, n: '停', cls: ' bsoff' }));
   return o;
 }
 function cvPrep(cv_, H) { const W = tls.clientWidth, d = window.devicePixelRatio || 1; if (cv_.width !== Math.round(W * d) || cv_.height !== Math.round(H * d)) { cv_.width = Math.round(W * d); cv_.height = Math.round(H * d); cv_.style.width = W + 'px'; } const g = cv_.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H); return [g, W]; }
@@ -3222,7 +3225,7 @@ function d2e(t, L) { let s = 0; for (const x of L || insList()) { if (t < x.a) b
 const insAt = () => INS.now ? { m: INS.now.m, off: Math.min(INS.now.m.dur, INS.now.off + (performance.now() - INS.now.t0) / 1000) } : INS.hold;
 function nowD(L) { L = L || insList(); const h = insAt(), x = h && L.find(y => y.m.id === h.m.id); if (x) return x.a + h.off; const et = rawToEdit(v.currentTime); return e2d(et, false, L) + L.reduce((s, y) => s + (Math.abs(y.et - et) <= .02 && INS.seen.has(y.m.id) ? y.d : 0), 0); }
 function seekD(t) { const r = d2e(t); INS.seen.clear(); INS.hold = r.ins ? { m: r.ins.m, off: r.off } : null; const L = insList(); if (!r.ins) L.forEach(x => { if (Math.abs(x.et - r.et) < .02 && t >= x.b - .001) INS.seen.add(x.m.id); }); seekRaw(editToRaw(r.et)); }
-function dispItems() { const L = insList(); return tlItems().map(i => { if (i.ins) { const x = L.find(y => y.m.id === i.ins); return x ? { ...i, a: x.a, b: x.b } : i; } if (i.k === 'bg' && !i.seg) return { ...i, b: outLen() }; if (i.k === 'bg') return { ...i, a: i.seg === 1 ? 0 : e2d(i.a, true, L), b: i.last ? outLen() : e2d(i.b, true, L) }; const a = e2d(i.a, true, L); return { ...i, a, b: Math.max(a + .05, e2d(i.b, false, L)) }; }); }
+function dispItems() { const L = insList(); return tlItems().map(i => { if (i.ins) { const x = L.find(y => y.m.id === i.ins); return x ? { ...i, a: x.a, b: x.b } : i; } if (i.disp) return i; if (i.k === 'bg' && !i.seg) return { ...i, b: outLen() }; if (i.k === 'bg') return { ...i, a: i.seg === 1 ? 0 : e2d(i.a, true, L), b: i.last ? outLen() : e2d(i.b, true, L) }; const a = e2d(i.a, true, L); return { ...i, a, b: Math.max(a + .05, e2d(i.b, false, L)) }; }); }
 function dispClips() {                              // 主影片在插入點切開來畫
   const L = insList(), o = []; tlClips().forEach(k => { let a = k.es; [...L.map(x => x.et).filter((t, i, z) => t > k.es + .02 && t < k.ee - .02 && z.indexOf(t) === i), k.ee].forEach(b => { const da = e2d(a, true, L); o.push({ k, s: k.s + a - k.es, a: da, b: da + b - a }); a = b; }); }); return o;
 }
@@ -3255,7 +3258,7 @@ function drawTl() {
   const it = dispItems().filter(i => i.b * PPS > X0 - 200 && i.a * PPS < X0 + W + 200);
   document.querySelectorAll('.tln').forEach(L => {
     const mine = it.filter(i => i.lane === L.dataset.lane).sort((p, q) => p.a - q.a); let end = -1, pv = null; const half = new Map();
-    if (L.dataset.lane !== 'sub') mine.forEach(i => { if (i.ins) return; if (pv && i.a < end - .02) { if (!half.has(pv)) half.set(pv, 0); half.set(i, half.get(pv) ? 0 : 1); } if (i.b > end) { end = i.b; pv = i; } });
+    if (L.dataset.lane !== 'sub') mine.forEach(i => { if (i.ins || i.disp) return; if (pv && i.a < end - .02) { if (!half.has(pv)) half.set(pv, 0); half.set(i, half.get(pv) ? 0 : 1); } if (i.b > end) { end = i.b; pv = i; } });
     const old = new Map([...L.children].map(e => [e.dataset.k + e.dataset.id, e])), ok = new Set();
     mine.forEach(i => {
       const key = i.k + i.id; ok.add(key); let e = old.get(key); if (tdr && tdr.el === e && e) return;

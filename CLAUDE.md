@@ -54,6 +54,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | cards.py | 特殊字卡（s_ 開頭）的畫法。新增樣式要同時改 cards.STYLES 和 index.html 的 STY_ZH |
 | pick.py | 長影片選片段：縮圖、鏡頭、波形、辨識說話內容、切片段 |
 | vcut.py | 影片去背（key 綠幕純色、person 真人 RVM、object 和 anime ISNet）。用另一個程式跑，顯示卡版 onnxruntime 裝在 tools\ort_gpu，模型在 models\vcut。結果是透明 webm，在 work\asset_cut。讀素材檔案要先過 vcut.live()，去背過的會多 cutv。介面是 ai.js 的 vcRow、vcSet |
+| bgmskip.py | 背景音樂避開的地方。ranges 算成品時間的範圍（插入和蓋上去的影片有聲音、studio.json 的 bgm_mute），filt 給 ffmpeg，預覽是 ai.js 的 bsRanges、bsGate，要一起改。heard 量素材有沒有聲音，記在 work\bgm_skip.json。scan 用 fx\music.onnx（CED-tiny）找原片的音樂，只在使用者按按鈕時跑 |
 | quick.py | 讓剪輯器順的部分：狀態快取（cached）、去背圖小圖、超過 760p 影片的預覽小影片（work\asset_pv，網址加 pv=1）。輸出一律用原檔。每個請求都會跑到的地方不要直接查硬碟或 AI 狀態 |
 | editor/ui.css、ui.js | 介面的統一樣式和骨架，最後載入。顏色、按鈕、間距的規則寫在 ui.css 開頭，新功能要照著用，不要另外寫顏色。左邊 7 組和每組的切換在 ui.js 的 GROUPS，新分頁加進適合的組，不要再加到最外層 |
 | editor/ai.js | 上面這些功能的介面（素材的 AI 產生、動畫、配音、AI 作曲），在 index.html 之後載入 |
@@ -89,6 +90,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - placements.json 的 hide_sub：字幕改成動畫時，藏起那句字幕。
 - voice.json：配音。mode 是 replace（換掉 c、s 到 e 的原音）或 over（旁白）。聲音檔在 work\voice。
 - ai\list.json：AI 產生、還沒放進影片的圖片和影片。放上去之後會複製到素材資料夾。
+- studio.json 的 bgm_skip（總開關，預設開）、bgm_mute [{id,c,s,e,auto}]（原片秒數，auto 是找出來的）。marks、placements 的 bgm=on 是這一段照樣播。
 - assets.json 的 vcut：影片去背 {on, mode, used, file}，path 仍是原檔。cutv 是畫面透明但有原音、能選從第幾秒的影片，跟 alpha（動畫）不同。
 - assets.json 裡 alpha 是透明動畫（輸出要用 libvpx-vp9 解碼），hf 是動畫的範本和文字，claude 表示 Claude 做的。
 - config\ai_tools.json：工具裝在哪個磁碟（dir）、各品牌用的聲音。安裝紀錄是該資料夾的 install.log，ComfyUI 紀錄是 comfy.log。

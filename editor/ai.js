@@ -444,6 +444,7 @@ renderInsp = function () {
     g.insertAdjacentHTML('beforeend', `<span>原音</span><div class="rw"><input type="range" id="plV" min="0" max="1.5" step="0.05" value="${o.vol || 0}"></div><span>我的聲音</span><select id="plD"><option value="1" ${(o.duck ?? 1) === 1 ? 'selected' : ''}>照常</option><option value="0.15" ${o.duck > 0 && o.duck < 1 ? 'selected' : ''}>壓低</option><option value="0" ${o.duck === 0 ? 'selected' : ''}>關掉</option></select>`);
     $('#plV').onchange = e => saveSel({ vol: +e.target.value }); $('#plD').onchange = e => saveSel({ duck: +e.target.value });
   }
+  if (vs && !vs.alpha && bsOn() && BS.snd[o.key] && (ins ? (o.vol ?? 1) > 0 : o.vol > 0)) { g.insertAdjacentHTML('beforeend', `<span>配樂</span><select id="bsOne"><option value="" ${o.bgm === 'on' ? '' : 'selected'}>播這段時先停</option><option value="on" ${o.bgm === 'on' ? 'selected' : ''}>照樣播</option></select>`); $('#bsOne').onchange = e => saveSel({ bgm: e.target.value || null }); }
   if (vs && !vs.alpha) g.insertAdjacentHTML('beforeend', `<span>去背景</span><div>${vcRow(vs, true)}</div>`);
 };
 const _saveSel2 = saveSel; saveSel = async function (p) { await _saveSel2(p); const it = selItem(); if (it && it.o.kind === 'insert') $('#insL').dataset.k = ''; };
@@ -926,3 +927,56 @@ setInterval(() => { document.querySelectorAll('.vc[data-vc]').forEach(e => { con
 document.head.insertAdjacentHTML('beforeend', `<style>
 .vc { display:flex; gap:6px; align-items:center; margin:4px 0; min-width:0; } .vc select { flex:1; min-width:0; width:100%; } .vc .vcm { flex:1; min-width:0; font-size:12px; color:var(--accent); line-height:1.4; } .vc button { flex:none; } .vce { margin:4px 0 !important; font-size:12px !important; line-height:1.5; } #ovl .full.cv, #ovl .full.cv video { background:none !important; }
 </style>`);
+
+// ===================================================================
+//  背景音樂避開已經有聲音的地方（算法跟 bgmskip.py 一樣，要一起改）
+// ===================================================================
+let BS = { snd: {}, job: {} }, bsC = { k: '', v: [] }, bsT = null;
+const bsOn = () => !!(ST && (ST.set.bgm || (ST.set.bgm_segs || []).some(x => x.p)));
+async function bsLoad() {
+  clearTimeout(bsT); if (bsOn()) { try { const was = JSON.stringify(BS); BS = await jget('/api/bgm_skip'); if (was !== JSON.stringify(BS)) { tlSig = ''; bsDraw(); } } catch (e) { } }
+  bsT = setTimeout(bsLoad, BS.job.running ? 900 : 4000);
+}
+const bsClips = () => {      // 有自己聲音的插入和蓋上去的影片
+  const L = insList(), o = []; L.forEach(x => { if (x.m.video && !x.m.alpha && (x.m.vol ?? 1) > 0 && BS.snd[x.m.key]) o.push({ m: x.m, a: x.a, b: x.b, n: x.m.label || '插入片段', off: x.m.bgm !== 'on' }); });
+  A.placements.forEach(p => { const a = aByKey[p.key], s = plStart(p); if (!a || a.type !== 'video' || a.alpha || !(p.vol > 0) || !BS.snd[p.key] || s === null) return; const e = rawToEdit(s); o.push({ p, a: e2d(e, true, L), b: e2d(e + (p.dur || 4), false, L), n: a.user_title || a.title || a.file, off: p.bgm !== 'on' }); });
+  return o.sort((p, q) => p.a - q.a);
+};
+const bsMute = m => {        // 指定不放的原片範圍，剪掉的部分不算
+  const L = insList(), o = []; spans.forEach((x, i) => { const a = Math.max(x.s, m.s), b = Math.min(x.e, m.e); if (x.c === m.c && b - a > .05) o.push([e2d(cum[i] + a - x.s, true, L), e2d(cum[i] + b - x.s, false, L)]); }); return o;
+};
+window.bsRanges = () => {
+  if (!bsOn() || !spans.length) return []; const S = ST.set, k = JSON.stringify([S.bgm_skip, S.bgm_mute, BS.snd, spans.length, editLen, insList().map(x => [x.m.id, x.a, x.b, x.m.vol, x.m.bgm]), A.placements.map(p => [p.key, plStart(p), p.dur, p.vol, p.bgm])]); if (bsC.k === k) return bsC.v;
+  const R = [...(S.bgm_skip ? bsClips().filter(x => x.off).map(x => [x.a, x.b]) : []), ...(S.bgm_mute || []).flatMap(bsMute)].filter(r => r[1] - r[0] > .05).sort((p, q) => p[0] - q[0]), o = [];
+  R.forEach(r => { const z = o[o.length - 1]; if (z && r[0] - z[1] < 1.5) z[1] = Math.max(z[1], r[1]); else o.push([...r]); }); bsC = { k, v: o }; return o;
+};
+window.bsGate = t => bsRanges().reduce((g, [a, b]) => g * (1 - Math.max(0, Math.min(1, (t - Math.max(0, a - .25)) / .3)) * Math.max(0, Math.min(1, (b + .55 - t) / .6))), 1);
+const bsSet = (L, n) => setStudio({ bgm_mute: L }, n);
+window.bsAdd = async (c, s, e) => {
+  if (!bsOn()) return toast('還沒有放背景音樂'); await bsSet([...(ST.set.bgm_mute || []), { id: 'mu' + Date.now(), c, s: Math.round(s * 100) / 100, e: Math.round(e * 100) / 100 }], '這段不放音樂'); tlSig = ''; bsDraw(); toast('這段不放背景音樂。在「聲音」的「避開」可以拿掉');
+};
+function bsDraw() {
+  const B = $('#bsBox'); if (!B || !ST) return; if (!bsOn()) { B.innerHTML = ''; B.style.display = 'none'; return; } B.style.display = ''; const C = bsClips(), M = (ST.set.bgm_mute || []).map(m => ({ m, r: bsMute(m) })).filter(x => x.r.length), J = BS.job, whole = bsRanges().reduce((s, r) => s + r[1] - r[0], 0) > outLen() * .9;
+  B.innerHTML = `<h3>避開已經有聲音的地方</h3><p>插入的影片自己有音樂或聲音時，背景音樂先停，播完再回來，才不會兩種音樂疊在一起。</p>
+    <label class="chk"><input type="checkbox" id="bsAll" ${ST.set.bgm_skip ? 'checked' : ''}> 自動避開插入和蓋上去的影片</label>
+    ${ST.set.bgm_skip && C.length ? `<div class="bsl">${C.map((x, i) => `<div><button data-bs="go" data-t="${x.a}" title="跳到這裡">${fmt(x.a)}</button><span>${esc2(x.n)}</span><select data-bsc="${i}"><option value="" ${x.off ? 'selected' : ''}>先停</option><option value="on" ${x.off ? '' : 'selected'}>照樣播</option></select></div>`).join('')}</div>` : ST.set.bgm_skip ? '<p class="dimt">現在沒有自己有聲音的插入影片。</p>' : ''}
+    <h4 class="grp">原片的某一段</h4><p class="phint">在字幕框起一段文字，按「不放音樂」。或讓軟體聽一遍，找出原片本來就有音樂的地方。</p>
+    <div class="rw"><button data-bs="find" ${J.running ? 'disabled' : ''}>${J.running ? esc2(J.msg) : '找原片有音樂的地方'}</button></div>${J.err ? `<p class="warn">沒有完成：${esc2(J.err)}</p>` : !J.running && J.n === 0 ? '<p class="dimt">原片沒有聽到音樂。</p>' : ''}
+    ${M.length ? `<div class="bsl">${M.map(x => `<div><button data-bs="go" data-t="${x.r[0][0]}" title="跳到這裡">${fmt(x.r[0][0])}</button><span>${x.m.auto ? '原片有音樂' : '指定不放'}，${Math.round(x.r.reduce((s, r) => s + r[1] - r[0], 0))} 秒</span><button data-bs="del" data-id="${x.m.id}" title="這段照樣放背景音樂">拿掉</button></div>`).join('')}</div>` : ''}
+    ${whole ? '<p class="warn">整支幾乎都避開了，背景音樂不會播。不需要的請拿掉。</p>' : ''}`;
+}
+const _mxDraw = mxDraw; mxDraw = function () { _mxDraw(); bsDraw(); };
+document.addEventListener('click', async e => {
+  const b = e.target.closest && e.target.closest('#bsBox [data-bs]'); if (!b) return; e.stopPropagation(); const w = b.dataset.bs;
+  if (w === 'go') { stopIns(); seekD(Math.max(0, +b.dataset.t - 1.5)); v.play().catch(() => { }); }
+  else if (w === 'del') { await bsSet(ST.set.bgm_mute.filter(x => x.id !== b.dataset.id), '這段照樣放音樂'); tlSig = ''; bsDraw(); }
+  else if (w === 'find') { b.disabled = true; await post2('/api/bgm_find', {}); for (;;) { await bsLoad(); bsDraw(); if (!BS.job.running) break; await new Promise(r => setTimeout(r, 900)); } const r = await jget('/api/studio'); ST.set = r.set; tlSig = ''; bsDraw(); toast(BS.job.err ? '沒有完成' : BS.job.n ? `找到 ${BS.job.n} 段，背景音樂會避開。不對的可以拿掉` : '原片沒有聽到音樂'); }
+}, true);
+document.addEventListener('change', async e => {
+  const x = e.target; if (!x.closest || !x.closest('#bsBox')) return; e.stopPropagation();
+  if (x.id === 'bsAll') { const on = x.checked; x.blur(); await setStudio({ bgm_skip: on }, '背景音樂避開插入影片'); }
+  else if (x.dataset.bsc) { const c = bsClips()[+x.dataset.bsc], val = x.value || null; x.blur(); if (c.m) { const n = { ...clone(c.m) }; if (val) n.bgm = val; else delete n.bgm; await saveMark(n); } else { await post2('/api/placement', { key: c.p.key, bgm: val }); await loadAssets(); } }
+  tlSig = ''; bsDraw();
+}, true);
+document.head.insertAdjacentHTML('beforeend', `<style>.bsl { display:grid; gap:6px; margin:8px 0; } .bsl > div { display:flex; gap:8px; align-items:center; font-size:13px; } .bsl span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .bsl select { width:96px; } .tb.bg.bsoff { background:repeating-linear-gradient(135deg, #15161a 0 5px, #2a2d35 5px 10px); color:var(--dim); z-index:2; border-color:transparent; } .tb.bg.bsoff .e { display:none; }</style>`);
+setTimeout(bsLoad, 2500);

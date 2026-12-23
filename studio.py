@@ -55,7 +55,7 @@ def sound_path(root, rel):
 
 
 # ------------------------------------------------------------------ 設定
-DEFAULT = {"look": "none", "voice": "none", "bgm": "", "bgm_segs": [], "bgm_vol": "mid", "punch": "off", "adj": {}, "beauty": {}}
+DEFAULT = {"look": "none", "voice": "none", "bgm": "", "bgm_segs": [], "bgm_vol": "mid", "bgm_skip": True, "bgm_mute": [], "punch": "off", "adj": {}, "beauty": {}}
 
 LOOKS = {k: (v[0],) for k, v in color.LOOKS.items()}          # 風格都在 color.py
 VOICES = {
@@ -114,6 +114,8 @@ def settings(work):
     for k, opts in (("look", LOOKS), ("voice", VOICES), ("bgm_vol", BGM_LUFS), ("punch", PUNCH)):
         if s[k] not in opts and not (k == "look" and str(s[k]).startswith("u:") and s[k] in color.user_luts()):
             s[k] = DEFAULT[k]
+    s["bgm_skip"] = bool(s["bgm_skip"])
+    s["bgm_mute"] = [m for m in s["bgm_mute"] if isinstance(m, dict) and {"id", "c", "s", "e"} <= set(m) and m["e"] > m["s"]] if isinstance(s["bgm_mute"], list) else []
     import beauty
     s["adj"], s["beauty"] = color.adj_of(s["adj"]), beauty.clean(s["beauty"])
     return s

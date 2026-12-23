@@ -36,6 +36,7 @@ import pick as PK  # noqa: E402
 import studio as ST0  # noqa: E402
 import quick as QK  # noqa: E402
 import vcut as VC  # noqa: E402
+import bgmskip as BK  # noqa: E402
 
 JOB = os.path.abspath(sys.argv[1])
 PROJ = os.path.dirname(JOB)
@@ -443,7 +444,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -991,6 +992,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if not os.path.isfile(fp):
                 return self.send_error(404)
             self._file(fp, "application/json")
+        elif path == "/api/bgm_skip":
+            pl_ = os.path.join(WORK, "placements.json")
+            self._json(BK.state(WORK, QK.assets(WORK), load_marks(), fresh("studio")._read(pl_, [])))
         elif path == "/api/mix":
             if not MIX["running"] and MIX["sig"] != mix_sig():
                 MIX["running"] = True
@@ -1594,6 +1598,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json({"error": str(e)})
         if path == "/api/studio_set":
             return self._json({"ok": True, "set": fresh("studio").save_settings(WORK, body)})
+        if path == "/api/bgm_find":
+            BK.find(WORK, clips)
+            return self._json({"ok": True})
         if path == "/api/studio_run":
             if not SJOB["running"]:
                 SJOB.update(running=True, what=body.get("what"), pct=0, msg="準備中…", err="")
@@ -1745,7 +1752,7 @@ class H(http.server.BaseHTTPRequestHandler):
                     cur = {"key": key, "mode": AS.MODE.get(a.get("kind"), "pip"),
                            "dur": (a.get("dur") or 4) if a.get("type") == "video" else 4, "how": "手動"}
                     pls.append(cur)
-                for k in ("pid", "mode", "dur", "x", "y", "w", "c", "t", "anim_in", "anim_out", "anim_loop", "vol", "duck", "hide_sub", "hide_sub_off"):
+                for k in ("pid", "mode", "dur", "x", "y", "w", "c", "t", "anim_in", "anim_out", "anim_loop", "vol", "duck", "bgm", "hide_sub", "hide_sub_off"):
                     if k in body:
                         if body[k] is None:
                             cur.pop(k, None)          # 回到預設位置
