@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 
 import aigen as G
+import anime_name as AN
 import assets as AS
 import studio as ST
 
@@ -64,27 +65,74 @@ def get(path, **q):
 
 
 def words(q):
-    """使用者打的字 → 標籤用的字；中文又不在對照表裡回傳 None"""
-    q = re.sub(r"\s+", " ", q.strip().lower())
+    """使用者打的英文、羅馬拼音 → 標籤用的字"""
+    return re.sub(r"[^\w:!?.'+\-]+", "_", q.strip().lower()).strip("_")
+
+
+def known(q, loose=False):
+    """對照表。loose：名稱只對上一部分也算，查不到正式名時才用"""
+    q = AN.base(re.sub(r"\s+", " ", q.strip().lower()))
     for k in (q, q.replace(" ", "")):
         if k in NAMES:
             return NAMES[k]
-    if re.search(r"[\u3040-\u30ff\u3400-\u9fff]", q):
-        c = [k for k in NAMES if len(k) >= 2 and re.search(r"[\u3400-\u9fff]", k) and (k in q or len(q) >= 2 and q in k)]
-        return NAMES[max(c, key=len)] if c else None
-    return re.sub(r"[^\w:!?.'+\-]+", "_", q).strip("_")
+    c = [k for k in NAMES if loose and len(q) >= 2 and len(k) >= 2 and AN.CJK.search(k) and (k in q or q in k)]
+    return NAMES[max(c, key=len)] if c else None
+
+
+def _look(w):
+    r = get("/tag.json", name_pattern=w, order="count", limit=20)
+    return [{"t": x["name"], "n": int(x.get("count") or 0), "k": int(x.get("type") or 0)} for x in r if isinstance(x, dict) and int(x.get("count") or 0) > 0]
+
+
+def _rank(o, w):
+    return sorted(o, key=lambda x: (x["t"] != w, x["k"] != 3, -x["n"]))[:8]         # 3 是作品
+
+
+def official(q):
+    """中文 → 官方名稱，給畫面顯示。對照表認得的要是同一部"""
+    return AN.find(q, known(q) or "")
+
+
+def by_name(n):
+    """正式名稱 → 標籤。整個名稱先查，沒有再縮短，縮短查到的要核對是不是同一部"""
+    full = [x for x in (n.get("ro"), n.get("en")) if x]
+    tr = []
+    for x in full:
+        head = re.split(r"\s*[:：]\s+|\s+-\s+", x)[0]
+        tr += [words(x), words(head)]
+    for x in full:
+        ws = re.findall(r"[a-z0-9]+", x.lower())
+        tr += ["_".join(ws[:3]), "_".join(ws[:2])] if len(ws) > 2 else ["_".join(ws)]
+    keys = [AN.norm(x) for x in full]
+    for w in [x for x in dict.fromkeys(tr) if len(x) >= 3][:6]:
+        o = []
+        for x in _look(w):
+            t = AN.norm(re.sub(r"_(series|season_\d+|\d)$", "", x["t"]))
+            if any(t.startswith(k) or k.startswith(t) and len(t) >= min(6, len(k)) for k in keys):
+                o.append(x)
+        if o:
+            return _rank(o, w)
+    return []
 
 
 def tags(q):
     """→ 符合的標籤，片段多的排前面。[{t, n 幾支, k 種類}]"""
-    w = words(q)
-    if w is None:
-        raise ValueError("這個中文名稱我還不認得，請改打英文或羅馬拼音，例如 one piece")
-    if not w:
-        return []
-    r = get("/tag.json", name_pattern=w, order="count", limit=20)
-    out = [{"t": x["name"], "n": int(x.get("count") or 0), "k": int(x.get("type") or 0)} for x in r if isinstance(x, dict) and int(x.get("count") or 0) > 0]
-    return sorted(out, key=lambda x: (x["t"] != w, x["k"] != 3, -x["n"]))[:8]         # 3 是作品
+    w = known(q)
+    if w is None and AN.CJK.search(q):
+        err, n = None, None
+        try:
+            n = AN.find(q)
+        except RuntimeError as e:
+            err = e
+        if n:
+            o = by_name(n)
+            if o or not known(q, True):
+                return o
+        w = known(q, True)
+        if w is None:
+            raise ValueError(str(err) if err else "找不到這個名稱的正式英文名，請換完整的作品名，或直接打英文")
+    w = w or words(q)
+    return _rank(_look(w), w) if w else []
 
 
 def nice(t):

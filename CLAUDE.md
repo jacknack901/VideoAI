@@ -46,6 +46,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | beauty.py | 美顏、美型、美妝：項目在 KEYS（分 skin、shape、make 三類，最小值 -100 的可以往兩邊調），顏色在 COLORS，一鍵在 PRESETS。track 用 fx\yunet.onnx 找臉、fx\facemesh.onnx 抓 478 點，一秒 30 次，記在 work\faces.json 和 faces.bin（改算法 VER 加 1）。shapes 是遮罩、brushes 是變形、shade 是顏色，render 逐格處理切好的片段，結果留在 work\segs_face |
 | editor/fx.js | 調色和美顏的即時預覽（WebGL2，蓋在 #v 上的 #fx）和介面。faceMasks、faceBrushes、face shader 對應 beauty.py 的 shapes、brushes、shade，公式要一起改 |
 | sakuga.py、editor/sakuga.js | 素材的「動畫片段」：用 Sakugabooru 公開 API 搜尋（/tag.json、/post.json），使用者挑一支、選秒數才下載，存進素材庫\動畫片段（來源記在來源.json）。中文作品名對照在 NAMES。不要讓 Claude 去抓這個網站（robots.txt 不收），不做批次下載，只顯示 rating:s |
+| anime_name.py | 中文動畫名 → 官方英文名、羅馬拼音、日文名：對照表（sakuga.NAMES）→ 中文維基百科找日文名 → AniList 核對 → 最後才問 Claude，答案也要 AniList 對得上。結果記在 config\anime_names.json。只查使用者打的，不做大量下載 |
 | insert.py | 插入片段：迷因、動畫、圖片。上網抓、迷因庫、點子（do_ideas）、輸出（render_clip） |
 | cards.py | 特殊字卡（s_ 開頭）的畫法。新增樣式要同時改 cards.STYLES 和 index.html 的 STY_ZH |
 | pick.py | 長影片選片段：縮圖、鏡頭、波形、辨識說話內容、切片段 |

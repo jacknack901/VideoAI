@@ -1,5 +1,5 @@
 // 素材 → 動畫片段：搜尋 Sakugabooru，挑一支、選秒數，存進素材庫（後端 sakuga.py）
-const SK = { q: '', tag: '', fx: '', order: 'score', tags: [], items: [], page: 1, more: false, busy: false, err: '', lib: null, view: 'find', done: false }; let SKC = null;
+const SK = { q: '', tag: '', fx: '', order: 'score', tags: [], items: [], page: 1, more: false, busy: false, err: '', lib: null, name: null, view: 'find', done: false }; let SKC = null;
 const _renderAssetsS = renderAssets; renderAssets = function () {
   _renderAssetsS(); const P_ = $('#assetsPane'); P_.classList.toggle('anime', AVIEW === 'anime'); if (!$('#skPane')) P_.insertAdjacentHTML('beforeend', '<div id="skPane"></div>'); if (AVIEW === 'anime') { if (!SK.lib) skLib(); skDraw(); }
 };
@@ -9,13 +9,15 @@ function skDraw() {
   const B = $('#skPane'); if (!B || AVIEW !== 'anime') return; if (SK.old) { B.innerHTML = '<p class="phint">這個功能需要新版剪輯器，請按上方的「立即更新剪輯器」。</p>'; return; }
   const L = SK.lib || [];
   keepIn(B, () => { B.innerHTML = `<div class="opts lkc"><button data-skv="find" class="${SK.view === 'find' ? 'on' : ''}">搜尋</button><button data-skv="lib" class="${SK.view === 'lib' ? 'on' : ''}">已存 ${L.length || ''}</button></div>
-    ${SK.view === 'lib' ? skLibHtml(L) : `<div class="pogo"><input type="text" id="skQ" placeholder="作品名，例如 咒術迴戰、one piece" value="${esc2(SK.q)}"><button class="primary" data-sk="go" ${SK.busy ? 'disabled' : ''}>搜尋</button></div>
-    ${SK.tags.length > 1 ? `<div class="opts skt">${SK.tags.map(t => `<button data-skt="${esc2(t.t)}" class="${t.t === SK.tag ? 'on' : ''}">${esc2(t.t.replace(/_/g, ' '))}<small>${t.n}</small></button>`).join('')}</div>` : ''}
+    ${SK.view === 'lib' ? skLibHtml(L) : `<div class="pogo"><input type="text" id="skQ" placeholder="作品名，打中文就可以" value="${esc2(SK.q)}"><button class="primary" data-sk="go" ${SK.busy ? 'disabled' : ''}>搜尋</button></div>
+    ${SK.name ? skName(SK.name) : ''}${SK.tags.length > 1 ? `<div class="opts skt">${SK.tags.map(t => `<button data-skt="${esc2(t.t)}" class="${t.t === SK.tag ? 'on' : ''}">${esc2(t.t.replace(/_/g, ' '))}<small>${t.n}</small></button>`).join('')}</div>` : ''}
     <div class="skr"><select id="skF"><option value="">全部動作</option>${(SK.fxs || []).map(([k, n]) => `<option value="${k}" ${k === SK.fx ? 'selected' : ''}>${n}</option>`).join('')}</select><select id="skO"><option value="score" ${SK.order === 'score' ? 'selected' : ''}>熱門的在前</option><option value="new" ${SK.order === 'new' ? 'selected' : ''}>新的在前</option></select></div>
-    ${SK.err ? `<p class="warn">${esc2(SK.err)}</p>` : ''}${SK.items.length ? `<div class="skg">${SK.items.map(x => `<button data-ski="${x.id}" title="${esc2(x.tags.slice(0, 14).join(' '))}"><i><img src="${esc2(x.th)}" loading="lazy" referrerpolicy="no-referrer"></i><small>${skSize(x)}</small></button>`).join('')}</div>` : SK.busy ? '' : SK.done && !SK.err ? '<p class="phint">沒有找到，換個作品名或動作試試。</p>' : ''}
+    ${SK.err ? `<p class="warn">${esc2(SK.err)}</p>` : ''}${SK.items.length ? `<div class="skg">${SK.items.map(x => `<button data-ski="${x.id}" title="${esc2(x.tags.slice(0, 14).join(' '))}"><i><img src="${esc2(x.th)}" loading="lazy" referrerpolicy="no-referrer"></i><small>${skSize(x)}</small></button>`).join('')}</div>` : SK.busy ? '' : SK.done && !SK.err ? `<p class="phint">${SK.name && !SK.fx ? '名稱查到了，但網站上沒有這部的片段。' : '沒有找到，換個作品名或動作試試。'}</p>` : ''}
     ${SK.busy ? '<p class="phint"><i class="spn"></i> 搜尋中…</p>' : SK.more ? '<button data-sk="more" style="width:100%;margin-top:12px">看更多</button>' : ''}
     <p class="phint" style="margin-top:14px">來源是 Sakugabooru。片段的版權屬於動畫公司，放進公開影片可能被認領收益或下架。建議只用幾秒、搭配講解。</p>`}`; });
 }
+const skName = n => `<p class="skn"><b>${esc2(n.en || n.ro || n.ja)}</b><span>${esc2([n.en ? n.ro : '', n.ja].filter((x, i, a) => x && x !== (n.en || n.ro || n.ja) && a.indexOf(x) === i).join('　'))}</span><button data-sk="ncopy" title="複製英文名">複製</button></p>`;
+async function skGetName(q) { SK.name = null; if (!/[\u3040-\u30ff\u3400-\u9fff]/.test(q)) return; const r = await post2('/api/anime_name', { q }).catch(() => null); if (r && r.name && SK.asked === q) { SK.name = r.name; skDraw(); } }
 const skLibHtml = L => `${L.length ? `<div class="skg">${L.map(x => `<div data-skl="${esc2(x.f)}"><i data-sk="see"><img src="/sakuga/thumb?f=${encodeURIComponent(x.f)}" loading="lazy"></i><small>${esc2(x.n)}　${x.dur ? x.dur.toFixed(1) + ' 秒' : ''}</small><p><button data-sk="cover">圖層</button><button data-sk="ins">插入</button><button data-sk="del" title="從素材庫刪除">刪除</button></p></div>`).join('')}</div>` : '<p class="phint">還沒有存過片段。到「搜尋」挑一支，存過的每支影片都能用。</p>'}
   ${SK.used && SK.used.length ? `<h4 class="grp">這支影片用到的</h4>${SK.used.map(x => `<div class="sku">${esc2(x.n)}${x.page ? `　<a href="${esc2(x.page)}" target="_blank" rel="noopener">來源</a>` : ''}</div>`).join('')}<button data-sk="copy" style="margin-top:8px">複製來源清單</button>` : ''}`;
 async function skFind(more) {
@@ -61,7 +63,7 @@ $('#assetsPane').addEventListener('click', async e => {
   const q = s => e.target.closest(s); if (!q('#skPane')) return; let b;
   if (b = q('[data-skv]')) { SK.view = b.dataset.skv; if (SK.view === 'lib') skLib(); return skDraw(); } if (b = q('[data-skt]')) { SK.tag = b.dataset.skt; return skFind(); } if (b = q('[data-ski]')) return skOpen(SK.items.find(x => x.id === +b.dataset.ski));
   if (!(b = q('[data-sk]'))) return; const a = b.dataset.sk, c = q('[data-skl]'), f = c && c.dataset.skl;
-  if (a === 'go') { SK.q = $('#skQ').value.trim(); SK.tag = ''; SK.tags = []; skFind(); } else if (a === 'more') skFind(true); else if (a === 'cover' || a === 'ins') { b.disabled = true; await skUse(f, a); }
+  if (a === 'go') { SK.q = $('#skQ').value.trim(); SK.tag = ''; SK.tags = []; SK.asked = SK.q; skGetName(SK.q); skFind(); } else if (a === 'ncopy') poCopy(SK.name.en || SK.name.ro || SK.name.ja, '英文名複製好了'); else if (a === 'more') skFind(true); else if (a === 'cover' || a === 'ins') { b.disabled = true; await skUse(f, a); }
   else if (a === 'see') { const i = b; i.innerHTML = `<video src="/sakuga/file?f=${encodeURIComponent(f)}" muted autoplay loop playsinline></video>`; i.removeAttribute('data-sk'); }
   else if (a === 'del') { if (!confirm(`從素材庫刪除「${f.replace(/\.mp4$/, '')}」？刪掉不能復原，已經放進影片的不受影響。`)) return; if (!aiErr(await post2('/api/sakuga_del', { f }))) skLib(); }
   else if (a === 'copy') { poCopy(SK.used.map(x => `${x.n}${x.src ? ' ' + x.src : ''}\n${x.page}`).join('\n\n'), '來源清單複製好了'); }

@@ -414,7 +414,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "sakuga.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "sakuga.py", "anime_name.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -1412,6 +1412,11 @@ class H(http.server.BaseHTTPRequestHandler):
             if q and isinstance(body.get("ans"), dict):
                 ST._write(qp, {**q, "ans": body["ans"], "done": bool(body.get("done"))})
             return self._json({"ok": True})
+        if path == "/api/anime_name":
+            try:
+                return self._json({"name": SK.official(str(body.get("q") or ""))})
+            except (RuntimeError, OSError) as e:
+                return self._json({"name": None, "error": str(e)})
         if path == "/api/sakuga_find":
             try:
                 t_, tg = str(body.get("tag") or ""), None

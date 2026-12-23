@@ -15,4 +15,5 @@ config/ai_tools.json
 config/claude*.json
 config/post.json
 config/dj_index.json
+config/anime_names.json
 config/learned_rules.json
