@@ -131,7 +131,7 @@ def save_settings(work, patch):
 def options():
     import beauty
     return {"looks": {**{k: {"n": v[0], "c": v[1], "d": v[2]} for k, v in color.LOOKS.items()}, **{k: {"n": n, "c": "mine", "d": ""} for k, n in color.user_luts().items()}},
-            "cats": color.CATS, "beauty": {k: {"n": v[0], "v": v[1]} for k, v in beauty.PRESETS.items()},
+            "cats": color.CATS, "beauty": {k: {"n": v[0], "v": v[1]} for k, v in beauty.PRESETS.items()}, "beautyK": {k: {"n": v[0], "c": v[1], "lo": v[2]} for k, v in beauty.KEYS.items()}, "beautyC": beauty.COLORS,
             "voices": {k: v[0] for k, v in VOICES.items()},
             "bgm_vols": {k: v[0] for k, v in BGM_LUFS.items()},
             "punches": {k: {"n": v[0], "z": v[1]} for k, v in PUNCH.items()},

@@ -388,7 +388,7 @@ def main():
     body_h = (H if short.get("frame") != "blur" else W) if reframe else short_side      # 橫式裁成直式要用高的那邊，畫質才夠
     post = None
     if beauty.active(studio["beauty"]):
-        print("  美顏：" + "、".join(f"{beauty.KEYS[k]} {v}" for k, v in studio["beauty"].items() if v), flush=True)
+        print("  美顏：" + "、".join(f"{v[0]} {studio['beauty'][k]}" for k, v in beauty.KEYS.items() if studio["beauty"][k]), flush=True)
         post = lambda files, enc: beauty.render(files, spans, clips, work, studio["beauty"], enc, lambda m: print(m, flush=True))  # noqa: E731
     body = R.render(spans, clips, work, work, post=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18)
 

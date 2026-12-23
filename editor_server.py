@@ -463,7 +463,7 @@ FACE = {"running": False, "pct": 0, "err": ""}
 
 
 def face_state():
-    return {**FACE, "ready": bool(fresh("beauty").load(WORK))}
+    return {**FACE, "ready": bool(fresh("beauty").load(WORK, False))}
 
 
 def run_faces():
@@ -925,7 +925,7 @@ class H(http.server.BaseHTTPRequestHandler):
         elif path == "/api/look_tips":
             try:
                 CO, ST = fresh("color"), fresh("studio")
-                fc = fresh("beauty").load(WORK)
+                fc = fresh("beauty").load(WORK, False)
                 sp = ST.context(JOB)["spans"]
                 off = (ST._read(os.path.join(WORK, "proxy.json"), {}) or {}).get("offsets") or [0] * 99
                 sp = sp[::max(1, len(sp) // 8)][:9]
@@ -936,6 +936,11 @@ class H(http.server.BaseHTTPRequestHandler):
                 self._json({"err": str(e)[:200]})
         elif path == "/api/faces":
             self._json(face_state())
+        elif path == "/facebin":
+            fp = os.path.join(WORK, "faces.bin")
+            if not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, "application/octet-stream")
         elif path == "/facedata":
             fp = os.path.join(WORK, "faces.json")
             if not os.path.isfile(fp):

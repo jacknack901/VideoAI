@@ -1,6 +1,8 @@
-"""美顏：在本機追蹤臉（track，記在 work\\faces.json），輸出時逐格處理（render）。不用 AI 用量。
-預覽在 editor/fx.js 用顯示卡即時算，公式和這裡的 paint 一樣，改一邊要改另一邊。
-臉的座標以畫面高度為 1；S 是兩眼距離和眼睛到嘴巴距離取大的，所有範圍都用 S 的倍數，遠近都一樣。
+"""美顏：在本機追蹤臉（track，記在 work\\faces.json 和 faces.bin），輸出時逐格處理（render）。不用 AI 用量。
+臉用 478 點的網格（fx\\facemesh.onnx，Google MediaPipe，Apache 2.0），一秒 30 次；先由 fx\\yunet.onnx 找到臉在哪（OpenCV Zoo，MIT）。
+預覽在 editor/fx.js 用顯示卡即時算，這裡的 MASKS、brushes、shade 和那邊的 masks、brushes、face shader 是同一套公式，改一邊要改另一邊。
+座標以畫面高度為 1；S 是兩眼距離和眼睛到嘴巴距離取大的，所有範圍都用 S 的倍數，遠近都一樣。
+臉的座標 (X,Y)：兩眼中間是 (0,0)，嘴巴大約 (0,1)，下巴大約 (0,1.9)，額頭頂大約 (0,-1)。
 """
 import hashlib
 import json
@@ -13,27 +15,65 @@ import numpy as np
 
 import studio as ST
 
-MODEL = os.path.join(ST.BASE, "fx", "yunet.onnx")          # OpenCV Zoo 的 YuNet（MIT 授權）
-VER, FPS, Q = 2, 10, 256
-KEYS = {"smooth": "磨皮", "white": "亮白", "rosy": "紅潤", "bright": "亮眼", "eye": "大眼", "slim": "瘦臉"}
-PRESETS = {"off": ("不用", {}), "soft": ("自然", dict(smooth=45, white=20, rosy=12, bright=15)), "cam": ("上鏡", dict(smooth=60, white=32, rosy=18, bright=28, eye=15, slim=22)),
-           "full": ("明顯", dict(smooth=85, white=50, rosy=28, bright=45, eye=35, slim=45))}
+MODEL = os.path.join(ST.BASE, "fx", "yunet.onnx")
+MESH = os.path.join(ST.BASE, "fx", "facemesh.onnx")
+VER, FPS, Q, UNIT = 4, 30, 256, 8000                            # UNIT：座標存成整數，畫面高度 = 8000
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# 代號: (名稱, 分類, 最小值)。最小值 -100 的是可以往兩邊調的
+KEYS = {"smooth": ("磨皮", "skin", 0), "even": ("勻膚淡斑", "skin", 0), "white": ("亮白", "skin", 0), "rosy": ("紅潤", "skin", 0), "bag": ("去黑眼圈", "skin", 0), "fold": ("去法令紋", "skin", 0),
+        "matte": ("去油光", "skin", 0), "teeth": ("白牙", "skin", 0), "bright": ("亮眼", "skin", 0), "sharp": ("五官清晰", "skin", 0),
+        "slim": ("瘦臉", "shape", 0), "small": ("小臉", "shape", 0), "vface": ("V 臉", "shape", 0), "jaw": ("下頜骨", "shape", 0), "cheek": ("顴骨", "shape", 0), "chin": ("下巴長短", "shape", -100), "fore": ("額頭高低", "shape", -100),
+        "eye": ("大眼", "shape", 0), "eyed": ("眼距", "shape", -100), "nose": ("瘦鼻", "shape", 0), "nlen": ("鼻子長短", "shape", -100), "mouth": ("嘴巴大小", "shape", -100), "lipt": ("嘴唇厚薄", "shape", -100), "smile": ("微笑", "shape", 0), "browh": ("眉毛高低", "shape", -100),
+        "lip": ("口紅", "make", 0), "blush": ("腮紅", "make", 0), "shadow": ("眼影", "make", 0), "liner": ("眼線", "make", 0), "brow": ("眉毛加深", "make", 0), "contour": ("修容立體", "make", 0)}
+COLORS = {"lip": {"nude": ("裸粉", "#c77a6e"), "rose": ("玫瑰", "#c4475a"), "red": ("正紅", "#b5161f"), "coral": ("珊瑚", "#e0644e"), "brick": ("磚紅", "#94382f"), "berry": ("莓果", "#8e2347")},
+          "blush": {"pink": ("粉嫩", "#ee8d98"), "peach": ("蜜桃", "#f09a78"), "rosewood": ("玫瑰木", "#c9736f")},
+          "shadow": {"earth": ("大地", "#8a5a44"), "rosebrown": ("玫瑰棕", "#a25f60"), "plum": ("梅子", "#6e4560"), "gold": ("金棕", "#a9783f")}}
+PRESETS = {"off": ("不用", {}),
+           "soft": ("自然", dict(smooth=45, even=30, white=18, rosy=10, bag=35, fold=20, matte=20, teeth=20, bright=20, sharp=15)),
+           "cam": ("上鏡", dict(smooth=60, even=45, white=30, rosy=16, bag=55, fold=40, matte=35, teeth=35, bright=35, sharp=25, slim=25, vface=15, eye=15, nose=15)),
+           "full": ("明顯", dict(smooth=85, even=70, white=48, rosy=24, bag=80, fold=70, matte=50, teeth=55, bright=55, sharp=35, slim=45, small=20, vface=35, eye=38, nose=35)),
+           "man": ("男生清爽", dict(smooth=40, even=45, white=12, bag=60, fold=35, matte=50, teeth=30, bright=25, sharp=40, slim=15, jaw=15, brow=30, contour=25)),
+           "sweet": ("女生甜美", dict(smooth=65, even=50, white=38, rosy=14, bag=60, fold=45, matte=25, teeth=40, bright=45, sharp=25, slim=30, vface=25, eye=28, nose=22, lip=45, lipC="coral", blush=45, blushC="pink", shadow=20, shadowC="rosebrown", liner=25)),
+           "chic": ("氣質淡妝", dict(smooth=60, even=50, white=26, rosy=8, bag=60, fold=45, matte=40, teeth=35, bright=35, sharp=30, slim=25, vface=20, eye=15, nose=20, lip=50, lipC="rose", blush=28, blushC="rosewood", shadow=35, shadowC="earth", liner=40, brow=30, contour=35))}
 
 
 def clean(b):
     b = b if isinstance(b, dict) else {}
     out = {}
-    for k in KEYS:
+    for k, (_, _, lo) in KEYS.items():
         try:
-            out[k] = max(0, min(100, int(round(float(b.get(k, 0))))))
+            out[k] = max(lo, min(100, int(round(float(b.get(k, 0))))))
         except (TypeError, ValueError):
             out[k] = 0
+    for k, c in COLORS.items():
+        out[k + "C"] = b.get(k + "C") if b.get(k + "C") in c else next(iter(c))
+    out["who"] = "main" if b.get("who") == "main" else "all"
     return out
 
 
 def active(b):
-    return any(clean(b).values())
+    b = clean(b)
+    return any(b[k] for k in KEYS)
+
+
+# ------------------------------------------------------------------ 臉上的點（MediaPipe 編號）。左右是以畫面看的
+PTS = {
+    "oval": [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109],
+    "lipo": [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185],
+    "lipi": [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191],
+    "eyl": [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246], "eyr": [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466],
+    "brl": [46, 53, 52, 65, 55, 107, 66, 105, 63, 70], "brr": [276, 283, 282, 295, 285, 336, 296, 334, 293, 300],
+    "unl": [31, 228, 229, 230, 231, 232, 233], "unr": [261, 448, 449, 450, 451, 452, 453],
+    "upl": [113, 225, 224, 223, 222, 221, 189], "upr": [342, 445, 444, 443, 442, 441, 413],
+    "fol": [129, 203, 206, 216], "for": [358, 423, 426, 436],
+    "chl": [50, 116, 205], "chr": [280, 345, 425], "bridge": [168, 6, 197, 195, 5, 4], "alar": [129, 358, 64, 294], "irl": [468, 469, 470, 471, 472], "irr": [473, 474, 475, 476, 477]}
+USED = sorted({i for v in PTS.values() for i in v})
+IX = {k: [USED.index(i) for i in v] for k, v in PTS.items()}
+LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 185, 40, 39, 37, 0, 267, 269, 270, 409, 78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 191, 80, 81, 82, 13, 312, 311, 310, 415]
+EYE1 = [33, 7, 163, 144, 145, 153, 154, 155, 133, 246, 161, 160, 159, 158, 157, 173, 130, 25, 110, 24, 23, 22, 26, 112, 243, 247, 30, 29, 27, 28, 56, 190, 226, 31, 228, 229, 230, 231, 232, 233, 244, 113, 225, 224, 223, 222, 221, 189,
+        35, 124, 46, 53, 52, 65, 143, 111, 117, 118, 119, 120, 121, 128, 245, 156, 70, 63, 105, 66, 107, 55, 193]
+EYE2 = [263, 249, 390, 373, 374, 380, 381, 382, 362, 466, 388, 387, 386, 385, 384, 398, 359, 255, 339, 254, 253, 252, 256, 341, 463, 467, 260, 259, 257, 258, 286, 414, 446, 261, 448, 449, 450, 451, 452, 453, 464, 342, 445, 444, 443, 442, 441, 413,
+        265, 353, 276, 283, 282, 295, 372, 340, 346, 347, 348, 349, 350, 357, 465, 383, 300, 293, 334, 296, 336, 285, 417]
 
 
 # ------------------------------------------------------------------ 追蹤
@@ -43,38 +83,80 @@ def detector(w, h):
     return cv2.FaceDetectorYN.create("onnx", m, np.empty(0, np.uint8), (w, h), .7, .3, 20)
 
 
-def faces_in(det, im):
-    """→ [[兩眼 x1 y1 x2 y2, 嘴巴 x y, 膚色 r g b]]，座標以高度為 1"""
+class Mesh:
+    def __init__(self):
+        import onnxruntime as ort
+        o = ort.SessionOptions()
+        o.intra_op_num_threads = max(2, min(6, (os.cpu_count() or 4) // 2))
+        o.log_severity_level = 3
+        with open(MESH, "rb") as f:
+            self.s = ort.InferenceSession(f.read(), o, providers=["CPUExecutionProvider"])
+        self.i, self.o = self.s.get_inputs()[0].name, [x.name for x in self.s.get_outputs()]
+
+    def __call__(self, im, c, a, size):
+        """im bgr；c 中心、a 轉幾弧度、size 範圍邊長（像素）→ (478 個點, 是臉的把握)"""
+        import cv2
+        R = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]]) * 192 / size
+        M = np.hstack([R, (96 - R @ c)[:, None]])
+        x = cv2.warpAffine(im, M, (192, 192), flags=cv2.INTER_LINEAR if size > 150 else cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+        r = dict(zip(self.o, self.s.run(None, {self.i: x[None, :, :, ::-1].astype(np.float32) / 255})))
+        p = np.zeros((478, 2))
+        p[:468] = r["output_mesh_identity"].reshape(-1, 3)[:, :2]
+        p[LIPS] = r["output_lips"].reshape(-1, 2)[:40]
+        p[EYE1], p[EYE2] = r["output_left_eye"].reshape(-1, 2), r["output_right_eye"].reshape(-1, 2)
+        p[468:473], p[473:478] = r["output_left_iris"].reshape(-1, 2), r["output_right_iris"].reshape(-1, 2)
+        mi = np.linalg.inv(R)
+        return (p - M[:, 2]) @ mi.T, float(1 / (1 + np.exp(-r["conv_faceflag"].ravel()[0])))
+
+
+def roi(p):
+    """下一格要看的範圍：照這一格的臉"""
+    e = p[263] - p[33]
+    b = p[:468]
+    return (b.max(0) + b.min(0)) / 2, float(np.arctan2(e[1], e[0])), 1.5 * float(max(np.ptp(b[:, 0]), np.ptp(b[:, 1])))
+
+
+def tone(im, p):
+    """膚色：兩頰和鼻子附近的中間值；不像膚色（公仔、海報、藍光）回傳 None"""
     h, w = im.shape[:2]
-    _, r = det.detect(im)
-    out = []
-    for f in r if r is not None else []:
-        p = f[4:14].reshape(5, 2)
-        e = p[:2][np.argsort(p[:2, 0])]
-        m = p[3:5].mean(0)
-        ec = e.mean(0)
-        S = max(np.linalg.norm(e[1] - e[0]), np.linalg.norm(m - ec))
-        if S < 5 or f[14] < .7:
-            continue
-        c = ec + (m - ec) * .45                             # 兩頰和鼻子附近取膚色
-        x0, x1, y0, y1 = int(max(0, c[0] - .6 * S)), int(min(w, c[0] + .6 * S)), int(max(0, c[1] - .22 * S)), int(min(h, c[1] + .3 * S))
-        q = im[y0:y1, x0:x1].reshape(-1, 3)
-        if len(q) < 12:
-            continue
-        s = np.median(q, 0)[::-1] / 255
-        if not (s[0] > s[2] - .02 and s[0] > .15):           # 不是膚色（公仔、海報、藍光）就不處理
-            continue
-        out.append([*(e / h).ravel(), *(m / h), *s])
-    return out
+    S = np.hypot(*(p[263] - p[33])) * .7
+    q = []
+    for c in (p[50], p[280], p[5], p[151]):
+        x0, y0 = int(max(0, c[0] - .16 * S)), int(max(0, c[1] - .12 * S))
+        z = im[y0:int(min(h, c[1] + .12 * S)) + 1, x0:int(min(w, c[0] + .16 * S)) + 1].reshape(-1, 3)
+        if len(z):
+            q.append(z)
+    if not q:
+        return None
+    s = np.median(np.concatenate(q), 0)[::-1] / 255
+    return s if s[0] > s[2] - .02 and s[0] > .12 else None
 
 
-def size(f):
-    ec = (np.array(f[:2]) + f[2:4]) / 2
-    return max(np.hypot(f[2] - f[0], f[3] - f[1]), np.linalg.norm(np.array(f[4:6]) - ec))
+def turn(p):
+    """臉轉多側：1 正面，0 幾乎全側"""
+    a, b = np.hypot(*(p[1] - p[234])), np.hypot(*(p[1] - p[454]))
+    return float(np.clip((min(a, b) / max(a, b, 1e-6) - .1) / .15, 0, 1))
+
+
+def steady(P):
+    """去抖動：不動的時候多平均一點，動得快就跟緊。P (n,k,2)"""
+    n = len(P)
+
+    def g(sig):
+        r = max(1, int(sig * 3))
+        k = np.exp(-.5 * (np.arange(-r, r + 1) / sig) ** 2)
+        k /= k.sum()
+        z = np.pad(P, ((r, r), (0, 0), (0, 0)), "edge")
+        return sum(z[i:i + n] * k[i] for i in range(2 * r + 1))
+    a, b = g(3.0), g(.75)
+    S = np.hypot(*(P[:, IX["eyr"]].mean(1) - P[:, IX["eyl"]].mean(1)).T)[:, None, None] + 1e-6
+    w = np.clip(np.linalg.norm(a - b, axis=2, keepdims=True) / S / .02, 0, 1)
+    return (a + (b - a) * w).astype(np.float32)
 
 
 def track(work, clips, say=lambda p: None):
-    """整支影片每秒看 10 次 → {v, fps, total, tracks:[{s 第幾格開始, d:[[9 個數字]…]}]}，時間是工作用影片（proxy）的時間"""
+    """整支影片每秒看 30 次。時間是工作用影片（proxy）的時間"""
+    import cv2
     pj = ST._read(os.path.join(work, "proxy.json"), {})
     px = os.path.join(work, "proxy.mp4")
     if isinstance(pj, dict) and pj.get("total") and os.path.exists(px):
@@ -87,169 +169,377 @@ def track(work, clips, say=lambda p: None):
             offs.append(total)
             total += c["duration"]
     v0 = clips[0]
-    W, H = (640, 360) if v0["w"] >= v0["h"] else (360, 640)
-    live, done = [], []
+    k = min(1, 960 / max(v0["w"], v0["h"]))
+    W, H = round(v0["w"] * k / 2) * 2, round(v0["h"] * k / 2) * 2
+    dw, dh = (640, 360) if W >= H else (360, 640)
+    net, live, done = Mesh(), [], []
     cuts = {int(round(o * FPS)) for o in offs}
     for src, off in srcs:
-        pr = subprocess.Popen([ST.FF, "-v", "error", "-i", src, "-an", "-vf", f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=disable,format=bgr24", "-f", "rawvideo", "-"],
-                              stdout=subprocess.PIPE, creationflags=NOWIN)
-        det, i = detector(W, H), int(round(off * FPS))
+        pr = subprocess.Popen([ST.FF, "-v", "error", "-i", src, "-an", "-vf", f"fps={FPS},scale={W}:{H},format=bgr24", "-f", "rawvideo", "-"], stdout=subprocess.PIPE, creationflags=NOWIN, bufsize=W * H * 6)
+        det, i = detector(dw, dh), int(round(off * FPS))
         while True:
             b = pr.stdout.read(W * H * 3)
             if len(b) < W * H * 3:
                 break
+            im = np.frombuffer(b, np.uint8).reshape(H, W, 3)
             if i in cuts:
                 done += live
                 live = []
-            left = faces_in(det, np.frombuffer(b, np.uint8).reshape(H, W, 3))
-            for t in live:
-                if not left:
-                    break
-                a = t["d"][-1]
-                dd = [np.hypot((a[0] + a[2] - f[0] - f[2]) / 2, (a[1] + a[3] - f[1] - f[3]) / 2) / size(a) + 1.5 * abs(np.log(size(f) / size(a))) for f in left]
-                k = int(np.argmin(dd))
-                gap = i - t["e"]
-                if dd[k] < 1.0 + .25 * gap:
-                    f = left.pop(k)
-                    for g in range(1, gap):                 # 漏掉的幾格補起來
-                        t["d"].append([x + (y - x) * g / gap for x, y in zip(a, f)])
-                    t["d"].append(f)
-                    t["e"] = i
-            live += [{"s": i, "e": i, "d": [f]} for f in left]
-            done += [t for t in live if i - t["e"] > 6]
-            live = [t for t in live if i - t["e"] <= 6]
+            keep = []
+            for t in live:                                  # 已經跟到的臉：從上一格的位置接著看
+                p, f = net(im, *roi(t["l"]))
+                a0, a1 = roi(t["l"]), roi(p)
+                if f > .5 and np.hypot(*(a1[0] - a0[0])) < .6 * a0[2] and .6 < a1[2] / a0[2] < 1.6:
+                    t["l"] = p
+                    t["p"].append(p[USED].astype(np.float32) / H)
+                    s = tone(im, p) if i % 6 == 0 else None
+                    t["c"].append(s if s is not None else t["c"][-1])
+                    t["w"].append(turn(p) * min(1, (f - .5) * 4))
+                    keep.append(t)
+                else:
+                    done.append(t)
+            live = keep
+            if i % 6 == 0:                                  # 一秒找 5 次有沒有新的臉
+                _, r = det.detect(cv2.resize(im, (dw, dh), interpolation=cv2.INTER_AREA))
+                for q in r if r is not None else []:
+                    x, y, bw, bh = q[:4] * np.tile([W / dw, H / dh], 2)
+                    c = np.array([x + bw / 2, y + bh / 2])
+                    if bw < 24 or any(np.hypot(*(c - roi(t["l"])[0])) < .5 * roi(t["l"])[2] / 1.5 for t in live):
+                        continue
+                    e = q[4:8].reshape(2, 2) * [W / dw, H / dh]
+                    e = e[np.argsort(e[:, 0])]
+                    p, f = net(im, c, float(np.arctan2(*(e[1] - e[0])[::-1])), 1.5 * max(bw, bh))
+                    if f > .5:
+                        p, f = net(im, *roi(p))
+                    s = tone(im, p) if f > .7 else None
+                    if s is not None:
+                        live.append({"s": i, "l": p, "p": [p[USED].astype(np.float32) / H], "c": [s], "w": [turn(p)]})
             i += 1
-            if i % 50 == 0:
+            if i % 60 == 0:
                 say(min(.99, i / FPS / max(1, total)))
         pr.wait()
     done += live
-    done = [t for t in done if len(t["d"]) >= 6]
-    big = np.percentile(np.concatenate([[size(f) for f in t["d"]] for t in done]), 85) if done else 0
-    out = []
-    g = np.array([.06, .24, .4, .24, .06])
-    for t in sorted(done, key=lambda t: t["s"]):
-        d = np.array(t["d"])
-        if np.median([size(f) for f in d]) < max(.02, big * .4):          # 背景的海報、公仔
+    done = [t for t in done if len(t["p"]) >= FPS // 2]
+    sz = [float(np.median(np.hypot(*(np.array(t["p"])[:, IX["eyr"][0]] - np.array(t["p"])[:, IX["eyl"][0]]).T))) for t in done]
+    big = np.percentile(np.repeat(sz, [len(t["p"]) for t in done]), 85) if done else 0
+    out, blob, at_ = [], [], 0
+    for t, z in sorted(zip(done, sz), key=lambda x: x[0]["s"]):
+        if z < max(.03, big * .4):                          # 背景的海報、公仔
             continue
-        p = np.pad(d, ((2, 2), (0, 0)), "edge")
-        d = sum(p[k:len(p) - 4 + k] * g[k] for k in range(5))             # 抖動去掉
-        n = min(15, len(d))                                                # 膚色變化要慢
-        q = np.pad(d[:, 6:], ((n, n), (0, 0)), "edge")
+        P = steady(np.array(t["p"]))
+        n = len(P)
+        r = min(45, n)
+        q = np.pad(np.array(t["c"]), ((r, r), (0, 0)), "edge")
         cs = np.cumsum(np.vstack([np.zeros(3), q]), 0)
-        d[:, 6:] = ((cs[2 * n + 1:] - cs[:-2 * n - 1]) / (2 * n + 1))[:len(d)]
-        out.append({"s": t["s"], "d": np.round(d, 4).tolist()})
-    r = {"v": VER, "fps": FPS, "total": round(total, 2), "tracks": out}
-    tmp = os.path.join(work, "faces.json.tmp")
-    with open(tmp, "w") as f:
-        json.dump(r, f, separators=(",", ":"))
-    os.replace(tmp, os.path.join(work, "faces.json"))
+        C = ((cs[2 * r + 1:] - cs[:-2 * r - 1]) / (2 * r + 1))[:n]          # 膚色變化要慢
+        w = np.convolve(np.pad(np.array(t["w"]), 4, "edge"), np.ones(9) / 9, "valid")
+        d = np.concatenate([(P.reshape(n, -1) * UNIT), C * UNIT, w[:, None] * UNIT], 1)
+        blob.append(np.clip(np.round(d), -32000, 32000).astype("<i2"))
+        out.append({"s": t["s"], "n": n, "o": at_, "z": round(z, 4)})
+        at_ += n
+    B = os.path.join(work, "faces.bin")
+    with open(B + ".tmp", "wb") as f:
+        for d in blob:
+            f.write(d.tobytes())
+    os.replace(B + ".tmp", B)
+    r = {"v": VER, "fps": FPS, "unit": UNIT, "k": len(USED), "ix": IX, "total": round(total, 2), "tracks": out, "id": hashlib.md5(b"".join(d.tobytes() for d in blob)).hexdigest()[:12]}
+    ST._write(os.path.join(work, "faces.json"), r)
+    return load(work)
+
+
+def load(work, data=True):
+    r = ST._read(os.path.join(work, "faces.json"), {})
+    if r.get("v") != VER or not os.path.exists(os.path.join(work, "faces.bin")):
+        return None
+    if data:
+        d = np.fromfile(os.path.join(work, "faces.bin"), "<i2").reshape(-1, r["k"] * 2 + 4)
+        for t in r["tracks"]:
+            t["d"] = d[t["o"]:t["o"] + t["n"]]
     return r
 
 
-def load(work):
-    r = ST._read(os.path.join(work, "faces.json"), {})
-    return r if r.get("v") == VER else None
-
-
-def at(tracks, t):
-    """這一刻的臉 → [(9 個數字, 淡入淡出 0~1)]"""
+def at(tracks, t, who="all"):
+    """這一刻的臉 → [(點 (k,2), 膚色, 強度 0~1)]"""
     x, out = t * FPS, []
     for k in tracks:
-        n = len(k["d"])
+        n = k["n"]
         p = x - k["s"]
-        if p < -1 or p > n:
+        if p < -3 or p > n + 2:
             continue
-        w = min(1.0, (p + 1) / 2, (n - p) / 2)
         q = min(max(p, 0), n - 1)
-        i = min(int(q), n - 1)
-        a, b = k["d"][i], k["d"][min(i + 1, n - 1)]
-        if w > 0:
-            out.append(([u + (v - u) * (q - i) for u, v in zip(a, b)], w))
-    return out
+        i = int(q)
+        a, b = k["d"][i].astype(np.float32), k["d"][min(i + 1, n - 1)].astype(np.float32)
+        d = (a + (b - a) * (q - i)) / UNIT
+        w = float(d[-1]) * min(1.0, (p + 3) / 6, (n + 2 - p) / 6)
+        if w > .01:
+            out.append((d[:-4].reshape(-1, 2), d[-4:-1], w, k["z"]))
+    if who == "main" and len(out) > 1:
+        out = [max(out, key=lambda q: q[3])]
+    return [q[:3] for q in out]
 
 
 # ------------------------------------------------------------------ 處理一張臉（和 fx.js 一樣）
+W3 = np.array([.2126, .7152, .0722], np.float32)
+
+
 def sstep(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1)
     return t * t * (3 - 2 * t)
+
+
+def axes(p):
+    """→ 兩眼中間、S、往右的方向、往下的方向、兩眼中心"""
+    e1, e2, mo = p[IX["eyl"]].mean(0), p[IX["eyr"]].mean(0), (p[IX["lipo"][0]] + p[IX["lipo"][10]]) / 2
+    ec = (e1 + e2) / 2
+    v = mo - ec
+    S = max(float(np.hypot(*(e2 - e1))), float(np.hypot(*v)), 1e-6)
+    d = v / (float(np.hypot(*v)) + 1e-9)
+    return ec, S, np.array([d[1], -d[0]]), d, e1, e2
+
+
+def shapes(p, S, r, d):
+    """遮罩怎麼畫：[(名字, 種類, 點, 線寬或半徑, 模糊)]，單位都是 S。poly 兩個以上的輪廓是挖洞"""
+    g = lambda k: p[IX[k]]  # noqa: E731
+    lidl, lidr = g("eyl"), g("eyr")
+    dn = d * S
+    return {"face": ([("poly", [g("oval")])], .07), "lips": ([("poly", [g("lipo"), g("lipi")])], .018), "inner": ([("poly", [g("lipi")])], .012), "eyes": ([("poly", [lidl]), ("poly", [lidr])], .014),
+            "brows": ([("poly", [g("brl")]), ("poly", [g("brr")])], .03),
+            "under": ([("poly", [np.concatenate([lidl[1:8] + dn * .05, g("unl")[::-1] + dn * .04])]), ("poly", [np.concatenate([lidr[1:8] + dn * .05, g("unr")[::-1] + dn * .04])])], .05),
+            "folds": ([("line", g("fol"), .12), ("line", g("for"), .12)], .05),
+            "cheeks": ([("dot", g("chl").mean(0) - r * S * .04, .27), ("dot", g("chr").mean(0) + r * S * .04, .27)], .13),
+            "sides": ([("line", g("oval")[8:16], .3), ("line", g("oval")[21:29], .3)], .12), "light": ([("line", g("bridge"), .09), ("dot", g("unl")[1:4].mean(0) + dn * .14, .1), ("dot", g("unr")[1:4].mean(0) + dn * .14, .1)], .06),
+            "lids": ([("poly", [np.concatenate([lidl[[0, 15, 14, 13, 12, 11, 10, 9, 8]], g("upl")[::-1]])]), ("poly", [np.concatenate([lidr[[0, 15, 14, 13, 12, 11, 10, 9, 8]], g("upr")[::-1]])])], .045),
+            "lash": ([("line", lidl[[0, 15, 14, 13, 12, 11, 10, 9]], .03), ("line", lidr[[0, 15, 14, 13, 12, 11, 10, 9]], .03)], .01)}
+
+
+NEED = {"face": (), "lips": (), "inner": (), "eyes": (), "brows": (), "under": ("bag",), "folds": ("fold",), "cheeks": ("blush",), "sides": ("contour",), "light": ("contour",), "lids": ("shadow",), "lash": ("liner",)}
+
+
+def mask(sh, w, h, T, px):
+    """T：點 → 小圖座標；px：1 S 是幾個像素"""
+    import cv2
+    z = np.zeros((h, w), np.uint8)
+    f = lambda q: np.round((T(np.asarray(q)) - .5) * 16).astype(np.int32)  # noqa: E731
+    for s in sh[0]:
+        if s[0] == "poly":
+            cv2.fillPoly(z, [f(q) for q in s[1]], 255, cv2.LINE_AA, 4)
+        elif s[0] == "line":
+            cv2.polylines(z, [f(s[1])], False, 255, max(1, int(round(s[2] * px))), cv2.LINE_AA, 4)
+        else:
+            c = f(s[1])
+            cv2.circle(z, (int(c[0]), int(c[1])), int(s[2] * px * 16), 255, -1, cv2.LINE_AA, 4)
+    return cv2.GaussianBlur(z, (0, 0), max(.3, sh[1] * px)).astype(np.float32) * (1 / 255)
+
+
+def brushes(p, P, ec, S, r, d):
+    """美型：每個點要往哪裡推。→ 兩組 [(X, Y, 往右, 往下, 範圍)]，輪廓一組、五官一組，同一組重疊的地方取平均"""
+    k = {q: P[q] / 100 for q in KEYS}
+    lim = 1.5 / max(1.5, k["slim"] + k["small"] + k["vface"] + k["jaw"] + k["cheek"])         # 好幾項一起開很大時收斂一點，畫面才不會折到
+    for q in ("slim", "small", "vface", "jaw", "cheek"):
+        k[q] *= lim
+    L = lambda q: (float((q - ec) @ r / S), float((q - ec) @ d / S))  # noqa: E731
+    s = lambda a, b, x: float(sstep(a, b, x))  # noqa: E731
+    g = lambda x, c, w: float(np.exp(-((x - c) / w) ** 2))  # noqa: E731
+    out, mid = [], []
+    if any(k[q] for q in ("slim", "small", "vface", "jaw", "cheek", "chin", "fore")):
+        for q in p[IX["oval"]]:
+            X, Y = L(q)
+            vx = -X * (k["slim"] * .13 * s(-.4, .5, Y) + k["small"] * .08 + k["vface"] * .22 * s(.7, 1.4, Y) + k["jaw"] * .15 * g(Y, 1.2, .38) + k["cheek"] * .12 * g(Y, .4, .38))
+            vy = -(Y - .6) * k["small"] * .09 + k["chin"] * .17 * s(1.25, 1.8, Y) - k["fore"] * .17 * (1 - s(-.9, -.35, Y))
+            out.append((X + vx, Y + vy, vx, vy, .36))
+        for q in [p[i] for i in (IX["eyl"][0], IX["eyr"][0], IX["eyl"][8], IX["eyr"][8], IX["bridge"][5], IX["lipo"][0], IX["lipo"][10], IX["lipo"][5])]:      # 五官不要被拉走
+            X, Y = L(q)
+            vy = -(Y - .6) * k["small"] * .09
+            vx = -X * k["small"] * .09
+            out.append((X + vx, Y + vy, vx, vy, .3))
+    F = lambda i, vx, vy, w: mid.append((L(p[i])[0] + vx, L(p[i])[1] + vy, vx, vy, w))  # noqa: E731
+    if k["nose"] or k["nlen"]:
+        for i in IX["alar"]:
+            F(i, -(L(p[i])[0] - L(p[IX["bridge"][5]])[0]) * k["nose"] * .24, k["nlen"] * .05, .19)
+        F(IX["bridge"][5], 0, k["nlen"] * .09, .16)
+        F(IX["bridge"][2], 0, 0, .15)
+    if k["mouth"] or k["smile"] or k["lipt"]:
+        c = (L(p[IX["lipo"][0]])[0] + L(p[IX["lipo"][10]])[0]) / 2
+        for i in (IX["lipo"][0], IX["lipo"][10]):
+            X = L(p[i])[0] - c
+            F(i, X * (k["mouth"] * .2 + k["smile"] * .07), -k["smile"] * .11, .2)
+        F(IX["lipo"][15], 0, -k["lipt"] * .055 - k["mouth"] * .03, .13)
+        F(IX["lipo"][5], 0, k["lipt"] * .065 + k["mouth"] * .03, .15)
+    if k["eyed"]:
+        for a, b in (("eyl", -1), ("eyr", 1)):
+            X, Y = L(p[IX[a]].mean(0))
+            mid.append((X + b * k["eyed"] * .06, Y, b * k["eyed"] * .06, 0, .3))
+    if k["browh"]:
+        for a in ("brl", "brr"):
+            for i in (0, 2, 4):
+                F(IX[a][i], 0, -k["browh"] * .08, .17)
+        for a in ("eyl", "eyr"):
+            X, Y = L(p[IX[a]].mean(0))
+            mid.append((X, Y, 0, 0, .17))
+    return out, mid
+
+
+def push(X, Y, bs):
+    dx, dy, sw = np.zeros_like(X), np.zeros_like(X), np.zeros_like(X)
+    for a, b, vx, vy, w in bs:
+        e = np.exp(-((X - a) ** 2 + (Y - b) ** 2) / (w * w))
+        dx += e * vx
+        dy += e * vy
+        sw += e
+    sw = np.maximum(sw, 1)
+    return dx / sw, dy / sw
+
+
+def hexc(s):
+    return np.array([int(s[i:i + 2], 16) for i in (1, 3, 5)], np.float32) / 255
 
 
 def clip(z):
     return np.clip(z, 0, 1, out=z)
 
 
-def paint(im, x0, y0, H, f, w, P):
+def cbcr(c):
+    return -.1146 * c[..., 0] - .3854 * c[..., 1] + .5 * c[..., 2], .5 * c[..., 0] - .4542 * c[..., 1] - .0458 * c[..., 2]
+
+
+def shade(im, X, Y, M, m, A, B, L, sk, P, w, iris):
+    """顏色的部分。im：畫面；m：周圍平均；A、B：磨皮的係數；L：大範圍的膚色；M：遮罩"""
+    k = {q: P[q] / 100 for q in KEYS}
+    n = lambda q: q[..., None]  # noqa: E731
+    c0, c = im, im.copy()
+    ys = max(.05, float(sk @ W3))
+    (u, t), (u0, t0) = cbcr(m), map(float, cbcr(sk))
+    ym = m @ W3 / ys
+    d2 = (u - u0) ** 2 + (t - t0) ** 2
+    skin, loose = np.exp(-d2 / .0032) * sstep(.3, .62, ym), np.exp(-d2 / .008) * sstep(.18, .42, ym)
+    face = M["face"]
+    ex = np.clip(1 - M["eyes"] * 1.3 - M["brows"] * .85 - M["lips"] - M["inner"], 0, 1)
+    sm = face * skin * ex
+    D = L - m
+    if k["even"]:
+        c += n(sm * (k["even"] * .6)) * np.clip(D, -.12, .14)
+    if k["bag"]:
+        c += n(M["under"] * loose * (k["bag"] * .85)) * np.clip(D, -.02, .25)
+    if k["fold"]:
+        c += n(M["folds"] * loose * ex * (k["fold"] * .85)) * np.clip(D, 0, .22)
+    if k["smooth"]:
+        c += (A * c0 + B - c0) * n(sm * (k["smooth"] * .92))
+    if k["matte"]:
+        y = np.maximum(c @ W3, .01)
+        c *= n(1 - sm * (k["matte"] * .8) * np.maximum(0, y - (L @ W3 + .03)) / y)
+    if k["sharp"]:
+        c += (c0 - m) * n(face * (1 - sm * k["smooth"]) * (k["sharp"] * .7))
+    if k["white"] or k["rosy"]:
+        a, b = k["white"], k["rosy"]
+        wide = (1 - sstep(.7, 1.0, np.sqrt(X ** 2 + (Y - .5) ** 2) / 2.1)) * skin
+        clip(c)
+        c += n(wide) * np.array([.62 * a + .22 * b, .60 * a - .10 * b, .70 * a + .02 * b], np.float32) * c * (1 - c)
+    if k["bright"]:
+        ir = np.clip(sum(1 - sstep(q[2] * .85, q[2] * 1.15, np.sqrt((X - q[0]) ** 2 + (Y - q[1]) ** 2)) for q in iris), 0, 1)
+        e = M["eyes"] * k["bright"]
+        wh = e * (1 - ir)
+        y = n(c @ W3)
+        clip(c)
+        c += (y - c) * n(wh * .4) + n(wh * .55 + e * ir * .3) * c * (1 - c) + (c0 - m) * n(e * ir * .5)
+    if k["teeth"]:
+        y = c @ W3
+        g = M["inner"] * sstep(.3, .55, y / ys) * (1 - sstep(-.01, .04, cbcr(c)[1] - t0)) * k["teeth"]
+        clip(c)
+        c += (n(y) * np.array([1.0, 1.0, .99], np.float32) - c) * n(g * .65)
+        c += n(g * .5) * c * (1 - c)
+    if k["shadow"]:
+        c *= 1 - n(M["lids"] * (1 - M["eyes"]) * loose * (k["shadow"] * .75)) * (1 - hexc(COLORS["shadow"][P["shadowC"]][1]))
+    if k["liner"]:
+        c *= n(1 - M["lash"] * (k["liner"] * .8))
+    if k["brow"]:
+        c *= n(1 - M["brows"] * (1 - sstep(.6, .95, (c @ W3) / ys)) * (k["brow"] * .5))
+    if k["blush"]:
+        c *= 1 - n(M["cheeks"] * skin * face * (k["blush"] * .6)) * (1 - hexc(COLORS["blush"][P["blushC"]][1]))
+    if k["contour"]:
+        c *= 1 - n(M["sides"] * skin * face * (k["contour"] * .3)) * np.array([.75, 1, 1.12], np.float32)
+        c += n(M["light"] * skin * (k["contour"] * .4)) * c * (1 - c)
+    if k["lip"]:
+        y = c @ W3
+        g = M["lips"] * sstep(-.012, .03, cbcr(m)[1] - t0 + .3 * (ys - m @ W3)) * (k["lip"] * .7)
+        c += (hexc(COLORS["lip"][P["lipC"]][1]) * n(np.clip(.22 + .95 * y / (ys * .8), 0, 1.7)) - c) * n(g)
+    clip(c)
+    return c0 + (c - c0) * w if w < 1 else c
+
+
+def paint(im, x0, y0, H, f, P):
     """im：這張臉附近的畫面（float32 rgb 0~1），左上角在 (x0,y0)，H 是整張畫面高度。回傳處理好的"""
     import cv2
+    p, sk, w = f
     h_, w_ = im.shape[:2]
-    e1, e2, mo = np.array(f[0:2]) * H, np.array(f[2:4]) * H, np.array(f[4:6]) * H
-    ec = (e1 + e2) / 2
-    v = mo - ec
-    S = max(np.hypot(*(e2 - e1)), np.hypot(*v))
-    d = v / (np.hypot(*v) + 1e-6)
-    r = np.array([d[1], -d[0]])
-    eyes = [(float((c - ec) @ r / S), float((c - ec) @ d / S)) for c in (e1, e2)]
-    S, d, r, ec = float(S), d.tolist(), r.tolist(), ec.tolist()               # 用一般的數字，numpy 才會一直用 float32 算
-    k = min(Q, max(w_, h_))
-    lw, lh = max(8, round(w_ * k / max(w_, h_))), max(8, round(h_ * k / max(w_, h_)))
-    lo = cv2.resize(im, (lw, lh), interpolation=cv2.INTER_AREA)
-    gx, gy = np.meshgrid(x0 + (np.arange(lw, dtype=np.float32) + .5) * w_ / lw, y0 + (np.arange(lh, dtype=np.float32) + .5) * h_ / lh)
-    qx, qy = (gx - ec[0]) / S, (gy - ec[1]) / S
-    X, Y = qx * r[0] + qy * r[1], qx * d[0] + qy * d[1]                    # 臉的座標：兩眼中間是 0，嘴巴大約在 (0,1)
-    rad = max(1, int(round(.11 * S * lw / w_)))
-    bx = lambda z: cv2.blur(z, (2 * rad + 1, 2 * rad + 1), borderType=cv2.BORDER_REPLICATE)  # noqa: E731
-    m = bx(lo)
-    var = np.maximum(bx(lo * lo) - m * m, 0)
-    A = var / (var + .0045)
-    B = bx(m * (1 - A))
-    A = bx(A)
-    # 膚色遮罩：離這張臉的膚色越遠越不處理（頭髮、衣服、背景）
-    sk = np.array(f[6:9], np.float32)
-    cb = lambda c: (-.1146 * c[..., 0] - .3854 * c[..., 1] + .5 * c[..., 2], .5 * c[..., 0] - .4542 * c[..., 1] - .0458 * c[..., 2])  # noqa: E731
-    (u, t), (u0, t0) = cb(m), map(float, cb(sk))
-    ym, y0_ = m @ np.array([.2126, .7152, .0722], np.float32), float(sk @ [.2126, .7152, .0722])
-    skin = np.exp(-((u - u0) ** 2 + (t - t0) ** 2) / .0032) * sstep(.3, .62, ym / max(.05, y0_))
-    ell = np.sqrt((X / 1.25) ** 2 + ((Y - .4) / 1.6) ** 2)
-    m1 = 1 - sstep(.72, 1.05, ell)
-    m2 = 1 - sstep(.7, 1.0, np.sqrt(X ** 2 + (Y - .5) ** 2) / 2.1)
-    ex = [np.exp(-(((X - a) / .34) ** 2 + ((Y - b) / .2) ** 2)) for a, b in eyes]
-    lip = np.exp(-((X / .5) ** 2 + ((Y - 1) / .2) ** 2))
-    keep = np.clip(1 - 1.0 * (ex[0] + ex[1]) - .75 * lip, 0, 1)
-    ms, mw = m1 * skin * keep * (P["smooth"] / 100 * .92 * w), m2 * skin * w
-    me = np.clip(sum(np.exp(-(((X - a) / .2) ** 2 + ((Y - b) / .11) ** 2)) for a, b in eyes), 0, 1) * (P["bright"] / 100 * w)
-    big = lambda z: cv2.resize(z.astype(np.float32), (w_, h_), interpolation=cv2.INTER_LINEAR)  # noqa: E731
-    out = im                                                 # 係數在小圖算好再放大，大畫面只做乘加，4K 也快
-    if P["smooth"]:
-        ms = ms[..., None]
-        out = cv2.add(cv2.multiply(out, big(1 + ms * (A - 1))), big(ms * B))
-    a, b = P["white"] / 100, P["rosy"] / 100
-    g = np.array([.62 * a + .22 * b, .60 * a - .10 * b, .70 * a + .02 * b], np.float32)
-    if a or b or P["bright"]:
-        kk = big(mw[..., None] * g + me[..., None] * .7)
-        out = cv2.add(out, cv2.multiply(kk, cv2.subtract(out, cv2.multiply(out, out))))
-    if P["slim"] or P["eye"]:
-        dx, dy = np.zeros_like(X), np.zeros_like(X)
-        if P["slim"]:
-            t_ = np.clip(1 - (X / 1.9) ** 2 - ((Y - 1.0) / 1.6) ** 2, 0, 1)
-            dx += X * (P["slim"] / 100 * .17 * w) * t_ * t_ * sstep(.15, .95, np.abs(X)) * sstep(-.1, .9, Y)
+    p = p.astype(np.float64) * H
+    ec, S, r, d, e1, e2 = axes(p)
+    grid = lambda a, b: np.meshgrid(x0 + (np.arange(a, dtype=np.float32) + .5) * (w_ / a), y0 + (np.arange(b, dtype=np.float32) + .5) * (h_ / b))  # noqa: E731
+
+    def local(a, b):
+        gx, gy = grid(a, b)
+        qx, qy = (gx - float(ec[0])) * (1 / S), (gy - float(ec[1])) * (1 / S)
+        return qx * float(r[0]) + qy * float(r[1]), qx * float(d[0]) + qy * float(d[1])
+    out = im
+    if any(P[q] for q, v in KEYS.items() if v[1] != "shape"):
+        z = min(1, 512 / max(w_, h_))                           # 大臉在 512 格算好差多少，再加回原畫面，4K 也不會慢
+        ww, wh = max(8, round(w_ * z)), max(8, round(h_ * z))
+        wk = cv2.resize(im, (ww, wh), interpolation=cv2.INTER_AREA) if z < 1 else im
+        z = min(1, Q / max(w_, h_))
+        lw, lh = max(8, round(w_ * z)), max(8, round(h_ * z))
+        lo = cv2.resize(im, (lw, lh), interpolation=cv2.INTER_AREA)
+        px = S * lw / w_
+        bx = lambda q, k: cv2.blur(q, (2 * k + 1, 2 * k + 1), borderType=cv2.BORDER_REPLICATE)  # noqa: E731
+        rad = max(1, int(round(.11 * px)))
+        m = bx(lo, rad)
+        var = np.maximum(bx(lo * lo, rad) - m * m, 0)
+        A = var / (var + .0045)
+        B, A = bx(m * (1 - A), rad), bx(A, rad)
+        sk = sk.astype(np.float32)
+        T = lambda a, b: (lambda q: (q - [x0, y0]) * [a / w_, b / h_])  # noqa: E731
+        sh = shapes(p, S, r, d)
+        lm = {q: mask(sh[q], lw, lh, T(lw, lh), px) for q in ("face", "eyes", "brows", "lips", "inner")}
+        (u, t), (u0, t0) = cbcr(m), map(float, cbcr(sk))
+        g = np.exp(-((u - u0) ** 2 + (t - t0) ** 2) / .005) * sstep(.45, .8, m @ W3 / max(.05, float(sk @ W3))) * lm["face"] * np.clip(1 - lm["eyes"] - lm["brows"] - lm["lips"] - lm["inner"], 0, 1)
+        R2 = max(1, int(round(.3 * px)))
+        a, b = bx(bx(lo * g[..., None], R2), R2), bx(bx(g, R2), R2)
+        L = (a + sk * .02) / (b + .02)[..., None]
+        big = lambda q: cv2.resize(q, (ww, wh), interpolation=cv2.INTER_LINEAR) if (ww, wh) != (lw, lh) else q  # noqa: E731
+        M = {q: mask(sh[q], ww, wh, T(ww, wh), S * ww / w_) for q, v in NEED.items() if not v or P[v[0]]}
+        X, Y = local(ww, wh)
+        ir = []
+        for q in ("irl", "irr"):
+            c = p[IX[q]]
+            ir.append((float((c[0] - ec) @ r / S), float((c[0] - ec) @ d / S), float(np.hypot(*(c[1:] - c[0]).T).mean() / S)))
+        o = shade(wk, X, Y, M, big(m), big(A), big(B), big(L), sk, P, w, ir)
+        out = o if wk is im else im + cv2.resize(o - wk, (w_, h_), interpolation=cv2.INTER_LINEAR)
+    if any(P[q] for q, v in KEYS.items() if v[1] == "shape"):
+        z = min(1, 128 / max(w_, h_))
+        lw, lh = max(8, round(w_ * z)), max(8, round(h_ * z))
+        X, Y = local(lw, lh)
+        a, b = brushes(p, P, ec, S, r, d)
+        dx, dy = push(X, Y, a) if a else (np.zeros_like(X), np.zeros_like(X))
+        if b:
+            q = push(X, Y, b)
+            dx, dy = dx + q[0], dy + q[1]
         if P["eye"]:
-            for a, b in eyes:
-                z = np.clip(1 - ((X - a) ** 2 + (Y - b) ** 2) / .42 ** 2, 0, 1) ** 2 * (P["eye"] / 100 * .2 * w)
-                dx -= (X - a) * z
-                dy -= (Y - b) * z
-        mx, my = big((dx * r[0] + dy * d[0]) * S), big((dx * r[1] + dy * d[1]) * S)
+            for c in (e1, e2):
+                a, b = float((c - ec) @ r / S), float((c - ec) @ d / S)
+                z = np.clip(1 - ((X - a) ** 2 + (Y - b) ** 2) / .42 ** 2, 0, 1) ** 2 * (P["eye"] / 100 * .2)
+                dx, dy = dx + (X - a) * z, dy + (Y - b) * z
+        edge = (1 - sstep(.82, 1.0, np.sqrt(X ** 2 + (Y - .5) ** 2) / 2.1)) * (-S * w)          # 範圍邊緣一定不動，接縫才看不出來
+        dx, dy = dx * edge, dy * edge
+        up = lambda q: cv2.resize(q.astype(np.float32), (w_, h_), interpolation=cv2.INTER_LINEAR)  # noqa: E731
+        mx, my = up(dx * float(r[0]) + dy * float(d[0])), up(dx * float(r[1]) + dy * float(d[1]))
         mx += np.arange(w_, dtype=np.float32)
         my += np.arange(h_, dtype=np.float32)[:, None]
-        out = cv2.remap((clip(out) * 255 + .5).astype(np.uint8), mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE).astype(np.float32) * (1 / 255)
+        out = cv2.remap((clip(out.copy() if out is im else out) * 255 + .5).astype(np.uint8), mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE).astype(np.float32) * (1 / 255)
     return out
 
 
 def box(f, W, H):
     """這張臉要處理的範圍（像素，偶數）"""
-    ec = np.array([(f[0] + f[2]) / 2, (f[1] + f[3]) / 2]) * H
-    v = np.array(f[4:6]) * H - ec
-    S = max(np.hypot(f[2] - f[0], f[3] - f[1]) * H, np.hypot(*v))
-    c, R = ec + v / (np.hypot(*v) + 1e-6) * .5 * S, 2.15 * S
+    ec, S, _, d, _, _ = axes(f[0].astype(np.float64) * H)
+    c, R = ec + d * .5 * S, 2.15 * S
     e = lambda x, m: int(min(max(0, x), m)) // 2 * 2  # noqa: E731
     return e(c[0] - R, W), e(c[1] - R, H), e(c[0] + R + 1, W), e(c[1] + R + 1, H)
 
@@ -265,14 +555,14 @@ def frame(buf, W, H, faces, P):
     import cv2
     Yp = buf[:W * H].reshape(H, W)
     U, V = buf[W * H:W * H * 5 // 4].reshape(H // 2, W // 2), buf[W * H * 5 // 4:].reshape(H // 2, W // 2)
-    for f, w in faces:
+    for f in faces:
         a, b, c, d = box(f, W, H)
         if c - a < 24 or d - b < 24:
             continue
         sz = (c - a, d - b)
         yuv = cv2.merge([Yp[b:d, a:c], *[cv2.resize(p[b // 2:d // 2, a // 2:c // 2], sz, interpolation=cv2.INTER_LINEAR) for p in (U, V)]])
         im = clip(cv2.transform(yuv.astype(np.float32), TO_RGB))
-        o = cv2.transform(clip(paint(im, a, b, H, f, w, P)), TO_YUV)
+        o = cv2.transform(clip(paint(im, a, b, H, f, P)), TO_YUV)
         o = o.astype(np.uint8)                                  # 係數裡已經加了 0.5，等於四捨五入；範圍不會超過 16~240
         y, u, v = cv2.split(o)
         Yp[b:d, a:c] = y
@@ -301,7 +591,7 @@ def one(src, dst, t0, tracks, P, enc):
             buf = rd.stdout.read(n)
             if len(buf) < n:
                 break
-            fs = at(tracks, t0 + i / fps)
+            fs = at(tracks, t0 + i / fps, P["who"])
             if fs:
                 buf = np.frombuffer(bytearray(buf), np.uint8)
                 frame(buf, W, H, fs, P)
@@ -338,10 +628,10 @@ def render(files, spans, clips, work, beauty, enc, say=print):
     def go(x):
         f, (c, s, e) = x
         t0 = offs[c] + s
-        tr = [t for t in r["tracks"] if t["s"] / FPS < t0 + e - s + .2 and (t["s"] + len(t["d"])) / FPS > t0 - .2]
+        tr = [t for t in r["tracks"] if t["s"] / FPS < t0 + e - s + .2 and (t["s"] + t["n"]) / FPS > t0 - .2]
         if tr:
             st = os.stat(f)
-            k = hashlib.md5(repr((VER, P, os.path.basename(f), st.st_size, int(st.st_mtime), [(t["s"], len(t["d"]), t["d"][0]) for t in tr], enc)).encode()).hexdigest()[:16]
+            k = hashlib.md5(repr((VER, P, os.path.basename(f), st.st_size, int(st.st_mtime), r["id"], c, s, e, enc)).encode()).hexdigest()[:16]
             o = os.path.join(od, k + ".mp4")
             made.add(k + ".mp4")
             if not os.path.exists(o):

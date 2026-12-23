@@ -41,8 +41,8 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | dj.py | DJ 混音：study 抓拍子、重拍、調性、可重播的位置（記在 config\dj_index.json，改算法要把 VER 加 1），layout 排換歌點和變速，render 混成一條 work\mix\<代號>.m4a。預覽（/api/mix、/mixfile）和輸出（finish.py）都用這一條，代號由內容算出來，一樣就不重混 |
 | posts.py | 發佈文案：各平台的標題、內文、標籤、章節。字數和標籤上限在 PLAT，寫法在 RULES（平台改規定時改這裡）。結果在 work\post.json，固定內容在 config\post.json（依品牌）。介面在 ai.js 的 PO |
 | color.py | 調色：風格在 LOOKS（一行一種），每種算成 33 格色彩表。預覽（/lut）和輸出（work\_look.cube）用同一份。suggest 看畫面推薦，fix 自動校正，都不用 AI。使用者的 .cube 在素材庫\LUT，代號 u:檔名 |
-| beauty.py | 美顏：track 用 fx\yunet.onnx 找臉（記在 work\faces.json，改算法 VER 加 1），paint 處理一張臉，render 在切好的片段上逐格處理，結果留在 work\segs_face。程度在 PRESETS |
-| editor/fx.js | 調色和美顏的即時預覽（WebGL2，蓋在 #v 上的 #fx）和介面。美顏的 shader 和 beauty.paint 的公式要一起改 |
+| beauty.py | 美顏、美型、美妝：項目在 KEYS（分 skin、shape、make 三類，最小值 -100 的可以往兩邊調），顏色在 COLORS，一鍵在 PRESETS。track 用 fx\yunet.onnx 找臉、fx\facemesh.onnx 抓 478 點，一秒 30 次，記在 work\faces.json 和 faces.bin（改算法 VER 加 1）。shapes 是遮罩、brushes 是變形、shade 是顏色，render 逐格處理切好的片段，結果留在 work\segs_face |
+| editor/fx.js | 調色和美顏的即時預覽（WebGL2，蓋在 #v 上的 #fx）和介面。faceMasks、faceBrushes、face shader 對應 beauty.py 的 shapes、brushes、shade，公式要一起改 |
 | insert.py | 插入片段：迷因、動畫、圖片。上網抓、迷因庫、點子（do_ideas）、輸出（render_clip） |
 | cards.py | 特殊字卡（s_ 開頭）的畫法。新增樣式要同時改 cards.STYLES 和 index.html 的 STY_ZH |
 | pick.py | 長影片選片段：縮圖、鏡頭、波形、辨識說話內容、切片段 |
@@ -67,7 +67,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - edl_final.json：state（字的去留）、insert_after（句子順序）、extra（補回）、cuts（時間軸剪掉的範圍，最後才扣）、splits（切開的位置）、nocut。
 - corrections.json：改字，優先順序 memory < glossary < ai < manual。
 - subs.json：字幕行設定，_breaks 與 _joins 是手動斷行。
-- studio.json：look 風格、adj 微調（amt 是風格強度）、beauty 美顏六個數字（0~100）、punch、bgm…
+- studio.json：look 風格、adj 微調（amt 是風格強度）、beauty 美顏（項目見 beauty.KEYS，who 是 all 或 main）、punch、bgm…
 - marks.json：字卡、音效、標籤、片頭。placements.json：素材位置。
 - claude\out.txt：放進 Claude 的回答，剪輯器會自動讀出來等使用者按套用。claude\undo：每次套用前的備份，最多 10 步。
 - config\claude.json：選用的帳號與模型。config\claude_usage.json：用量紀錄。
