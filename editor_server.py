@@ -1556,6 +1556,7 @@ class H(http.server.BaseHTTPRequestHandler):
             PIPE["queue"][1:] = []
             if p and p.poll() is None:
                 kill_tree(p)
+                onejob.done(WORK)
                 for r_, _, fs_ in os.walk(os.path.join(PROJ, "output")):
                     for f_ in fs_:
                         if f_.startswith("_輸出中_"):

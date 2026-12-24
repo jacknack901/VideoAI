@@ -1062,7 +1062,7 @@ def render(spans, frames, sizes, fps, clips, work, beauty, enc, hw=(), say=print
                 c, s, _ = spans[i]
                 todo.append((frames[i], i, (clips[c]["path"], f, offs[c] + s, P, enc, dict(ss=s, n=frames[i], fps=fps, W=sizes[i][0], H=sizes[i][1], hw=[]))))
     ST._write(os.path.join(od, "_fit.json"), sorted(made))
-    go1 = max(2, min(12 if (os.cpu_count() or 4) >= 20 else 8, (os.cpu_count() or 4) - 2))
+    go1 = 4 if os.environ.get("VIDEOAI_CALM") else max(2, min(12 if (os.cpu_count() or 4) >= 20 else 8, (os.cpu_count() or 4) - 2))
     free = vram() if hw else 0
     dec = {}
     if os.environ.get("VIDEOAI_ROI") or enc[1] == "h264_nvenc" and free > 1300 * 2 + 1500:

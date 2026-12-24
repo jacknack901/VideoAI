@@ -3584,7 +3584,7 @@ $('#bPrev').onclick = () => jumpCut(-1); $('#bNext').onclick = () => jumpCut(1);
 // ---------- 輸出 ----------
 async function drawSpec() {
   const s = (await jget('/api/data')).spec, sel = (id, o, v) => `<select id="${id}">${Object.entries(o).sort((a, b) => (a[0] === 'auto') - (b[0] === 'auto')).map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-  $('#exSpec').innerHTML = `<span>畫質</span>${sel('exSz', s.sizes, s.size)}<span>格數</span>${sel('exFp', s.fpss, s.fps)}<small>每支影片都用這個設定</small>`;
+  $('#exSpec').innerHTML = `<span>畫質</span>${sel('exSz', s.sizes, s.size)}<span>格數</span>${sel('exFp', s.fpss, s.fps)}<label class="chk" title="電腦輸出到一半會當機、自己重開時打開"><input type="checkbox" id="exCalm" ${s.calm ? 'checked' : ''}> 放慢輸出（比較不會當機）</label><small>每支影片都用這個設定</small>`; $('#exCalm').onchange = e => post2('/api/out_spec', { calm: e.target.checked });
   const set = () => post2('/api/out_spec', { size: $('#exSz').value, fps: $('#exFp').value }); $('#exSz').onchange = $('#exFp').onchange = set;
 }
 let exVer = 'finish'; try { exVer = localStorage.getItem('va_ver') || 'finish'; } catch (e) { }

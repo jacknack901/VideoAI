@@ -214,12 +214,14 @@ SIZE_ZH, FPS_ZH = {"4k": "4K", "1080": "1080p", "auto": "照品牌設定"}, {"60
 def out_spec():
     """輸出規格：全部影片共用。4k 是短邊 2160。沒選過就照品牌和影片類型的設定"""
     d = _read(OUTPUT, {})
-    return {"size": d["size"] if d.get("size") in SIZE_ZH else "auto", "fps": d["fps"] if d.get("fps") in FPS_ZH else "auto"}
+    return {"size": d["size"] if d.get("size") in SIZE_ZH else "auto", "fps": d["fps"] if d.get("fps") in FPS_ZH else "auto", "calm": bool(d.get("calm"))}
 
 
 def set_out_spec(b):
     d = out_spec()
     d.update({k: str(b[k]) for k in ("size", "fps") if k in b})
+    if "calm" in b:
+        d["calm"] = bool(b["calm"])
     _write(OUTPUT, d)
     return out_spec()
 

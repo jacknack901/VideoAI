@@ -91,6 +91,84 @@ def run(cmd, limit):
         return -9, f"{limit:.0f} 秒沒有完成"
 
 
+# ------------------------------------------------------------------ 輸出到一半電腦當掉
+def _events(since):
+    """Windows 自己的紀錄：since 之後有沒有突然斷電、藍色當機、硬體錯誤、ffmpeg 閃退 → [(時間, 種類, 說明)]"""
+    if os.name != "nt":
+        return []
+    import re
+    import subprocess
+    ms, out = int(max(1, time.time() - since) * 1000), []
+    q = (("System", "(EventID=41 or EventID=6008 or EventID=1001 or EventID=1074 or EventID=17 or EventID=18 or EventID=19 or EventID=20 or EventID=47)"), ("Application", "(EventID=1000)"))
+    for log, ids in q:
+        try:
+            x = subprocess.run(["wevtutil", "qe", log, f"/q:*[System[{ids} and TimeCreated[timediff(@SystemTime) <= {ms}]]]", "/c:40", "/rd:true", "/f:xml"], stdin=subprocess.DEVNULL, capture_output=True, timeout=30, creationflags=0x08000000).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for e in re.findall(r"<Event .*?</Event>", x.decode("utf-8", "replace"), re.S):
+            src, i = re.search(r"Provider Name='([^']+)'", e), re.search(r"<EventID[^>]*>(\d+)<", e)
+            t = re.search(r"SystemTime='([^'.Z]+)", e)
+            if not (src and i and t):
+                continue
+            import calendar
+            src, i, at = src.group(1), int(i.group(1)), calendar.timegm(time.strptime(t.group(1), "%Y-%m-%dT%H:%M:%S"))
+            d = [v.strip() for v in re.findall(r"<Data[^>]*>([^<]*)</Data>", e)]
+            if "Kernel-Power" in src and i == 41:
+                code = next((v for v in d if v), "0")
+                out.append((at, "off", "電腦突然斷電或重開，沒有正常關機" + (f"（當機代碼 0x{int(code):X}）" if code.isdigit() and int(code) else "")))
+            elif "WHEA" in src:
+                out.append((at, "hw", "Windows 記到硬體錯誤（WHEA）"))
+            elif "WER-SystemErrorReporting" in src:
+                out.append((at, "blue", "藍色當機畫面 " + " ".join(d)[:60]))
+            elif src == "User32":
+                out.append((at, "normal", "正常關機或重開：" + " ".join(d)[:90]))
+            elif src == "Application Error" and d and d[0].lower() in ("ffmpeg.exe", "python.exe"):
+                out.append((at, "app", f"{d[0]} 閃退（{(d[3:4] or [''])[0]} {(d[6:7] or [''])[0]}）"))
+    return sorted(set(out))
+
+
+def start(work):
+    """輸出開始：留一個記號，正常結束會拿掉。上次的還在，就查是不是電腦當掉 → 說明文字的清單（沒有就空的）"""
+    import json
+    p, said = os.path.join(work, "_running.json"), []
+    try:
+        with open(p, encoding="utf-8") as f:
+            t = float(json.load(f)["t"])
+        ev = _events(t)
+        said = [f"{time.strftime('%m/%d %H:%M', time.localtime(a))} {m}" for a, k, m in ev]
+        if not any(k in ("off", "blue", "hw", "app") for _, k, _ in ev):
+            said = []
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump({"t": time.time()}, f)
+    return said
+
+
+def done(work):
+    try:
+        os.remove(os.path.join(work, "_running.json"))
+    except OSError:
+        pass
+
+
+def calm():
+    """放慢：只用六成的處理器、優先順序放低，之後開的 ffmpeg 也一樣。電腦滿載會當機時用"""
+    n = os.cpu_count() or 4
+    k = max(2, round(n * .6))
+    if os.name == "nt":
+        import ctypes
+        h = ctypes.windll.kernel32
+        h.GetCurrentProcess.restype = ctypes.c_void_p
+        me = ctypes.c_void_p(h.GetCurrentProcess())
+        h.SetProcessAffinityMask(me, ctypes.c_size_t(((1 << k) - 1) << (n - k)))      # 後面的核心（Intel 是省電核心）比較不耗電
+        h.SetPriorityClass(me, 0x4000)
+    elif hasattr(os, "sched_setaffinity"):
+        os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[-k:])
+    os.environ["VIDEOAI_CALM"] = "1"
+    return k
+
+
 def pid_save(work):
     with open(os.path.join(work, "_export.pid"), "w") as f:
         f.write(str(os.getpid()))

@@ -57,6 +57,8 @@ def count(frames, fps, W, H, hw):
         return int(os.environ["VIDEOAI_PIECES"])
     n = os.cpu_count() or 4
     k = {"nvenc": 4 if n >= 16 else 3 if n >= 12 else 2 if n >= 6 else 1}.get(hw, 2 if n >= 16 else 1)
+    if os.environ.get("VIDEOAI_CALM"):
+        k = min(k, 2)
     return max(1, min(k, int(frames / fps / 8), int(free_gb() / (.6 + W * H * 2.9e-7))))
 
 

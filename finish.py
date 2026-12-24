@@ -398,6 +398,14 @@ def main(bl=False):
     onejob.awake()
     lock = onejob.take(work, lambda m: print(m, flush=True))  # noqa: F841   留著變數，鎖才不會放開
     onejob.pid_save(work)
+    old = onejob.start(work)
+    if old:                                                   # 上次輸出到一半電腦當掉：之後都放慢，不要一直當
+        print("上次輸出到一半，電腦出狀況：\n  " + "\n  ".join(old[-8:]), flush=True)
+        if not ST.out_spec()["calm"]:
+            ST.set_out_spec({"calm": True})
+            print("  所以改用「放慢輸出」，比較久但比較不會當。輸出視窗可以關掉", flush=True)
+    if ST.out_spec()["calm"]:
+        print(f"放慢輸出：只用 {onejob.calm()} 個核心", flush=True)
     job = json.load(open(job_path, encoding="utf-8"))
     clips = json.load(open(os.path.join(work, "clips.json"), encoding="utf-8"))
     lost = next((c["path"] for c in clips if not os.path.exists(c["path"])), None)
@@ -916,3 +924,5 @@ if __name__ == "__main__":
         traceback.print_exc()
         print(f"輸出失敗：{type(e).__name__} {e}", flush=True)
         sys.exit(1)
+    finally:                                                  # 正常結束或失敗都會到這裡；電腦當掉就不會，記號留著，下次才知道
+        onejob.done(os.path.join(os.path.dirname(os.path.abspath(next(x for x in sys.argv[1:] if x.endswith(".json")))), "work"))

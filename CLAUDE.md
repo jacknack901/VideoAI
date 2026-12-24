@@ -138,6 +138,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 美顏的快速路徑在 beauty.one 的 roi：rd 用 cuvid 只解出臉的範圍，wr 用 overlay_cuda 貼回去，整張畫面不出顯示卡。FFmpeg 要先用 setparams 把色彩標記寫成一樣，不然會自動插一個轉換就失敗。顯示卡記憶體塞滿會慢上百倍，所以 render 先開 2 個、量完再放行其他的（sem）。VIDEOAI_ROI=cpu 可以在沒有顯示卡的電腦測這條路。
 - 讀 concat.txt 一定要加 -reinit_filter 0，不然片段的色彩標記不同時濾鏡會重建，setpts 的 N 歸零，整段掉格。pieces.make 會核對每段的格數。
 - 顯示卡解碼的畫面會補到 32 的倍數（4K 變 2176 高），多的是綠色。beauty.trim 每段做完都核對大小、寫進檔頭裁掉；studio.qc 會檢查四邊有沒有綠線。
+- 輸出到一半電腦當掉：onejob.start 開始時寫 work\_running.json，正常結束（或取消）由 done 拿掉。下次輸出時記號還在，就查 Windows 的事件紀錄（_events：41 斷電、1001 藍色當機、WHEA、ffmpeg 閃退），有的話打開 config\output.json 的 calm：只用六成核心、優先順序放低、最多分 2 段合成、美顏最多 4 個程式。站長這台 2026-12-24 滿載時藍色當機過（0x1E），所以是開著的。
 - 查輸出哪裡慢：在 work 放一個有內容的 _profile 檔，紀錄在 beauty_time.txt、beauty_prof.txt、graph.txt。寫紀錄一律用 beauty.note（寫不進去就跳過）。
 - 預覽的插入：主影片播到片段結尾由 tick 呼叫 insHit，不可以先跳到下一段。insVid 先載好下兩個插入，insShow 等畫面真的出來才蓋上去，insDone 等主影片轉到下一段才拿掉。
 - 合成的片段要跟原片同一套顏色：ffmpeg 轉 JPG 再用 OpenCV 讀，BT.709 會被當成 BT.601，畫面會偏綠。接點前後的平均顏色要量過。
