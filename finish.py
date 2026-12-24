@@ -525,7 +525,7 @@ def main(bl=False):
     # reinit_filter 0：片段的色彩標記不同時，不要中途重建濾鏡，不然 setpts 的 N 會從頭算，後面整段掉格
     inputs += ["-reinit_filter", "0", "-f", "concat", "-safe", "0", "-i", vlist, "-i", body]            # 畫面直接讀一段一段的片段，聲音是另一個檔
     b = idx
-    layers = asset_layers(work, phrases, spans, W, H, fps, vertical)
+    layers = [x for x in asset_layers(work, phrases, spans, W, H, fps, vertical) if not bl or x[7].get("key") not in bili.drops(work)]
     print(f"  素材：{len(layers)} 個" + ("（子母畫面 {} / 全螢幕 {}）".format(
         sum(x[4] != "full" for x in layers), sum(x[4] == "full" for x in layers)) if layers else "（素材分頁沒有放任何素材）"), flush=True)
     if reframe:
@@ -677,7 +677,7 @@ def main(bl=False):
         fc.append(f"{vsrc}{af0},volume={gain}dB[a{b}]")
     idx = nxt
     import insert
-    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, segs, W, H, fps, sfx_root(style), lambda x: print(x, flush=True), not short)]
+    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, segs, W, H, fps, sfx_root(style), lambda x: print(x, flush=True), not short, bili.drops(work) if bl else ())]
     if cuts:
         print(f"  插入片段：{len(cuts)} 個，成品多 {sum(x[2] for x in cuts):.1f} 秒", flush=True)
     ins_at = [(t, d, m) for t, _, d, m in cuts]

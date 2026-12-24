@@ -86,9 +86,36 @@ def state(job_path):
             t = "".join(x["text"] for x in g)
             if TALK.search(t):
                 talk.append({**_talk(g), "r": _src(ctx["spans"], g[0]["o"], runs[i + 1][0]["o"] if i + 1 < len(runs) else ctx["total"]), "why": "、".join(dict.fromkeys(m.group(0) for m in TALK.finditer(t)))})
+    gone = drops(ctx["work"])
+    clips = [{**x, "keep": x["id"][2:] not in gone} for x in _clips(ctx)]
     for x in talk:
         x["off"] = bool(x["r"]) and all(any(c == q[0] and s <= q[1] + .05 and e >= q[2] - .05 for c, s, e in cut) for q in x["r"])
-    return {"items": choices(ctx["job"].get("brand"), ctx["work"], ctx["kind"]), "talk": talk[:12], "ai": "ads" in d}
+    return {"items": choices(ctx["job"].get("brand"), ctx["work"], ctx["kind"]), "clips": clips, "talk": talk[:12], "ai": "ads" in d}
+
+
+def drops(work):
+    """B 站版不放的插入片段和影片素材（素材代號），記在 work\\bili.json"""
+    return set(ST._read(os.path.join(work, "bili.json"), {}).get("drop", []))
+
+
+def drop(work, key, v):
+    p = os.path.join(work, "bili.json")
+    s = drops(work)
+    (s.discard if v else s.add)(str(key))
+    ST._write(p, {**ST._read(p, {}), "drop": sorted(s)})
+
+
+def _clips(ctx):
+    al, out = ST._read(os.path.join(ctx["work"], "assets.json"), {}), {}
+    ms = [m for m in ST._read(os.path.join(ctx["work"], "marks.json"), []) if m.get("kind") == "insert"]
+    ms += [p for p in ST._read(os.path.join(ctx["work"], "placements.json"), []) if p.get("source") != "removed" and p.get("c") is not None]
+    for m in ms:
+        a = al.get(m.get("key")) or {}
+        if a.get("type") != "video" or a.get("alpha") or a.get("motion") or m["key"] in out:
+            continue
+        o = ST.mark_time(ctx["spans"], m["c"], m["t"])
+        out[m["key"]] = {"id": "k:" + m["key"], "n": a.get("user_title") or a.get("title") or a.get("file") or "影片", "c": m["c"], "t": m["t"], "o": ctx["total"] if o is None else o, "sec": round(float(m.get("dur") or 0))}
+    return sorted(out.values(), key=lambda x: x["o"])
 
 
 def _talk(ls):

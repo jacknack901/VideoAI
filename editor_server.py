@@ -1498,6 +1498,8 @@ class H(http.server.BaseHTTPRequestHandler):
         if path == "/api/bili_keep":
             if body.get("r"):
                 fresh("bili").skip(WORK, body["r"], bool(body.get("v")))
+            elif str(body.get("id")).startswith("k:"):
+                fresh("bili").drop(WORK, body["id"][2:], bool(body.get("v")))
             else:
                 fresh("bili").keep(job.get("brand"), body.get("id"), body.get("v"))
             return self._json({"ok": True})

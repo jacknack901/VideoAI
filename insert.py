@@ -363,10 +363,10 @@ def render_clip(m, a, body, at, W, H, fps, root, out):
     return out
 
 
-def clips_for(work, spans, body, W, H, fps, root, say=print, full=True):
+def clips_for(work, spans, body, W, H, fps, root, say=print, full=True, skip=()):
     """→ [(成品時間, 檔案, 秒數, 標記)]"""
     cache, out, jobs = vcut.live_all(ST._read(os.path.join(work, "assets.json"), {}), work), [], []
-    for i, m in enumerate(x for x in ST._read(os.path.join(work, "marks.json"), []) if x.get("kind") == "insert"):
+    for i, m in enumerate(x for x in ST._read(os.path.join(work, "marks.json"), []) if x.get("kind") == "insert" and x.get("key") not in skip):
         t, a = ST.mark_time(spans, m["c"], m["t"]), cache.get(m.get("key"))
         if t is None and full:                                   # 插入點被剪掉了：跟剪輯器一樣，接在後面第一個留下的地方，沒有就放最後
             acc, best = 0.0, None
