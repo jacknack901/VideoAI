@@ -8,3 +8,9 @@ facemesh.onnx  Face landmark model with attention, Google MediaPipe 0.10.18. Apa
 
 找音樂（背景音樂避開）：
 music.onnx     CED-tiny audio tagging model (RicherMans), exported by k2-fsa/sherpa-onnx. Apache License 2.0. https://github.com/RicherMans/CED
+
+調色模板（looks.bin）：
+RawTherapee Film Simulation Collection 2015-09-20, by Pat David, Pavlov Dmitry and Michael Ezra. CC BY-SA 4.0. http://rawpedia.rawtherapee.com/Film_Simulation
+PictureFX CLUTs (GoldFX), by Marc Roovers, www.digicrea.be. CC BY-SA 4.0.
+License: https://creativecommons.org/licenses/by-sa/4.0/ . Changes: resampled from 144 to 33 grid points and packed into one file. looks.bin is shared under the same license.
+底片名稱是商標，只用來說明模擬的是哪一種底片，和這些公司沒有關係。

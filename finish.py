@@ -447,7 +447,7 @@ def main():
     if free < 1 + long_ / 60 * (W * H / 2e6) * .25:
         print(f"輸出失敗：硬碟空間不夠，只剩 {free:.1f} GB。請先清出空間（工作台的影片選單有「清空間」）。", flush=True)
         sys.exit(1)
-    pro = onejob.Progress([("cut", 12)] + ([("face", 55)] if beauty.active(studio["beauty"]) else []) + [("out", 30), ("check", 3)])
+    pro = onejob.Progress(([("face", 40)] if beauty.active(studio["beauty"]) else []) + [("cut", 12)] + [("out", 30), ("check", 3)])
     # 下面算時間都用 bfps：                      # 主體是原片的格數（roughcut.render）；成品可以不一樣，例如 60 格的原片輸出 30 格，算時間一定要用這個
     print(f"[1/2] 輸出主體影片 {W}x{H}，一秒 {fps} 格…", flush=True)
     print("  " + R.hw_note(), flush=True)
@@ -460,14 +460,14 @@ def main():
     post = None
     if beauty.active(studio["beauty"]):
         print("  美顏：" + "、".join(f"{v[0]} {studio['beauty'][k]}" for k, v in beauty.KEYS.items() if studio["beauty"][k]), flush=True)
-        post = lambda files, enc: beauty.render(files, spans, clips, work, studio["beauty"], enc, lambda m: print(m, flush=True), lambda f: pro("face", f, "美顏處理中"))  # noqa: E731
+        post = lambda frames, sizes, fps_, enc, hw: beauty.render(spans, frames, sizes, fps_, clips, work, studio["beauty"], enc, hw, lambda m: print(m, flush=True), lambda f: pro("face", f, "切片段和美顏"))  # noqa: E731
     old = os.path.join(work, "_body_short.mp4" if short else "_body.mp4")
     if os.path.exists(old):                                   # 舊版接好的大檔，現在用不到
         try:
             os.remove(old)
         except OSError:
             pass
-    vlist, body, segs = R.render(spans, clips, work, work, post=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18, fps=bfps, tick=lambda f: pro("cut", f, "切片段"), split=True)
+    vlist, body, segs = R.render(spans, clips, work, work, face=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18, fps=bfps, tick=lambda f: pro("cut", f, "切片段"), split=True)
 
     # 3) brand package
     import fixed
@@ -509,7 +509,8 @@ def main():
         pass
     if intro and not intro_mark:
         add_card(intro, 3, False)
-    inputs += ["-f", "concat", "-safe", "0", "-i", vlist, "-i", body]            # 畫面直接讀一段一段的片段，聲音是另一個檔
+    # reinit_filter 0：片段的色彩標記不同時，不要中途重建濾鏡，不然 setpts 的 N 會從頭算，後面整段掉格
+    inputs += ["-reinit_filter", "0", "-f", "concat", "-safe", "0", "-i", vlist, "-i", body]            # 畫面直接讀一段一段的片段，聲音是另一個檔
     b = idx
     layers = asset_layers(work, phrases, spans, W, H, fps, vertical)
     print(f"  素材：{len(layers)} 個" + ("（子母畫面 {} / 全螢幕 {}）".format(

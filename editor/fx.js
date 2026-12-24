@@ -7,28 +7,35 @@ precision highp float; precision highp sampler3D; in vec2 uv;
 const FXS = {
   copy: 'uniform sampler2D a; out vec4 o; void main(){ o=texture(a,uv); }',
   lut: 'uniform sampler2D a; uniform sampler3D t; uniform float n; out vec4 o; void main(){ vec3 c=texture(a,uv).rgb; o=vec4(texture(t,(clamp(c,0.,1.)*(n-1.)+.5)/n).rgb,1); }',
-  // 把臉附近裁成 256 格。bx 是範圍（畫面比例）
-  crop: 'uniform sampler2D a; uniform vec4 bx; layout(location=0) out vec4 o; layout(location=1) out vec4 q; void main(){ vec3 c=texture(a,bx.xy+uv*bx.zw).rgb; o=vec4(c,1); q=vec4(c*c,1); }',
+  // 臉附近裁成 512 格的 YUV，再做四次 morph：小黑點、痘疤、鬍渣就補掉了（beauty.py 的 y4）
+  yuv: 'uniform sampler2D a; uniform vec4 bx; out vec4 o; void main(){ vec3 c=texture(a,bx.xy+uv*bx.zw).rgb; float y=dot(c,vec3(.2126,.7152,.0722)); o=vec4(y,(c.b-y)/1.8556+.5,(c.r-y)/1.5748+.5,1); }',
+  morph: 'uniform sampler2D a; uniform ivec2 d; uniform int r; uniform float sg; out vec4 o; void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec3 g=vec3(sg,sg,-sg), m=vec3(-9); for(int i=-r;i<=r;i++) m=max(m,g*texelFetch(a,clamp(p+d*i,ivec2(0),ivec2(511)),0).rgb); o=vec4(g*m,1); }',
+  // 256 格，黑點先補掉。bx 是範圍（畫面比例）
+  crop: `uniform sampler2D a,C; uniform vec4 bx; uniform float ys,spt; layout(location=0) out vec4 o; layout(location=1) out vec4 q; void main(){ vec3 c=texture(a,bx.xy+uv*bx.zw).rgb, z=texture(C,uv).rgb-vec3(0,.5,.5), l=vec3(z.x+1.5748*z.z,z.x-.18732*z.y-.46812*z.z,z.x+1.8556*z.y)-c; float t=clamp((dot(l,vec3(.2126,.7152,.0722))/ys-.3)/.2,0.,1.);
+    c+=l*(1.-t*t*(3.-2.*t))*spt; o=vec4(c,1); q=vec4(c*c,1); }`,
   blur: 'uniform sampler2D a,b; uniform ivec2 d; uniform int r; layout(location=0) out vec4 o; layout(location=1) out vec4 q; void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec4 s=vec4(0),t=vec4(0); for(int i=-r;i<=r;i++){ ivec2 k=clamp(p+d*i,ivec2(0),ivec2(255)); s+=texelFetch(a,k,0); t+=texelFetch(b,k,0);} float n=float(2*r+1); o=s/n; q=t/n; }',
-  coef: 'uniform sampler2D a,b; layout(location=0) out vec4 o; layout(location=1) out vec4 q; void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec3 m=texelFetch(a,p,0).rgb, v=max(texelFetch(b,p,0).rgb-m*m,0.); vec3 A=v/(v+.0045); o=vec4(A,1); q=vec4(m*(1.-A),1); }',
+  coef: 'uniform sampler2D a,b; uniform float eps; layout(location=0) out vec4 o; layout(location=1) out vec4 q; void main(){ ivec2 p=ivec2(gl_FragCoord.xy); vec3 m=texelFetch(a,p,0).rgb, v=max(texelFetch(b,p,0).rgb-m*m,0.); vec3 A=v/(v+eps); o=vec4(A,1); q=vec4(m*(1.-A),1); }',
   pre: `uniform sampler2D a,mm,k1,k2; uniform vec3 sk; layout(location=0) out vec4 o; layout(location=1) out vec4 q; vec2 cb(vec3 c){ return vec2(dot(c,vec3(-.1146,-.3854,.5)),dot(c,vec3(.5,-.4542,-.0458))); } float ss(float a,float b,float x){ float t=clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t); }
     void main(){ vec3 c=texture(a,uv).rgb, m=texture(mm,uv).rgb, W=vec3(.2126,.7152,.0722), K1=texture(k1,uv).rgb, K2=texture(k2,uv).rgb; vec2 d=cb(m)-cb(sk); float g=exp(-dot(d,d)/.005)*ss(.45,.8,dot(m,W)/max(.05,dot(sk,W)))*K1.r*clamp(1.-K2.r-K2.g-K1.g-K1.b,0.,1.); o=vec4(c*g,g); q=o; }`,
   // 一張臉：先推形狀，再算顏色（和 beauty.py 的 push、shade 一樣）
-  face: `uniform sampler2D a,A,B,M,L,k1,k2,k3,k4; uniform vec4 bx; uniform vec2 sz,ec,rr,dd; uniform vec3 sk,lipC,bluC,shaC,ir1,ir2; uniform vec4 e12; uniform float S,w; uniform vec4 br[64]; uniform float bw[64]; uniform int n1,n2;
-uniform float smo,eve,whi,ros,bag,fol,mat,tee,bri,sha,eye,lip,blu,shd,lin,bro,con; out vec4 o; const vec3 W=vec3(.2126,.7152,.0722);
+  face: `uniform sampler2D a,A,B,M,L,C,k1,k2,k3,k4,k5; uniform vec4 bx; uniform vec2 sz,ec,rr,dd; uniform vec3 sk,lipC,bluC,shaC,ir1,ir2; uniform vec4 e12; uniform float S,w; uniform vec4 br[64]; uniform float bw[64]; uniform int n1,n2;
+uniform float spt,ton,smo,eve,whi,ros,bag,fol,mat,tee,bri,sha,eye,lip,blu,shd,lin,bro,con; out vec4 o; const vec3 W=vec3(.2126,.7152,.0722);
 float ss(float a,float b,float x){ float t=clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t); } vec2 cb(vec3 c){ return vec2(dot(c,vec3(-.1146,-.3854,.5)),dot(c,vec3(.5,-.4542,-.0458))); }
 void main(){ vec2 p=uv*sz; vec3 org=texture(a,uv).rgb; vec2 q=(p-ec)/S; float X=dot(q,rr), Y=dot(q,dd), far=length(vec2(X,Y-.5))/2.1; if(far>1.){ o=vec4(org,1); return; }
   vec2 D=vec2(0), t=vec2(0); float sw=0.; for(int i=0;i<n1;i++){ vec2 h=vec2(X,Y)-br[i].xy; float e=exp(-dot(h,h)/(bw[i]*bw[i])); t+=e*br[i].zw; sw+=e; } D+=t/max(sw,1.);
   t=vec2(0); sw=0.; for(int i=n1;i<n1+n2;i++){ vec2 h=vec2(X,Y)-br[i].xy; float e=exp(-dot(h,h)/(bw[i]*bw[i])); t+=e*br[i].zw; sw+=e; } D+=t/max(sw,1.);
   vec2 h=vec2(X,Y)-e12.xy; float z=pow(clamp(1.-dot(h,h)/.1764,0.,1.),2.)*eye*.2; D+=h*z; h=vec2(X,Y)-e12.zw; z=pow(clamp(1.-dot(h,h)/.1764,0.,1.),2.)*eye*.2; D+=h*z; D*=-(1.-ss(.82,1.,far))*w;
   p+=(D.x*rr+D.y*dd)*S; X+=D.x; Y+=D.y; vec2 u=p/sz, g=(u-bx.xy)/bx.zw; vec3 c0=texture(a,u).rgb, c=c0, m=texture(M,g).rgb, K1=texture(k1,g).rgb, K2=texture(k2,g).rgb, K3=texture(k3,g).rgb, K4=texture(k4,g).rgb; vec4 l4=texture(L,g); vec3 lg=(l4.rgb+sk*.02)/(l4.a+.02);
-  float face=K1.r, lips=K1.g, inn=K1.b, eyes=K2.r, brow=K2.g, ys=max(.05,dot(sk,W)), ym=dot(m,W)/ys; vec2 cs=cb(sk), cc=cb(m)-cs; float d2=dot(cc,cc), skin=exp(-d2/.0032)*ss(.3,.62,ym), loose=exp(-d2/.008)*ss(.18,.42,ym);
-  float ex=clamp(1.-eyes*1.3-brow*.85-lips-inn,0.,1.), sm=face*skin*ex, y; vec3 df=lg-m;
-  c+=sm*eve*.6*clamp(df,-.12,.14); c+=K2.b*loose*bag*.85*clamp(df,-.02,.25); c+=K3.r*loose*ex*fol*.85*clamp(df,0.,.22); c+=(texture(A,g).rgb*c0+texture(B,g).rgb-c0)*sm*smo*.92;
-  y=max(dot(c,W),.01); c*=1.-sm*mat*.8*max(0.,y-(dot(lg,W)+.03))/y; c+=(c0-m)*face*(1.-sm*smo)*sha*.7;
-  float wide=(1.-ss(.7,1.,length(vec2(X,Y-.5))/2.1))*skin; if(whi+ros>0.) c=clamp(c,0.,1.); c+=wide*vec3(.62*whi+.22*ros,.60*whi-.10*ros,.70*whi+.02*ros)*c*(1.-c);
-  if(bri>0.){ float ir=clamp(2.-ss(ir1.z*.85,ir1.z*1.15,length(vec2(X,Y)-ir1.xy))-ss(ir2.z*.85,ir2.z*1.15,length(vec2(X,Y)-ir2.xy)),0.,1.), e=eyes*bri, wh=e*(1.-ir); y=dot(c,W); c=clamp(c,0.,1.); c+=(y-c)*wh*.4+(wh*.55+e*ir*.3)*c*(1.-c)+(c0-m)*e*ir*.5; }
-  if(tee>0.){ y=dot(c,W); float q=inn*ss(.3,.55,y/ys)*(1.-ss(-.01,.04,cb(c).y-cs.y))*tee; c=clamp(c,0.,1.); c+=(y*vec3(1.,1.,.99)-c)*q*.65; c+=q*.5*c*(1.-c); }
+  float face=K1.r, lips=K1.g, inn=K1.b, eyes=K2.r, brow=K2.g, ys=max(.05,dot(sk,W)), ym=dot(m,W)/ys; vec2 cs=cb(sk), cc=cb(m)-cs; float d2=dot(cc,cc), y; vec3 zc=texture(C,g).rgb-vec3(0,.5,.5), cl=clamp(vec3(zc.x+1.5748*zc.z,zc.x-.18732*zc.y-.46812*zc.z,zc.x+1.8556*zc.y),0.,1.);
+  float hair=ss(.34,.56,dot(cl,W)/ys), skin=exp(-d2/.0065)*ss(.25,.52,ym)*hair, loose=exp(-d2/.009)*ss(.25,.45,ym)*hair;
+  float ex=clamp(1.-eyes*1.3-brow*.85-lips-inn,0.,1.), sk0=face*loose*ex, sm=sk0*(1.-texture(k5,g).r*.75), z1; vec3 df=lg-m, qd=cl-c0; float dy=dot(df,W);
+  c+=qd*sm*(1.-ss(.3,.5,dot(qd,W)/ys))*spt; c+=(texture(A,g).rgb*c+texture(B,g).rgb-c)*sm*smo*.86;
+  z1=sm*eve; c+=z1*.5*clamp(dy,-.03,.07)+z1*.7*clamp(df-dy,-.09,.09); c+=K2.b*loose*bag*.8*clamp(df,-.02,.2); c+=K3.r*loose*ex*fol*.7*clamp(df,0.,.18);
+  y=max(dot(c,W),.01); c*=1.-sm*mat*.7*max(0.,y-(dot(lg,W)+.04))/y; c+=(c0-m)*face*(1.-ex)*sha*.35;
+  if(whi!=0.||ros!=0.||ton!=0.||eve!=0.){ z1=max(sk0,(1.-ss(.84,1.,length(vec2(X,Y-.5))/2.1))*(1.-ss(1.35,1.75,abs(X)))*skin); c=clamp(c,0.,1.); y=dot(c,W); float yl=dot(lg,W), yn=y+z1*y*(1.-y)*(.62*whi+.05*ros), cn=z1*(1.-face)*eve*.5, cu=(c.b-y)/1.8556, cv=(c.r-y)/1.5748;
+    cu+=((lg.b-yl)/1.8556-cu)*cn; cv+=((lg.r-yl)/1.5748-cv)*cn; cu=cu*(1.-z1*.3*whi)+z1*(.012*ros-.03*ton); cv=cv*(1.-z1*.3*whi)+z1*(.022*ros+.012*ton); c=vec3(yn+1.5748*cv,yn-.18732*cu-.46812*cv,yn+1.8556*cu); }
+  if(bri>0.){ float ir=clamp(2.-ss(ir1.z*.85,ir1.z*1.15,length(vec2(X,Y)-ir1.xy))-ss(ir2.z*.85,ir2.z*1.15,length(vec2(X,Y)-ir2.xy)),0.,1.), e=eyes*bri, wh=e*(1.-ir); y=dot(c,W); c=clamp(c,0.,1.); c+=(y-c)*wh*.35+(wh*.45+e*ir*.35)*c*(1.-c)+max(c0-m,0.)*e*ir*.5; }
+  if(tee>0.){ y=dot(c,W); float q=inn*ss(.3,.55,y/ys)*(1.-ss(-.01,.04,cb(c).y-cs.y))*tee; c=clamp(c,0.,1.); c+=(y*vec3(1.,1.,.99)-c)*q*.8; c+=q*.8*c*(1.-c); }
   c*=1.-K4.g*(1.-eyes)*loose*shd*.75*(1.-shaC); c*=1.-K4.b*lin*.8; c*=1.-brow*(1.-ss(.6,.95,dot(c,W)/ys))*bro*.5; c*=1.-K3.g*skin*face*blu*.6*(1.-bluC); c*=1.-K3.b*skin*face*con*.3*vec3(.75,1.,1.12); c+=K4.r*skin*con*.4*c*(1.-c);
   if(lip>0.){ y=dot(c,W); c+=(lipC*clamp(.22+.95*y/(ys*.8),0.,1.7)-c)*lips*ss(-.012,.03,cb(m).y-cs.y+.3*(ys-dot(m,W)))*lip*.7; }
   o=vec4(mix(c0,clamp(c,0.,1.),w),1); }`,
@@ -53,18 +60,19 @@ class FXGL {
   draw(im, w, h, lut, faces, B) {                  // 畫面的第一列在貼圖的最上面：所有中間步驟都是「上下顛倒」，最後一步轉回來
     const g = this.g; if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; this.pp = null; } this.up(im); let t = this.src;
     if (faces && faces.length && this.hq) {
-      const f32 = [g.RGBA32F, g.NEAREST], f16 = [g.RGBA16F, g.LINEAR]; this.S ??= { a: this.buf(256, 256, [f32, f32]), b: this.buf(256, 256, [f32, f32]), m: this.buf(256, 256, [f16, f32]), k: this.buf(256, 256, [f16, f16]), l: this.buf(256, 256, [f16, f16]), c: [1, 2, 3, 4].map(() => { const c = document.createElement('canvas'); c.width = c.height = 512; return { x: c.getContext('2d', { willReadFrequently: false }), t: this.tex(g.LINEAR), c }; }) };
+      const f32 = [g.RGBA32F, g.NEAREST], f16 = [g.RGBA16F, g.LINEAR]; this.S ??= { a: this.buf(256, 256, [f32, f32]), b: this.buf(256, 256, [f32, f32]), m: this.buf(256, 256, [f16, f32]), k: this.buf(256, 256, [f16, f16]), l: this.buf(256, 256, [f16, f16]), y: [0, 1].map(() => this.buf(512, 512, [[g.RGBA8, g.LINEAR]])), c: [1, 2, 3, 4, 5].map(() => { const c = document.createElement('canvas'); c.width = c.height = 512; return { x: c.getContext('2d', { willReadFrequently: false }), t: this.tex(g.LINEAR), c }; }) };
       this.pp ??= [0, 1].map(() => this.buf(w, h, [[g.RGBA8, g.LINEAR]])); let i = 0; const k_ = q => (B[q] || 0) / 100;
       for (const F of faces) {
         const P = F.p.map(q => [q[0] * h, q[1] * h]), G = faceAxes(P), { ec, S, r: rr, d: dd, L } = G, R = 2.15 * S, c = [ec[0] + dd[0] * .5 * S, ec[1] + dd[1] * .5 * S], bx = [(c[0] - R) / w, (c[1] - R) / h, 2 * R / w, 2 * R / h], r = 7, { a, b, m, k, l } = this.S;
-        faceMasks(this.S.c, P, G, c[0] - R, c[1] - R, 512 / (2 * R), B); this.S.c.forEach(q => { g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, q.t); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, q.c); }); const [k1, k2, k3, k4] = this.S.c.map(q => q.t);
-        this.run('crop', { a: t, bx }, a); this.run('blur', { a: a.T[0], b: a.T[1], d: [1, 0], r }, b); this.run('blur', { a: b.T[0], b: b.T[1], d: [0, 1], r }, m);
+        faceMasks(this.S.c, P, G, c[0] - R, c[1] - R, 512 / (2 * R), B); this.S.c.forEach(q => { g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, q.t); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, q.c); }); const [k1, k2, k3, k4, k5] = this.S.c.map(q => q.t), Y = this.S.y, ys = Math.max(.05, F.sk[0] * .2126 + F.sk[1] * .7152 + F.sk[2] * .0722), spt = 1 - (1 - k_('spot')) * (1 - .7 * k_('smooth'));
+        this.run('yuv', { a: t, bx }, Y[0]); [[0, 1, 1], [1, 0, 1], [0, 1, -1], [1, 0, -1]].forEach(([x, y, sg], n) => this.run('morph', { a: Y[n & 1].T[0], d: [x, y], r: 6, sg }, Y[1 - (n & 1)])); const C = Y[0].T[0];
+        this.run('crop', { a: t, C, bx, ys, spt }, a); this.run('blur', { a: a.T[0], b: a.T[1], d: [1, 0], r }, b); this.run('blur', { a: b.T[0], b: b.T[1], d: [0, 1], r }, m);
         this.run('pre', { a: a.T[0], mm: m.T[0], k1, k2, sk: F.sk }, l); for (let n = 0; n < 2; n++) { this.run('blur', { a: l.T[0], b: l.T[0], d: [1, 0], r: 18 }, b); this.run('blur', { a: b.T[0], b: b.T[0], d: [0, 1], r: 18 }, l); }
-        this.run('coef', { a: m.T[0], b: m.T[1] }, a); this.run('blur', { a: a.T[0], b: a.T[1], d: [1, 0], r }, b); this.run('blur', { a: b.T[0], b: b.T[1], d: [0, 1], r }, k);
+        this.run('coef', { a: m.T[0], b: m.T[1], eps: .0045 + .003 * k_('smooth') }, a); this.run('blur', { a: a.T[0], b: a.T[1], d: [1, 0], r }, b); this.run('blur', { a: b.T[0], b: b.T[1], d: [0, 1], r }, k);
         const [o1, o2] = faceBrushes(P, B, G), bs = [...o1, ...o2].slice(0, 64), br = new Float32Array(256), bw = new Float32Array(64).fill(1); bs.forEach((q, n) => { br.set(q.slice(0, 4), n * 4); bw[n] = q[4]; });
         const iris = n => { const q = FACES.ix[n].map(j => P[j]), z = L(q[0]); return [z[0], z[1], q.slice(1).reduce((s, y) => s + Math.hypot(y[0] - q[0][0], y[1] - q[0][1]), 0) / 4 / S]; }, col = n => { const x = ST.opt.beautyC[n][B[n + 'C']] || Object.values(ST.opt.beautyC[n])[0]; return [1, 3, 5].map(j => parseInt(x[1].slice(j, j + 2), 16) / 255); };
-        const to = this.pp[i ^= 1]; this.run('face', { a: t, A: k.T[0], B: k.T[1], M: m.T[0], L: l.T[0], k1, k2, k3, k4, bx, sz: [w, h], ec, rr, dd, S, w: F.w, sk: F.sk, lipC: col('lip'), bluC: col('blush'), shaC: col('shadow'), ir1: iris('irl'), ir2: iris('irr'), e12: [...L(G.e1), ...L(G.e2)], br, bw, n1: o1.length, n2: o2.length,
-          smo: k_('smooth'), eve: k_('even'), whi: k_('white'), ros: k_('rosy'), bag: k_('bag'), fol: k_('fold'), mat: k_('matte'), tee: k_('teeth'), bri: k_('bright'), sha: k_('sharp'), eye: k_('eye'), lip: k_('lip'), blu: k_('blush'), shd: k_('shadow'), lin: k_('liner'), bro: k_('brow'), con: k_('contour') }, to); t = to.T[0];
+        const to = this.pp[i ^= 1]; this.run('face', { a: t, A: k.T[0], B: k.T[1], M: m.T[0], L: l.T[0], C, k1, k2, k3, k4, k5, bx, sz: [w, h], ec, rr, dd, S, w: F.w, sk: F.sk, lipC: col('lip'), bluC: col('blush'), shaC: col('shadow'), ir1: iris('irl'), ir2: iris('irr'), e12: [...L(G.e1), ...L(G.e2)], br, bw, n1: o1.length, n2: o2.length,
+          spt, ton: k_('tone'), smo: k_('smooth'), eve: k_('even'), whi: k_('white'), ros: k_('rosy'), bag: k_('bag'), fol: k_('fold'), mat: k_('matte'), tee: k_('teeth'), bri: k_('bright'), sha: k_('sharp'), eye: k_('eye'), lip: k_('lip'), blu: k_('blush'), shd: k_('shadow'), lin: k_('liner'), bro: k_('brow'), con: k_('contour') }, to); t = to.T[0];
       }
     }
     if (lut) { this.setLut(lut); this.out('lut', { a: t, t: this.lt, n: this.ln }); } else this.out('copy', { a: t });
@@ -85,6 +93,7 @@ function faceMasks(C, P, { S, d, r }, x0, y0, z, B) {
     for (const s of S_) { if (s[0] === 'dot') { const c = T(s[1]); x.moveTo(c[0] + s[2] * px, c[1]); x.arc(c[0], c[1], s[2] * px, 0, 7); } else for (const q of s[0] === 'line' ? [s[1]] : s[1]) { q.forEach((y, n) => n ? x.lineTo(...T(y)) : x.moveTo(...T(y))); if (s[0] === 'poly') x.closePath(); else line = s[2]; } }
     if (line) { x.lineWidth = Math.max(1, line * px); x.stroke(); } else x.fill('evenodd'); };
   put(0, 0, .07, [['poly', [g('oval')]]]); put(0, 1, .018, [['poly', [g('lipo'), g('lipi')]]]); put(0, 2, .012, [['poly', [g('lipi')]]]); put(1, 0, .014, [['poly', [el, er]]]); put(1, 1, .03, [['poly', [g('brl'), g('brr')]]]);
+  { const [n1, n2, n3, n4] = g('alar'), mx = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; put(4, 0, .045, [['line', dn([mx(n3, n4, .2), mx(n3, n4, .8)], .05), .17]]); put(4, 0, .045, [['line', [n1, n3], .07], ['line', [n2, n4], .07]]); }
   if (B.bag) put(1, 2, .05, [['poly', [[...dn(el.slice(1, 8), .05), ...dn(g('unl').reverse(), .04)], [...dn(er.slice(1, 8), .05), ...dn(g('unr').reverse(), .04)]]]]); if (B.fold) put(2, 0, .05, [['line', g('fol'), .12], ['line', g('for'), .12]]);
   if (B.blush) put(2, 1, .13, [['dot', sh(mean2(g('chl')), -.04), .27], ['dot', sh(mean2(g('chr')), .04), .27]]);
   if (B.contour) { put(2, 2, .12, [['line', g('oval').slice(8, 16), .3], ['line', g('oval').slice(21, 29), .3]]); put(3, 0, .06, [['line', g('bridge'), .09]]); put(3, 0, .06, [['dot', one(mean2(g('unl').slice(1, 4))), .1], ['dot', one(mean2(g('unr').slice(1, 4))), .1]]); }
@@ -182,7 +191,7 @@ const _openTabF = openTab; openTab = function (t) { _openTabF(t); $('#beautyPane
 let BEC = 'one'; const beCol = k => ST.opt.beautyC[k] ? k + 'C' : null, bePre = () => Object.entries(ST.opt.beauty).find(([, x]) => Object.keys(ST.opt.beautyK).every(k => (x.v[k] || 0) === (ST.set.beauty[k] || 0) && (!beCol(k) || !x.v[k] || x.v[beCol(k)] === ST.set.beauty[beCol(k)])));
 function beStat() {
   const n = beaOn(ST.set.beauty); if (!FSt) return ''; if (FSt.running) return `<i class="spn"></i>正在找臉的位置 ${FSt.pct}%，好了會直接看到效果`; if (FSt.err) return `<i class="wd"></i>${esc2(FSt.err)}`;
-  if (FSt.ready && FACES && !FACES.tracks.length) return '<i class="wd"></i>這支影片沒有找到夠大的正臉，美顏不會有效果'; return n && FSt.ready ? '✓ 只處理人臉，商品不會變。開美顏輸出會比較久' : '';
+  if (FSt.ready && FACES && !FACES.tracks.length) return '<i class="wd"></i>這支影片沒有找到夠大的正臉，美顏不會有效果'; return n && FSt.ready ? '✓ 只處理人臉，商品不會變。輸出時和切片段一起做' : '';
 }
 function beDraw() {
   if (!ST) return; const B = $('#beautyPane'); if (!ST.opt.beautyK) { B.innerHTML = '<p class="phint">這個功能需要新版剪輯器，請按上方的「立即更新剪輯器」。</p>'; return; } const b = ST.set.beauty, on = bePre();

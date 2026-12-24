@@ -20,7 +20,7 @@ MESH = os.path.join(ST.BASE, "fx", "facemesh.onnx")
 VER, FPS, Q, UNIT = 4, 30, 256, 8000                            # UNIT：座標存成整數，畫面高度 = 8000
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # 代號: (名稱, 分類, 最小值)。最小值 -100 的是可以往兩邊調的
-KEYS = {"smooth": ("磨皮", "skin", 0), "even": ("勻膚淡斑", "skin", 0), "white": ("亮白", "skin", 0), "rosy": ("紅潤", "skin", 0), "bag": ("去黑眼圈", "skin", 0), "fold": ("去法令紋", "skin", 0),
+KEYS = {"smooth": ("磨皮", "skin", 0), "spot": ("祛斑祛痘", "skin", 0), "even": ("勻膚", "skin", 0), "white": ("美白", "skin", 0), "tone": ("膚色冷暖", "skin", -100), "rosy": ("紅潤", "skin", 0), "bag": ("去黑眼圈", "skin", 0), "fold": ("去法令紋", "skin", 0),
         "matte": ("去油光", "skin", 0), "teeth": ("白牙", "skin", 0), "bright": ("亮眼", "skin", 0), "sharp": ("五官清晰", "skin", 0),
         "slim": ("瘦臉", "shape", 0), "small": ("小臉", "shape", 0), "vface": ("V 臉", "shape", 0), "jaw": ("下頜骨", "shape", 0), "cheek": ("顴骨", "shape", 0), "chin": ("下巴長短", "shape", -100), "fore": ("額頭高低", "shape", -100),
         "eye": ("大眼", "shape", 0), "eyed": ("眼距", "shape", -100), "nose": ("瘦鼻", "shape", 0), "nlen": ("鼻子長短", "shape", -100), "mouth": ("嘴巴大小", "shape", -100), "lipt": ("嘴唇厚薄", "shape", -100), "smile": ("微笑", "shape", 0), "browh": ("眉毛高低", "shape", -100),
@@ -29,16 +29,31 @@ COLORS = {"lip": {"nude": ("裸粉", "#c77a6e"), "rose": ("玫瑰", "#c4475a"), 
           "blush": {"pink": ("粉嫩", "#ee8d98"), "peach": ("蜜桃", "#f09a78"), "rosewood": ("玫瑰木", "#c9736f")},
           "shadow": {"earth": ("大地", "#8a5a44"), "rosebrown": ("玫瑰棕", "#a25f60"), "plum": ("梅子", "#6e4560"), "gold": ("金棕", "#a9783f")}}
 PRESETS = {"off": ("不用", {}),
-           "soft": ("自然", dict(smooth=45, even=30, white=18, rosy=10, bag=35, fold=20, matte=20, teeth=20, bright=20, sharp=15)),
-           "cam": ("上鏡", dict(smooth=60, even=45, white=30, rosy=16, bag=55, fold=40, matte=35, teeth=35, bright=35, sharp=25, slim=25, vface=15, eye=15, nose=15)),
-           "full": ("明顯", dict(smooth=85, even=70, white=48, rosy=24, bag=80, fold=70, matte=50, teeth=55, bright=55, sharp=35, slim=45, small=20, vface=35, eye=38, nose=35)),
-           "man": ("男生清爽", dict(smooth=40, even=45, white=12, bag=60, fold=35, matte=50, teeth=30, bright=25, sharp=40, slim=15, jaw=15, brow=30, contour=25)),
-           "sweet": ("女生甜美", dict(smooth=65, even=50, white=38, rosy=14, bag=60, fold=45, matte=25, teeth=40, bright=45, sharp=25, slim=30, vface=25, eye=28, nose=22, lip=45, lipC="coral", blush=45, blushC="pink", shadow=20, shadowC="rosebrown", liner=25)),
-           "chic": ("氣質淡妝", dict(smooth=60, even=50, white=26, rosy=8, bag=60, fold=45, matte=40, teeth=35, bright=35, sharp=30, slim=25, vface=20, eye=15, nose=20, lip=50, lipC="rose", blush=28, blushC="rosewood", shadow=35, shadowC="earth", liner=40, brow=30, contour=35))}
+           "soft": ("自然", dict(smooth=40, spot=50, even=40, white=15, bag=30, fold=20, matte=20, teeth=20, bright=15, sharp=15)),
+           "cam": ("上鏡", dict(smooth=60, spot=80, even=60, white=30, tone=-5, rosy=10, bag=45, fold=35, matte=30, teeth=30, bright=25, sharp=25, slim=25, vface=15, eye=12, nose=15)),
+           "full": ("明顯", dict(smooth=85, spot=100, even=80, white=50, tone=-10, rosy=15, bag=65, fold=55, matte=40, teeth=45, bright=40, sharp=35, slim=40, small=15, vface=30, eye=28, nose=30)),
+           "cold": ("冷白皮", dict(smooth=60, spot=90, even=75, white=70, tone=-35, rosy=12, bag=50, fold=40, matte=35, teeth=35, bright=30, sharp=25, slim=20, vface=15, eye=10, nose=15)),
+           "man": ("男生清爽", dict(smooth=45, spot=80, even=60, white=18, bag=45, fold=25, matte=40, teeth=25, bright=18, sharp=35, slim=15, jaw=15, brow=25, contour=20)),
+           "sweet": ("女生甜美", dict(smooth=65, spot=90, even=65, white=40, tone=-10, rosy=18, bag=50, fold=40, matte=25, teeth=35, bright=35, sharp=25, slim=30, vface=25, eye=25, nose=22, lip=45, lipC="coral", blush=45, blushC="pink", shadow=20, shadowC="rosebrown", liner=25)),
+           "chic": ("氣質淡妝", dict(smooth=60, spot=85, even=60, white=28, rosy=8, bag=50, fold=40, matte=35, teeth=30, bright=28, sharp=30, slim=25, vface=20, eye=14, nose=20, lip=50, lipC="rose", blush=28, blushC="rosewood", shadow=35, shadowC="earth", liner=40, brow=30, contour=35))}
+
+
+# 2026.12.24 以前的一鍵數值。以前選過、沒改過的，自動換成同一個一鍵的新數值
+OLD = {"soft": dict(smooth=45, even=30, white=18, rosy=10, bag=35, fold=20, matte=20, teeth=20, bright=20, sharp=15),
+       "cam": dict(smooth=60, even=45, white=30, rosy=16, bag=55, fold=40, matte=35, teeth=35, bright=35, sharp=25, slim=25, vface=15, eye=15, nose=15),
+       "full": dict(smooth=85, even=70, white=48, rosy=24, bag=80, fold=70, matte=50, teeth=55, bright=55, sharp=35, slim=45, small=20, vface=35, eye=38, nose=35),
+       "man": dict(smooth=40, even=45, white=12, bag=60, fold=35, matte=50, teeth=30, bright=25, sharp=40, slim=15, jaw=15, brow=30, contour=25),
+       "sweet": dict(smooth=65, even=50, white=38, rosy=14, bag=60, fold=45, matte=25, teeth=40, bright=45, sharp=25, slim=30, vface=25, eye=28, nose=22, lip=45, lipC="coral", blush=45, blushC="pink", shadow=20, shadowC="rosebrown", liner=25),
+       "chic": dict(smooth=60, even=50, white=26, rosy=8, bag=60, fold=45, matte=40, teeth=35, bright=35, sharp=30, slim=25, vface=20, eye=15, nose=20, lip=50, lipC="rose", blush=28, blushC="rosewood", shadow=35, shadowC="earth", liner=40, brow=30, contour=35)}
 
 
 def clean(b):
     b = b if isinstance(b, dict) else {}
+    if b and "spot" not in b:
+        for k, v in OLD.items():
+            if all((b.get(q) or 0) == (v.get(q) or 0) for q in KEYS) and all(b.get(q) == x for q, x in v.items() if q.endswith("C")):
+                b = dict(PRESETS[k][1], who=b.get("who"))
+                break
     out = {}
     for k, (_, _, lo) in KEYS.items():
         try:
@@ -304,6 +319,7 @@ def shapes(p, S, r, d):
     dn = d * S
     return {"face": ([("poly", [g("oval")])], .07), "lips": ([("poly", [g("lipo"), g("lipi")])], .018), "inner": ([("poly", [g("lipi")])], .012), "eyes": ([("poly", [lidl]), ("poly", [lidr])], .014),
             "brows": ([("poly", [g("brl")]), ("poly", [g("brr")])], .03),
+            "nose": ([("line", np.array([g("alar")[2] * .8 + g("alar")[3] * .2, g("alar")[2] * .2 + g("alar")[3] * .8]) + dn * .05, .17), ("line", g("alar")[[0, 2]], .07), ("line", g("alar")[[1, 3]], .07)], .045),
             "under": ([("poly", [np.concatenate([lidl[1:8] + dn * .05, g("unl")[::-1] + dn * .04])]), ("poly", [np.concatenate([lidr[1:8] + dn * .05, g("unr")[::-1] + dn * .04])])], .05),
             "folds": ([("line", g("fol"), .12), ("line", g("for"), .12)], .05),
             "cheeks": ([("dot", g("chl").mean(0) - r * S * .04, .27), ("dot", g("chr").mean(0) + r * S * .04, .27)], .13),
@@ -312,7 +328,7 @@ def shapes(p, S, r, d):
             "lash": ([("line", lidl[[0, 15, 14, 13, 12, 11, 10, 9]], .03), ("line", lidr[[0, 15, 14, 13, 12, 11, 10, 9]], .03)], .01)}
 
 
-NEED = {"face": (), "lips": (), "inner": (), "eyes": (), "brows": (), "under": ("bag",), "folds": ("fold",), "cheeks": ("blush",), "sides": ("contour",), "light": ("contour",), "lids": ("shadow",), "lash": ("liner",)}
+NEED = {"face": (), "lips": (), "inner": (), "eyes": (), "brows": (), "nose": (), "under": ("bag",), "folds": ("fold",), "cheeks": ("blush",), "sides": ("contour",), "light": ("contour",), "lids": ("shadow",), "lash": ("liner",)}
 
 
 def mask(sh, w, h, T, px):
@@ -416,8 +432,8 @@ def cbcr(c):
     return -.1146 * c[..., 0] - .3854 * c[..., 1] + .5 * c[..., 2], .5 * c[..., 0] - .4542 * c[..., 1] - .0458 * c[..., 2]
 
 
-def shade(im, X, Y, M, m, A, B, L, sk, P, w, iris):
-    """顏色的部分。im：畫面；m：周圍平均；A、B：磨皮的係數；L：大範圍的膚色；M：遮罩"""
+def shade(im, X, Y, M, m, A, B, L, sk, P, w, iris, cl):
+    """顏色的部分。im：畫面；cl：補掉小黑點的畫面；m：周圍平均；A、B：磨皮的係數；L：大範圍的膚色；M：遮罩"""
     k = {q: P[q] / 100 for q in KEYS}
     n = lambda q: q[..., None]  # noqa: E731
     c0, c = im, im.copy()
@@ -425,42 +441,63 @@ def shade(im, X, Y, M, m, A, B, L, sk, P, w, iris):
     (u, t), (u0, t0) = cbcr(m), map(float, cbcr(sk))
     ym = m @ W3 / ys
     d2 = (u - u0) ** 2 + (t - t0) ** 2
-    skin, loose = np.exp(-d2 / .0032) * sstep(.3, .62, ym), np.exp(-d2 / .008) * sstep(.18, .42, ym)
+    hair = sstep(.34, .56, cl @ W3 / ys)                          # 瀏海、鬢角很暗，不要一起變白
+    skin, loose = np.exp(-d2 / .0065) * sstep(.25, .52, ym) * hair, np.exp(-d2 / .009) * sstep(.25, .45, ym) * hair
     face = M["face"]
     ex = np.clip(1 - M["eyes"] * 1.3 - M["brows"] * .85 - M["lips"] - M["inner"], 0, 1)
-    sm = face * skin * ex
+    sm = face * loose * ex * (1 - M["nose"] * .75)              # 鼻孔和鼻翼的線條留著，鼻子才立體
+    # 臉上的皮膚：陰影和灰斑也算，頭髮、眼鏡、麥克風不算
+    # 祛斑祛痘：小的黑點、紅點用旁邊的皮膚補。差太多的是鼻孔、頭髮，不要動
+    q = cl - c0
+    y = q @ W3 / ys
+    c += q * n(sm * (1 - sstep(.3, .5, y)) * (1 - (1 - k["spot"]) * (1 - .7 * k["smooth"])))
+    # 磨皮：底子換成平滑的，最細的毛孔留一點，才不會像塑膠
+    if k["smooth"]:
+        c += (A * c + B - c) * n(sm * (k["smooth"] * .86))
+    # 勻膚：顏色往整張臉的膚色靠，暗沉的補亮
     D = L - m
     if k["even"]:
-        c += n(sm * (k["even"] * .6)) * np.clip(D, -.12, .14)
+        z = sm * k["even"]
+        yd = n(np.clip(D @ W3, -.03, .07))
+        c += n(z * .5) * yd + n(z * .7) * np.clip(D - n(D @ W3), -.09, .09)
     if k["bag"]:
-        c += n(M["under"] * loose * (k["bag"] * .85)) * np.clip(D, -.02, .25)
+        c += n(M["under"] * loose * (k["bag"] * .8)) * np.clip(D, -.02, .2)
     if k["fold"]:
-        c += n(M["folds"] * loose * ex * (k["fold"] * .85)) * np.clip(D, 0, .22)
-    if k["smooth"]:
-        c += (A * c0 + B - c0) * n(sm * (k["smooth"] * .92))
+        c += n(M["folds"] * loose * ex * (k["fold"] * .7)) * np.clip(D, 0, .18)
     if k["matte"]:
         y = np.maximum(c @ W3, .01)
-        c *= n(1 - sm * (k["matte"] * .8) * np.maximum(0, y - (L @ W3 + .03)) / y)
+        c *= n(1 - sm * (k["matte"] * .7) * np.maximum(0, y - (L @ W3 + .04)) / y)
     if k["sharp"]:
-        c += (c0 - m) * n(face * (1 - sm * k["smooth"]) * (k["sharp"] * .7))
-    if k["white"] or k["rosy"]:
-        a, b = k["white"], k["rosy"]
-        wide = (1 - sstep(.7, 1.0, np.sqrt(X ** 2 + (Y - .5) ** 2) / 2.1)) * skin
+        c += (c0 - m) * n(face * (1 - ex) * (k["sharp"] * .35))
+    # 美白、冷暖、紅潤：臉、耳朵、脖子一起，才不會像戴面具
+    if k["white"] or k["rosy"] or k["tone"] or k["even"]:
+        far = np.sqrt(X ** 2 + (Y - .5) ** 2) / 2.1
+        near = 1 - sstep(1.35, 1.75, np.abs(X))
+        z = np.maximum(face * loose * ex, (1 - sstep(.84, 1.0, far)) * near * skin)
         clip(c)
-        c += n(wide) * np.array([.62 * a + .22 * b, .60 * a - .10 * b, .70 * a + .02 * b], np.float32) * c * (1 - c)
+        y = c @ W3
+        v = c - n(y)
+        y1 = y + z * y * (1 - y) * (.62 * k["white"] + .05 * k["rosy"])
+        cb, cr = v[..., 2] / 1.8556, v[..., 0] / 1.5748
+        v = L - n(L @ W3)
+        y = z * (1 - face) * k["even"] * .5                      # 脖子和耳朵的顏色往臉靠
+        cb, cr = cb + (v[..., 2] / 1.8556 - cb) * y, cr + (v[..., 0] / 1.5748 - cr) * y
+        cb1 = cb * (1 - z * .3 * k["white"]) + z * (.012 * k["rosy"] - .03 * k["tone"])
+        cr1 = cr * (1 - z * .3 * k["white"]) + z * (.022 * k["rosy"] + .012 * k["tone"])
+        c = np.stack([y1 + 1.5748 * cr1, y1 - .18732 * cb1 - .46812 * cr1, y1 + 1.8556 * cb1], -1)
     if k["bright"]:
         ir = np.clip(sum(1 - sstep(q[2] * .85, q[2] * 1.15, np.sqrt((X - q[0]) ** 2 + (Y - q[1]) ** 2)) for q in iris), 0, 1)
         e = M["eyes"] * k["bright"]
         wh = e * (1 - ir)
         y = n(c @ W3)
         clip(c)
-        c += (y - c) * n(wh * .4) + n(wh * .55 + e * ir * .3) * c * (1 - c) + (c0 - m) * n(e * ir * .5)
+        c += (y - c) * n(wh * .35) + n(wh * .45 + e * ir * .35) * c * (1 - c) + np.maximum(c0 - m, 0) * n(e * ir * .5)
     if k["teeth"]:
         y = c @ W3
         g = M["inner"] * sstep(.3, .55, y / ys) * (1 - sstep(-.01, .04, cbcr(c)[1] - t0)) * k["teeth"]
         clip(c)
-        c += (n(y) * np.array([1.0, 1.0, .99], np.float32) - c) * n(g * .65)
-        c += n(g * .5) * c * (1 - c)
+        c += (n(y) * np.array([1.0, 1.0, .99], np.float32) - c) * n(g * .8)
+        c += n(g * .8) * c * (1 - c)
     if k["shadow"]:
         c *= 1 - n(M["lids"] * (1 - M["eyes"]) * loose * (k["shadow"] * .75)) * (1 - hexc(COLORS["shadow"][P["shadowC"]][1]))
     if k["liner"]:
@@ -481,8 +518,8 @@ def shade(im, X, Y, M, m, A, B, L, sk, P, w, iris):
 
 
 # 快速版（fx\\beauty_fast.dll，原始碼 native\\beauty_fast.c）：上色、加回去、變形用 C 算，公式和這裡一樣。載不進來就用這裡的 numpy 版
-ORD = ("smooth", "even", "white", "rosy", "bag", "fold", "matte", "teeth", "bright", "sharp", "lip", "blush", "shadow", "liner", "brow", "contour")
-MORD = ("face", "lips", "inner", "eyes", "brows", "under", "folds", "cheeks", "sides", "light", "lids", "lash")
+ORD = ("smooth", "even", "white", "rosy", "bag", "fold", "matte", "teeth", "bright", "sharp", "lip", "blush", "shadow", "liner", "brow", "contour", "spot", "tone")
+MORD = ("face", "lips", "inner", "eyes", "brows", "nose", "under", "folds", "cheeks", "sides", "light", "lids", "lash")
 _LIB = [0]
 
 
@@ -494,9 +531,9 @@ def lib():
             f = os.path.join(ST.BASE, "fx", "beauty_fast." + ("dll" if os.name == "nt" else "so"))
             if cv2.checkHardwareSupport(11) and cv2.checkHardwareSupport(12) and not os.environ.get("VIDEOAI_SLOW_BEAUTY"):
                 d = ct.CDLL(f)
-                if d.bf_version() == 1:
+                if d.bf_version() == 3:
                     I, V = ct.c_int, ct.c_void_p
-                    d.bf_shade.argtypes = [I, I, V, I, I, V, V, V, V, V, V, V, ct.c_float, V]
+                    d.bf_shade.argtypes = [I, I, V, V, I, I, V, V, V, V, V, V, V, ct.c_float, V]
                     d.bf_apply.argtypes = [V, I, I, I, V, I, I, V, V, I, I]
                     _LIB[0] = d
         except (OSError, AttributeError):
@@ -504,19 +541,54 @@ def lib():
     return _LIB[0]
 
 
+_KEEP = []
+
+
+def pool():
+    """讓 NumPy 和 OpenCV 重複使用記憶體（原因寫在 native\\beauty_fast.c）。只影響呼叫的這個執行緒，不行就照原本的"""
+    d = lib()
+    if not d:
+        return False
+    if _KEEP:                                                    # 別條線設過了，這條線照用
+        _KEEP[3](_KEEP[2])
+        return True
+    try:
+        class Alloc(ct.Structure):
+            _fields_ = [("ctx", ct.c_void_p)] + [(k, ct.c_void_p) for k in ("malloc", "calloc", "realloc", "free")]
+
+        class Handler(ct.Structure):                             # NumPy 的 PyDataMem_Handler，版本 1
+            _fields_ = [("name", ct.c_char * 127), ("version", ct.c_uint8), ("a", Alloc)]
+        api = ct.pythonapi
+        api.PyCapsule_GetPointer.restype, api.PyCapsule_GetPointer.argtypes = ct.c_void_p, [ct.py_object, ct.c_char_p]
+        api.PyCapsule_New.restype, api.PyCapsule_New.argtypes = ct.py_object, [ct.c_void_p, ct.c_char_p, ct.c_void_p]
+        tab = ct.cast(api.PyCapsule_GetPointer(np._core._multiarray_umath._ARRAY_API, None), ct.POINTER(ct.c_void_p))
+        if ct.CFUNCTYPE(ct.c_uint)(tab[211])() < 0x0F:           # PyArray_GetNDArrayCFeatureVersion：1.22 以後才有
+            return False
+        h = Handler(b"videoai", 1, Alloc(None, *[ct.cast(getattr(d, "bp_" + k), ct.c_void_p).value for k in ("malloc", "calloc", "realloc", "free")]))
+        name = b"mem_handler"
+        cap = api.PyCapsule_New(ct.addressof(h), name, None)
+        put = ct.PYFUNCTYPE(ct.py_object, ct.py_object)(tab[304])      # PyDataMem_SetHandler
+        put(cap)
+        _KEEP.extend([h, name, cap, put])
+        return np._core.multiarray.get_handler_name(np.zeros(9)) == "videoai"
+    except (AttributeError, ValueError, OSError, TypeError):
+        return False
+
+
 def pt(a):
     return a.ctypes.data_as(ct.c_void_p)
 
 
-_BUF = {}
+_BUF = threading.local()                                       # 每條線各用各的，兩格可以同時算
 
 
 def buf(name, shape, dtype=np.float32):
     """重複使用的記憶體。每一格都重新要一大塊的話，Windows 會花很多時間在清空和搬動"""
     n = int(np.prod(shape))
-    a = _BUF.get((name, dtype))
+    d = _BUF.__dict__
+    a = d.get((name, dtype))
     if a is None or a.size < n:
-        a = _BUF[(name, dtype)] = np.empty(int(n * 1.2), dtype)
+        a = d[(name, dtype)] = np.empty(int(n * 1.2), dtype)
     return a[:n].reshape(shape)
 
 
@@ -550,12 +622,23 @@ def paint(Y, U, V, x0, y0, H, f, P):
             for a in range(0, wh, STRIP):
                 wk[a:a + STRIP] = clip(cv2.transform(y3[a:a + STRIP].astype(np.float32), TO_RGB))
             lo = cv2.resize(wk, (lw, lh), interpolation=cv2.INTER_AREA)
+        px = S * ww / w_
+        # 補掉小黑點、痘疤、鬍渣：先變亮再變暗（closing），比核心小的暗點就不見了，臉的輪廓不變
+        r_ = max(1, int(round(.05 * px)))
+        ke = np.ones((2 * r_ + 1, 1), np.uint8)
+        mo = lambda f_, q: f_(f_(q, ke, borderType=cv2.BORDER_REPLICATE), ke.T, borderType=cv2.BORDER_REPLICATE)  # noqa: E731
+        a, b, c = cv2.split(y3)
+        y4 = cv2.merge([mo(cv2.erode, mo(cv2.dilate, a)), mo(cv2.erode, mo(cv2.dilate, b)), mo(cv2.dilate, mo(cv2.erode, c))])      # 紅色（V）要反過來做
+        lc = clip(cv2.transform(cv2.resize(y4, (lw, lh), interpolation=cv2.INTER_AREA).astype(np.float32), TO_RGB))
+        q = lc - lo
+        g = q @ W3 / max(.05, float(sk @ W3))
+        lo = lo + q * ((1 - sstep(.3, .5, g)) * (1 - (1 - P["spot"] / 100) * (1 - .7 * P["smooth"] / 100)))[..., None]
         px = S * lw / w_
         bx = lambda q, k: cv2.blur(q, (2 * k + 1, 2 * k + 1), borderType=cv2.BORDER_REPLICATE)  # noqa: E731
         rad = max(1, int(round(.11 * px)))
         m = bx(lo, rad)
         var = np.maximum(bx(lo * lo, rad) - m * m, 0)
-        A = var / (var + .0045)
+        A = var / (var + .0045 + .003 * P["smooth"] / 100)
         B, A = bx(m * (1 - A), rad), bx(A, rad)
         sk = sk.astype(np.float32)
         T = lambda a, b: (lambda q: (q - [x0, y0]) * [a / w_, b / h_])  # noqa: E731
@@ -585,14 +668,14 @@ def paint(Y, U, V, x0, y0, H, f, P):
                     ls[i * 3 + a] = c
             ks, gs, irs, cs = fl([P[q] / 100 for q in ORD]), fl([c0[0], cx[0], cy[0], c0[1], cx[1], cy[1]]), fl(ir).ravel(), np.concatenate([hexc(COLORS[q][P[q + "C"]][1]) for q in ("lip", "blush", "shadow")])
             ms = (ct.c_void_p * len(MORD))(*[M[q].ctypes.data if q in M else None for q in MORD])
-            if fast.bf_shade(ww, wh, pt(y3), lw, lh, pt(ls), ms, pt(ks), pt(gs), pt(irs), pt(cs), pt(fl(sk)), float(w), pt(D)):
+            if fast.bf_shade(ww, wh, pt(y3), pt(y4), lw, lh, pt(ls), ms, pt(ks), pt(gs), pt(irs), pt(cs), pt(fl(sk)), float(w), pt(D)):
                 raise MemoryError("bf_shade")
         else:
             m, A, B, L = [big(k, q) for k, q in zip("mABL", low)]
         for a in range(0, 0 if fast else wh, STRIP):
             b = min(wh, a + STRIP)
             X, Y_ = local(ww, wh, a, b)
-            o = shade(wk[a:b], X, Y_, {q: F(v[a:b]) for q, v in M.items()}, m[a:b], A[a:b], B[a:b], L[a:b], sk, P, w, ir)
+            o = shade(wk[a:b], X, Y_, {q: F(v[a:b]) for q, v in M.items()}, m[a:b], A[a:b], B[a:b], L[a:b], sk, P, w, ir, clip(cv2.transform(y4[a:b].astype(np.float32), TO_RGB)))
             D[0][a:b], D[1][a:b], D[2][a:b] = cv2.split(cv2.transform(o - wk[a:b], DELTA))
         for i, q in enumerate(() if fast else (Y, U, V)):
             cv2.add(q, cv2.resize(D[i], (q.shape[1], q.shape[0]), buf("up", q.shape), interpolation=cv2.INTER_LINEAR), dst=q, dtype=cv2.CV_8U)
@@ -647,47 +730,98 @@ _w = np.array([.2126, .7152, .0722])
 DELTA = np.vstack([_w * 219, (np.array([0, 0, 1]) - _w) / 1.8556 * 224, (np.array([1, 0, 0]) - _w) / 1.5748 * 224]).astype(np.float32)      # RGB 差多少 → YUV 差多少
 
 
-def frame(b0, W, H, faces, P):
-    """直接改 yuv420p 的一張畫面，只動臉附近，其他地方一個位元都不變"""
-    import cv2
-    Yp = b0[:W * H].reshape(H, W)
-    U, V = b0[W * H:W * H * 5 // 4].reshape(H // 2, W // 2), b0[W * H * 5 // 4:].reshape(H // 2, W // 2)
+def frame(b0, W, H, faces, P, roi=None):
+    """直接改 yuv420p 的一張畫面，只動臉附近，其他地方一個位元都不變。roi：b0 只是整張畫面的一塊 (x, y, 寬, 高)"""
+    x0, y0, w_, h_ = roi or (0, 0, W, H)
+    n = w_ * h_
+    Yp = b0[:n].reshape(h_, w_)
+    U, V = b0[n:n * 5 // 4].reshape(h_ // 2, w_ // 2), b0[n * 5 // 4:n * 3 // 2].reshape(h_ // 2, w_ // 2)
     for f in faces:
         a, b, c, d = box(f, W, H)
+        a, b, c, d = max(a, x0), max(b, y0), min(c, x0 + w_), min(d, y0 + h_)
         if c - a < 24 or d - b < 24:
             continue
+        v = [Yp[b - y0:d - y0, a - x0:c - x0]] + [q[(b - y0) // 2:(d - y0) // 2, (a - x0) // 2:(c - x0) // 2] for q in (U, V)]
+        if lib():                                                # 快速版自己會處理，不用先複製出來
+            paint(*v, a, b, H, f, P)
+            continue
         g = []
-        for i, q in enumerate((Yp[b:d, a:c], U[b // 2:d // 2, a // 2:c // 2], V[b // 2:d // 2, a // 2:c // 2])):
-            if lib():
-                g.append(q)                                      # 快速版自己會處理，不用先複製出來
-                continue
+        for i, q in enumerate(v):
             g.append(buf(f"g{i}", q.shape, np.uint8))
             g[i][:] = q
         paint(*g, a, b, H, f, P)
-        if lib():
-            continue
-        Yp[b:d, a:c], U[b // 2:d // 2, a // 2:c // 2], V[b // 2:d // 2, a // 2:c // 2] = g
+        for q, z in zip(v, g):
+            q[:] = z
+
+
+def region(tracks, t0, n, fps, who, W, H):
+    """這一段裡，臉會用到的範圍（整段固定一塊，對齊 16）→ (x, y, 寬, 高)"""
+    q = [box(f, W, H) for i in range(n) for f in at(tracks, t0 + i / fps, who)]
+    if not q:
+        return None
+    a, b, c, d = np.min([x[:2] for x in q], 0).tolist() + np.max([x[2:] for x in q], 0).tolist()
+    a, b, c, d = a // 16 * 16, b // 16 * 16, min(W, -(-c // 16) * 16), min(H, -(-d // 16) * 16)
+    return a, b, c - a, d - b
+
+
+def direct(src, W, H):
+    """整張畫面能不能一直留在顯示卡裡（不用縮放、不用轉方向）→ 解碼器名稱"""
+    try:
+        j = json.loads(subprocess.run([ST.FP, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,codec_name,pix_fmt:stream_side_data=rotation", "-of", "json", src], capture_output=True, text=True, creationflags=NOWIN).stdout)["streams"][0]
+    except (ValueError, KeyError, IndexError, OSError):
+        return None
+    if (j.get("width"), j.get("height")) != (W, H) or j.get("pix_fmt") not in ("yuv420p", "yuv420p10le") or any(x.get("rotation") for x in j.get("side_data_list") or []):
+        return None
+    return {"h264": "h264_cuvid", "hevc": "hevc_cuvid", "av1": "av1_cuvid", "vp9": "vp9_cuvid"}.get(j.get("codec_name"))
 
 
 # ------------------------------------------------------------------ 輸出：處理切好的片段
-def one(src, dst, t0, tracks, P, enc, beat=lambda: None):
-    """t0：這個片段在工作用影片的第幾秒。beat：每做好一格叫一次"""
-    j = json.loads(subprocess.run([ST.FP, "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height,r_frame_rate", "-of", "json", src], capture_output=True, text=True, creationflags=NOWIN).stdout)["streams"][0]
-    W, H = j["width"], j["height"]
-    a, b = j["r_frame_rate"].split("/")
-    fps = float(a) / float(b)
-    n = W * H * 3 // 2
+def one(src, dst, t0, tracks, P, enc, beat=lambda: None, cut=None):
+    """t0：這個片段在工作用影片的第幾秒。beat：每做好一格叫一次。
+    cut：直接從原片切（{ss, n, fps, W, H, hw}），切和美顏一次做完，不用先壓一次再解開；沒給就是整個 src"""
     import queue
     import time
+    if cut:
+        W, H, rate, d = cut["W"], cut["H"], repr(cut["fps"]), cut["n"] / cut["fps"]
+        fps = cut["fps"]
+        ri = [*cut["hw"], "-ss", f"{cut['ss']:.3f}", "-i", src, "-an", "-frames:v", str(cut["n"]), "-t", f"{d + .5 / fps:.4f}", "-vf", f"scale={W}:{H},fps={rate},tpad=stop_mode=clone:stop_duration=1,format=yuv420p"]
+        au = ["-ss", f"{cut['ss']:.3f}", "-t", f"{d + 1:.3f}", "-i", src]
+        ac = ["-af", f"aresample=48000,apad=pad_dur=1,atrim=0:{d:.5f},afade=t=in:d=0.012,afade=t=out:st={max(d - 0.012, 0):.3f}:d=0.012", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
+    else:
+        j = json.loads(subprocess.run([ST.FP, "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height,r_frame_rate", "-of", "json", src], capture_output=True, text=True, creationflags=NOWIN).stdout)["streams"][0]
+        W, H, rate = j["width"], j["height"], j["r_frame_rate"]
+        a, b = rate.split("/")
+        fps = float(a) / float(b)
+        ri, au, ac = ["-i", src, "-an"], ["-i", src], ["-c:a", "copy"]
+    roi = cut and cut.get("dec") and region(tracks, t0, cut["n"], fps, P["who"], W, H)
+    n = W * H * 3 // 2
+    vin, vmap, pf = ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{W}x{H}", "-r", rate, "-color_range", "tv", "-i", "-"], ["-map", "0:v"], ["-pix_fmt", "yuv420p"]
+    if roi:                                                      # 整張 4K 留在顯示卡裡，只有臉那一塊拿出來算、再貼回去。每格少搬一百多 MB
+        x_, y_, w_, h_ = roi
+        n = w_ * h_ * 3 // 2
+        sp = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"      # 標記先寫成一樣，不然 FFmpeg 會自己插一個轉換，顯示卡裡的畫面不能轉
+        t_ = ["-ss", f"{cut['ss']:.3f}", "-t", f"{d + .5 / fps:.4f}"]
+        vin = ["-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w_}x{h_}", "-r", rate, "-color_range", "tv", "-i", "-"]
+        if cut["dec"] == "cpu":                                  # 沒有顯示卡時測試用
+            ri = [*t_, "-i", src, "-an", "-frames:v", str(cut["n"]), "-vf", f"fps={rate},crop={w_}:{h_}:{x_}:{y_},format=yuv420p"]
+            vin += [*t_, "-i", src, "-filter_complex", f"[1:v]fps={rate},setpts=N/{rate}/TB,format=yuv420p[a];[a][0:v]overlay={x_}:{y_}:eof_action=endall:format=yuv420[v]"]
+        else:
+            ri = ["-c:v", cut["dec"], "-surfaces", "10", "-crop", f"{y_}x{H - y_ - h_}x{x_}x{W - x_ - w_}", *t_, "-i", src, "-an", "-frames:v", str(cut["n"]), "-vf", f"fps={rate},format=yuv420p"]
+            vin = ["-init_hw_device", "cuda=cu", "-filter_hw_device", "cu", *vin, "-threads", "1", "-hwaccel", "cuda", "-hwaccel_device", "cu", "-hwaccel_output_format", "cuda", *t_, "-i", src,
+                   "-filter_complex", f"[1:v]{sp},fps={rate},setpts=N/{rate}/TB,scale_cuda=format=yuv420p[a];[0:v]{sp},hwupload_cuda[b];[a][b]overlay_cuda=x={x_}:y={y_}:eof_action=endall[v]"]
+            pf = []
+        k = vin.index("-filter_complex")                         # 聲音是最後一個輸入，要排在濾鏡前面
+        vin, vmap, au = vin[:k] + au + vin[k:], ["-map", "[v]"], []
     out_r, out_w = pipe(n * 2)
     in_r, in_w = pipe(n * 2)
-    rd = subprocess.Popen([ST.FF, "-v", "error", "-i", src, "-an", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"], stdout=out_w, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=NOWIN)
+    ai = "2" if roi else "1"
+    rd = subprocess.Popen([ST.FF, "-v", "error", *ri, "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"], stdout=out_w, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=NOWIN)
     out_w.close()
-    wr = subprocess.Popen([ST.FF, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{W}x{H}", "-r", j["r_frame_rate"], "-color_range", "tv", "-i", "-", "-i", src, "-map", "0:v", "-map", "1:a?", "-c:a", "copy", *enc,
-                           "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", dst], stdin=in_r, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=NOWIN)
+    wr = subprocess.Popen([ST.FF, "-y", "-v", "error", *vin, *au, *vmap, "-map", f"{ai}:a:0?", *ac, *enc,
+                           *pf, "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", dst], stdin=in_r, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=NOWIN)
     in_r.close()
     free = queue.Queue()                                         # 用完的記憶體拿回來再用，不要每格重新要 12MB
-    err, got, put, T = [], queue.Queue(3), queue.Queue(3), [0.0, 0.0, 0.0]      # T：等讀、計算、等寫，各花幾秒
+    err, got, put, T = [], queue.Queue(4), queue.Queue(3), [0.0, 0.0, 0.0]      # T：等讀、計算、等寫，各花幾秒
     th = threading.Thread(target=lambda: err.append(wr.stderr.read()), daemon=True)
     th.start()
 
@@ -728,32 +862,45 @@ def one(src, dst, t0, tracks, P, enc, beat=lambda: None):
     ths = [threading.Thread(target=f, daemon=True) for f in (reader, writer)]
     for x in ths:
         x.start()
-    i = 0
-    while True:
-        a_ = time.perf_counter()
-        buf = got.get()
-        b_ = time.perf_counter()
-        if buf is None:
-            break
-        fs = at(tracks, t0 + i / fps, P["who"])
+
+    def calc(b, k):
+        fs = at(tracks, t0 + k / fps, P["who"])
         if fs:
-            frame(np.frombuffer(buf, np.uint8), W, H, fs, P)
-        c_ = time.perf_counter()
-        put.put(buf)
-        T[0] += b_ - a_
-        T[1] += c_ - b_
-        T[2] += time.perf_counter() - c_
-        i += 1
-        beat()
-        if wr.poll() is not None:
-            break
+            frame(np.frombuffer(b, np.uint8), W, H, fs, P, roi)
+        return b
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+    i, k, end, run = 0, 0, False, deque()
+    with ThreadPoolExecutor(2, initializer=pool) as ex:          # 兩格同時算，照順序寫出去
+        while True:
+            a_ = time.perf_counter()
+            while not end and len(run) < 3:
+                b = got.get()
+                if b is None:
+                    end = True
+                else:
+                    run.append(ex.submit(calc, b, k))
+                    k += 1
+            b_ = time.perf_counter()
+            if not run:
+                break
+            b = run.popleft().result()
+            c_ = time.perf_counter()
+            put.put(b)
+            T[0] += b_ - a_
+            T[1] += c_ - b_
+            T[2] += time.perf_counter() - c_
+            i += 1
+            beat()
+            if wr.poll() is not None:
+                break
     put.put(None)
     rd.kill()
     rd.wait()
     ths[1].join(120)
     th.join(120)
-    if wr.wait() or not i:
-        raise RuntimeError("美顏處理失敗：" + b"".join(err).decode("utf-8", "replace")[-200:])
+    if wr.wait() or not i or cut and i < cut["n"]:
+        raise RuntimeError("美顏處理失敗：" + "\n".join(x[:200] for x in b"".join(err).decode("utf-8", "replace").splitlines())[:1500])
     return i, T
 
 
@@ -771,13 +918,14 @@ def pipe(size):
 _W = {}
 
 
-def _child(work, cnt):
+def _child(work, cnt, sem=None):
     """另開的程式：每個各用一個核心，不會互相等"""
     import cv2
     import onejob
     onejob.awake()
     cv2.setNumThreads(1)
-    _W.update(r=load(work), n=cnt)
+    pool()
+    _W.update(r=load(work), n=cnt, sem=sem)
 
 
 def _beat():
@@ -785,26 +933,75 @@ def _beat():
         _W["n"].value += 1
 
 
+def prof(work):
+    """work 裡有 _profile 檔（內容不是空的）時，記下每一步花多少時間"""
+    try:
+        return os.path.getsize(os.path.join(work, "_profile")) > 0
+    except OSError:
+        return False
+
+
+def note(work, name, text):
+    """寫紀錄。好幾個程式會同時寫，寫不進去就算了，不可以影響輸出"""
+    try:
+        with open(os.path.join(work, name), "a", encoding="utf-8") as h:
+            h.write(text)
+    except OSError:
+        pass
+
+
 def _work(x):
-    """處理一段。顯示卡編碼不行就改用 CPU，再不行回傳原因"""
-    f, o, t0, d, P, enc = x
+    """輪到才做：同時幾個由 render 看顯示卡記憶體決定"""
+    if not _W.get("sem"):
+        return _work1(x)
+    with _W["sem"]:
+        return _work1(x)
+
+
+def _work1(x):
+    """處理一段。顯示卡不行就改用 CPU，再不行回傳原因"""
+    f, o, t0, P, enc, cut = x
+    d = cut["n"] / cut["fps"]
     tr = [t for t in _W["r"]["tracks"] if t["s"] / FPS < t0 + d + .2 and (t["s"] + t["n"]) / FPS > t0 - .2]
     why = ""
-    for en in (enc, ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-threads", "3"]):
+
+    def log(m):                                                  # 哪裡慢、哪裡失敗，查問題用
+        note(os.path.dirname(os.path.dirname(o)), "beauty_time.txt", m + "\n")
+    for en in (enc, enc, ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-threads", "3"]):
         try:
-            n, T = one(f, o + ".part.mp4", t0, tr, P, en, _beat)
+            pf = os.path.join(os.path.dirname(os.path.dirname(o)), "_profile")
+            if prof(os.path.dirname(pf)):                               # 查哪裡慢用：work 裡放一個 _profile 檔，結果寫在 beauty_prof.txt
+                import cProfile
+                import io
+                import pstats
+                pr = cProfile.Profile()
+                n, T = pr.runcall(one, f, o + ".part.mp4", t0, tr, P, en, _beat, cut)
+                h = io.StringIO()
+                pstats.Stats(pr, stream=h).sort_stats("tottime").print_stats(22)
+                note(pf[:-9], "beauty_prof.txt", f"\n==== {n} 格\n" + h.getvalue())
+            else:
+                n, T = one(f, o + ".part.mp4", t0, tr, P, en, _beat, cut)
             os.replace(o + ".part.mp4", o)
-            with open(os.path.join(os.path.dirname(os.path.dirname(o)), "beauty_time.txt"), "a", encoding="utf-8") as h:      # 哪裡慢，查問題用
-                h.write(f"{n} 格　每格毫秒：等讀 {T[0] / n * 1000:.0f}　計算 {T[1] / n * 1000:.0f}　等寫 {T[2] / n * 1000:.0f}　{en[1]}{"" if lib() else "　（慢速版）"}\n")
+            log(f"{n} 格　每格毫秒：等讀 {T[0] / n * 1000:.0f}　計算 {T[1] / n * 1000:.0f}　等寫 {T[2] / n * 1000:.0f}　{en[1]}{'　只搬臉' if cut.get('dec') else '　顯示卡解碼' if cut['hw'] else ''}{'' if lib() else '　（慢速版）'}")
             return ""
-        except (RuntimeError, OSError, ValueError) as e:
-            why = str(e)[-200:]
+        except (RuntimeError, OSError, ValueError, KeyError) as e:
+            why, cut = str(e)[:1500], dict(cut, hw=[], dec=None)
+            log(f"失敗：{why}")
     return why
 
 
-def render(files, spans, clips, work, beauty, enc, say=print, tick=None):
-    """files 是照 spans 切好的片段 → 處理過的片段。做過的不重做，沒有臉的直接用原本的。
-    用好幾個程式一起算。超過 3 分鐘一格都沒動就重開，還是不行的那幾段用原本的畫面，不會整支卡住"""
+def vram():
+    """顯示卡還有多少記憶體（MB）。問不到就當 0"""
+    try:
+        return int(subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10, creationflags=NOWIN).stdout.split()[0])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return 0
+
+
+def render(spans, frames, sizes, fps, clips, work, beauty, enc, hw=(), say=print, tick=None):
+    """有臉的片段直接從原片切出來，順便做美顏 → {第幾段: 檔案}。沒有臉的不在裡面，roughcut.render 照平常切。
+    frames：每段幾格；sizes：每段 (寬, 高)。做過的不重做。
+    用好幾個程式一起算。超過 3 分鐘一格都沒動就重開，還是不行的那幾段就照平常切（沒有美顏），不會整支卡住"""
     import multiprocessing as mp
     import time
     P = clean(beauty)
@@ -816,7 +1013,7 @@ def render(files, spans, clips, work, beauty, enc, say=print, tick=None):
         def face(f):
             if f >= seen[0] + .05:
                 seen[0] = f
-                say(f"進度 13% 找臉的位置 {round(f * 100)}%（只有第一次）")
+                say(f"進度 1% 找臉的位置 {round(f * 100)}%（只有第一次）")
         track(work, clips, face)
         r = load(work, False)
     pj = ST._read(os.path.join(work, "proxy.json"), {})
@@ -825,26 +1022,35 @@ def render(files, spans, clips, work, beauty, enc, say=print, tick=None):
         offs = [sum(c["duration"] for c in clips[:i]) for i in range(len(clips))]
     od = os.path.join(work, "segs_face")
     os.makedirs(od, exist_ok=True)
-    out, made, todo = list(files), set(), []
-    for i, (f, (c, s, e)) in enumerate(zip(files, spans)):
-        t0 = offs[c] + s
+    out, made, todo = {}, set(), []
+    for i, (c, s, e) in enumerate(spans):
+        t0, f = offs[c] + s, clips[c]["path"]
         if not any(t["s"] / FPS < t0 + e - s + .2 and (t["s"] + t["n"]) / FPS > t0 - .2 for t in r["tracks"]):
             continue
         st = os.stat(f)
-        name = lambda en: hashlib.md5(repr((VER, 5, P, os.path.basename(f), st.st_size, int(st.st_mtime), r["id"], c, s, e, en)).encode()).hexdigest()[:16]  # noqa: E731, B023
-        k = name(enc)
-        if enc[1:4] == ["h264_nvenc", "-preset", "p3"] and not os.path.exists(os.path.join(od, k + ".mp4")):      # 2026.12.24 以前壓得比較細的，做過就沿用
-            o = name([*enc[:3], "p4", "-cq", str(int(enc[5]) - 3), *enc[6:]])
-            k = o if os.path.exists(os.path.join(od, o + ".mp4")) else k
+        k = hashlib.md5(repr((VER, 9, P, f, st.st_size, int(st.st_mtime), r["id"], s, frames[i], fps, sizes[i], enc)).encode()).hexdigest()[:16]
         out[i] = os.path.join(od, k + ".mp4")
         made.add(k + ".mp4")
         if not os.path.exists(out[i]):
-            m = os.path.basename(f).rsplit("_f", 1)
-            todo.append((int(m[1][:-4]) if len(m) == 2 and m[1][:-4].isdigit() else round((e - s) * 30), i, (f, out[i], t0, e - s, P, enc)))
+            todo.append((frames[i], i, (f, out[i], t0, P, enc, dict(ss=s, n=frames[i], fps=fps, W=sizes[i][0], H=sizes[i][1], hw=[]))))
+    go1 = max(2, min(12 if (os.cpu_count() or 4) >= 20 else 8, (os.cpu_count() or 4) - 2))
+    free = vram() if hw else 0
+    dec = {}
+    if os.environ.get("VIDEOAI_ROI") or enc[1] == "h264_nvenc" and free > 1300 * 2 + 1500:
+        for x in todo:                                           # 大小跟原片一樣的：整張畫面留在顯示卡，只搬臉
+            f, q = x[2][0], x[2][5]
+            if (f, q["W"], q["H"]) not in dec:
+                dec[(f, q["W"], q["H"])] = direct(f, q["W"], q["H"])
+            q["dec"] = os.environ.get("VIDEOAI_ROI") or dec[(f, q["W"], q["H"])]
+    if any(dec.values()) and free:
+        go1 = min(go1, 8)
+    elif free > 600 * min(go1, len(todo)) + 1500:                # 解碼也交給顯示卡，CPU 留給美顏。記憶體不夠時不要，不然編碼會失敗
+        for x in todo:
+            x[2][5]["hw"] = list(hw)
     say(f"  美顏：{len(todo)} 段要處理" + (f"，{len(made) - len(todo)} 段之前做過" if len(made) > len(todo) else ""))
     total, ctx = max(1, sum(n for n, *_ in todo)), mp.get_context("spawn")
     todo.sort(key=lambda x: -x[0])                               # 長的先做，最後才不會只剩一個在跑
-    for go in (max(2, min(12 if (os.cpu_count() or 4) >= 20 else 8, (os.cpu_count() or 4) - 2)), 2):      # 顯示卡一次能編碼的數量有限，最多 8 個
+    for go in (go1, 2):
         todo = [x for x in todo if not os.path.exists(x[2][1])]
         if not todo:
             break
@@ -852,12 +1058,30 @@ def render(files, spans, clips, work, beauty, enc, say=print, tick=None):
         for v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
             os.environ[v] = "1"
         cnt = ctx.Value("l", 0)
-        pool = ctx.Pool(min(go, len(todo)), _child, (work, cnt))
+        gpu = bool(any(dec.values()) and free)
+        many = min(go, len(todo))
+        sem = ctx.Semaphore(2 if gpu else many)                  # 顯示卡記憶體塞滿會慢上百倍：先開 2 個，看一個實際用多少，再決定還能開幾個
+        free0 = vram() if gpu else 0
+        pool = ctx.Pool(many, _child, (work, cnt, sem))
         try:
             res = [pool.apply_async(_work, (x[2],)) for x in todo]
-            last, t = -1, time.time()
+            last, t, tg, low, t_on = -1, time.time(), 0, free0, 0
             while not all(q.ready() for q in res):
                 time.sleep(.5)
+                if gpu and cnt.value > 0:
+                    t_on = t_on or time.time()
+                    low = min(low, vram())
+                    if time.time() - t_on > 5:
+                        gpu, one_ = False, max(500, (free0 - low) / min(2, many))
+                        more = max(0, min(many, int((free0 - 1500) / one_)) - 2)
+                        for _ in range(more):
+                            sem.release()
+                        note(work, "beauty_time.txt", f"顯示卡記憶體剩 {free0}MB，一個用 {one_:.0f}MB，同時做 {2 + more} 個\n")
+                if time.time() - tg > 10 and prof(work):      # 查哪裡慢用
+                    tg = time.time()
+                    import pieces
+                    g = pieces.load()
+                    note(work, "beauty_time.txt", f"GPU {g} | 做好 {done0 + cnt.value} 格　{go} 個一起\n")
                 if cnt.value != last:
                     last, t = cnt.value, time.time()
                 elif time.time() - t > 180:
@@ -869,7 +1093,7 @@ def render(files, spans, clips, work, beauty, enc, say=print, tick=None):
                 if q.ready():
                     try:
                         if q.get():
-                            say("  美顏有一段沒做好：" + q.get())
+                            say("  美顏有一段沒做好：" + q.get()[:300])
                     except Exception as e:  # noqa: BLE001
                         say(f"  美顏有一段沒做好：{str(e)[-200:]}")
         finally:
@@ -877,11 +1101,11 @@ def render(files, spans, clips, work, beauty, enc, say=print, tick=None):
             pool.join()
     bad = [x for x in todo if not os.path.exists(x[2][1])]
     for _, i, _ in bad:
-        out[i] = files[i]
+        del out[i]
     if bad:
         say(f"  ⚠ 有 {len(bad)} 段美顏沒做成，先用原本的畫面")
     old = sorted((os.path.join(od, f) for f in os.listdir(od) if f not in made), key=os.path.getmtime)
-    for f in old[:-150]:
+    for f in old[:-30]:                                          # 4K 一段好幾十 MB，不要留太多
         try:
             os.remove(f)
         except OSError:

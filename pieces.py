@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import threading
+import time
 
 import onejob
 import studio as ST
@@ -26,6 +27,28 @@ def free_gb():
         return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1e9
     except (OSError, AttributeError, ValueError):
         return 4.0
+
+
+_CPU = [None]
+
+
+def load():
+    """電腦現在多忙，查哪裡慢用：CPU（其中系統核心占多少）、剩多少記憶體、顯示卡"""
+    s = ""
+    try:
+        if os.name == "nt":
+            import ctypes as C
+            t = [C.c_ulonglong() for _ in "123"]
+            C.windll.kernel32.GetSystemTimes(*[C.byref(x) for x in t])
+            t = [x.value for x in t]
+            if _CPU[0]:
+                i, k, u = [a - b for a, b in zip(t, _CPU[0])]
+                s = f"CPU {100 * (k + u - i) / max(1, k + u):.0f}%（系統 {100 * (k - i) / max(1, k + u):.0f}%）"
+            _CPU[0] = t
+        g = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,utilization.encoder,utilization.decoder,memory.free", "--format=csv,noheader"], capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=10).stdout.strip()
+        return f"{s} 記憶體剩 {free_gb():.1f}GB 顯示卡 運算、編碼、解碼、剩：{g}"
+    except (OSError, AttributeError, subprocess.SubprocessError):
+        return s
 
 
 def count(frames, fps, W, H, hw):
@@ -165,6 +188,13 @@ def make(todo, fc, inputs, venc, encode, work, part, fps, lufs, tick, say):
     ths = [threading.Thread(target=one, args=(j,)) for j in range(len(todo))] + [threading.Thread(target=audio)]
     for t in ths:
         t.start()
+    import beauty
+    if beauty.prof(work):                                     # 查哪裡慢用
+        t0 = time.time()
+        beauty.note(work, "graph.txt", "\n".join(f"#### 第 {j} 段 {n} 格\n{ip}\n" + f.replace(";", ";\n") for j, (ip, f, n) in enumerate(todo)) + "\n")
+        while any(t.is_alive() for t in ths):
+            time.sleep(8)
+            beauty.note(work, "beauty_time.txt", f"合成 {time.time() - t0:.0f} 秒 {[round(x) for x in done]} / {[n for *_, n in todo]}　{load()}\n")
     for t in ths:
         t.join()
     for k, (c, why) in sorted(res.items(), key=lambda x: "停止" in x[1][1]):
@@ -172,6 +202,10 @@ def make(todo, fc, inputs, venc, encode, work, part, fps, lufs, tick, say):
             return c, why, [], ""
     if len(res) < len(ths):
         return 1, "有一段沒有做完", [], ""
+    for p, (*_, n) in zip(files, todo):                       # 每段剛好幾格先算好了，少一格都不行
+        got = subprocess.run([ST.FP, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames", "-of", "csv=p=0", p], capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+        if got != str(n):
+            return 1, f"{os.path.basename(p)} 應該有 {n} 格，只有 {got} 格", [], ""
     g = ST.fix_loudness(snd, lufs)
     if g:
         say(f"  整體音量自動調整 {g:+.1f} dB")

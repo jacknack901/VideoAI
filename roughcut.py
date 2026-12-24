@@ -728,7 +728,8 @@ def venc_for(cq, side, fps, mid=False):
     if u == "nvenc":
         if mid and side >= 1800:                             # 4K 的點很小，中間檔不用壓得這麼細：檔案小一半，讀寫都快
             return ["-c:v", "h264_nvenc", "-preset", "p3", "-cq", str(cq + 3), "-b:v", "0"]
-        return ["-c:v", "h264_nvenc", "-preset", "p4" if mid or side >= 1800 else "p5", "-cq", str(cq), "-b:v", "0"]
+        return ["-c:v", "h264_nvenc", "-preset", "p4" if mid or side >= 1800 else "p5", "-cq", str(cq + (4 if side >= 1800 else 0)), "-b:v", "0",
+                *(["-maxrate", "60M" if fps > 40 else "42M", "-bufsize", "120M"] if side >= 1800 else [])]        # YouTube 建議 4K 60 格 53～68 Mbps，再大只是檔案大
     if u == "mf":
         m = side * side * 16 / 9 * fps * (.16 if mid else .12) * 2 ** ((18 - cq) / 6) / 1e6
         return ["-c:v", "h264_mf", "-hw_encoding", "true", "-rate_control", "u_vbr", "-b:v", f"{max(8, min(200, m)):.0f}M"]
@@ -746,7 +747,7 @@ def _exact_wav(f, d):
     return o
 
 
-def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=None, fps=None, tick=None, split=False):
+def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=None, fps=None, tick=None, split=False):
     """split：不接成一個大檔（4K 長片會有好幾 GB，光是搬就要好幾分鐘），回傳 (畫面清單 concat.txt, 聲音檔, [(片段, 秒數)])"""
     segdir = os.path.join(work, "segs" if height == 1080 else f"segs{height}")
     os.makedirs(segdir, exist_ok=True)
@@ -757,7 +758,10 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
     soft = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", str(cq - 3), "-threads", "3"]
     venc = venc_for(cq, height, fps, True)
     vert = (clips[0]["h"] or 0) > (clips[0]["w"] or 0)
-    scale = f"scale=-2:{height}" if not vert else f"scale={height}:-2"
+
+    def size(c):                                             # 這段原片切出來多大：短邊是 height
+        w, h = clips[c]["w"] or 1920, clips[c]["h"] or 1080
+        return (height, round(h * height / w / 2) * 2) if vert else (round(w * height / h / 2) * 2, height)
     # 每段剛好幾格：從整支的累計時間算，不是一段一段進位。不然每剪一刀多出不到一格，越後面字幕和聲音差越多
     edge, at = [0], 0.0
     for _, s, e in spans:
@@ -765,9 +769,16 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
         edge.append(max(edge[-1] + 1, round(at * fps)))
     frames = [b - a for a, b in zip(edge, edge[1:])]
 
+    ready = {}
+    if face:                             # 美顏：有臉的片段直接從原片切，切和美顏一次做完
+        ready = face(frames, [size(c) for c, _, _ in spans], fps, venc, HW)
+
     def one(i_span):
         i, (c, s, e) = i_span
+        if i in ready:
+            return ready[i]
         n = frames[i]
+        w_, h_ = size(c)
         out = os.path.join(segdir, f"c{c}_{int(s * 1000)}_{int(e * 1000)}_f{n}.mp4")
         d = n / fps
         if os.path.exists(out):
@@ -779,7 +790,7 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
                 pass
         tmp = out + ".part.mp4"
         cmd = [FF, "-y", "-loglevel", "error", *HW, "-ss", f"{s:.3f}", "-i", clips[c]["path"], "-frames:v", str(n), "-t", f"{d + .5 / fps:.4f}",
-               "-vf", f"{scale},fps={fps},tpad=stop_mode=clone:stop_duration=1,format=yuv420p",
+               "-vf", f"scale={w_}:{h_},fps={fps},tpad=stop_mode=clone:stop_duration=1,format=yuv420p",
                "-af", f"aresample=48000,apad=pad_dur=1,atrim=0:{d:.5f},afade=t=in:d=0.012,afade=t=out:st={max(d - 0.012, 0):.3f}:d=0.012",
                *venc, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", tmp]
         import onejob
@@ -817,8 +828,6 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, post=N
     wavs = []
     with ThreadPoolExecutor(3) as ex:    # 聲音另外接：AAC 每段頭尾會多一點點，直接相接也會累積
         wavs = list(ex.map(lambda x: _exact_wav(x[1], frames[x[0]] / fps), enumerate(files)))
-    if post:                             # 美顏：片段切好之後再逐格處理
-        files = post(files, [str(int(x) - 2) if venc[i - 1] in ("-cq", "-crf") else x for i, x in enumerate(venc)])
     lst = os.path.join(work, "concat.txt")
     with open(lst, "w", encoding="utf-8") as f:
         for f_, n in zip(files, frames):

@@ -11,7 +11,7 @@
 #else
 #define API __attribute__((visibility("default")))
 #endif
-#define VER 1
+#define VER 3
 #define MW 1024
 #define IL static inline __attribute__((always_inline))
 API int bf_version(void) { return VER; }
@@ -45,16 +45,16 @@ static void taps(Tap *t, int n, int m) {                     /* 和 cv2.resize I
 }
 
 /* k 的順序見 beauty.py 的 ORD */
-enum { SMOOTH, EVEN, WHITE, ROSY, BAG, FOLD, MATTE, TEETH, BRIGHT, SHARP, LIP, BLUSH, SHADOW, LINER, BROW, CONTOUR };
-enum { FACE, LIPS, INNER, EYES, BROWS, UNDER, FOLDS, CHEEKS, SIDES, LIGHT, LIDS, LASH, NM };
+enum { SMOOTH, EVEN, WHITE, ROSY, BAG, FOLD, MATTE, TEETH, BRIGHT, SHARP, LIP, BLUSH, SHADOW, LINER, BROW, CONTOUR, SPOT, TONE };
+enum { FACE, LIPS, INNER, EYES, BROWS, NOSE, UNDER, FOLDS, CHEEKS, SIDES, LIGHT, LIDS, LASH, NM };
 
-/* y3：yuv 小圖（交錯）；low：12 層（m、A、B、L 各 rgb）lw×lh；ms：遮罩，沒用到的是 NULL
+/* y3：yuv 小圖（交錯）；y4：補掉小黑點的 yuv 小圖；low：12 層（m、A、B、L 各 rgb）lw×lh；ms：遮罩，沒用到的是 NULL
    g：[X0, X往右, X往下, Y0, Y往右, Y往下]；iris：兩眼各 (X, Y, 半徑)；col：口紅、腮紅、眼影的顏色；out：3 層 w×h，YUV 差多少 */
-API int bf_shade(int w, int h, const uint8_t *y3, int lw, int lh, const float *low, const uint8_t *const *ms,
+API int bf_shade(int w, int h, const uint8_t *y3, const uint8_t *y4, int lw, int lh, const float *low, const uint8_t *const *ms,
                  const float *k, const float *g, const float *iris, const float *col, const float *sk, float W, float *out) {
     if (w > MW || lw > MW) return 1;
     static __thread float r_[12][MW + 8] __attribute__((aligned(32))), b_[12][MW + 8] __attribute__((aligned(32))), M[NM][MW + 8] __attribute__((aligned(32)));
-    static __thread float R0[MW + 8], G0[MW + 8], B0[MW + 8];
+    static __thread float R0[MW + 8], G0[MW + 8], B0[MW + 8], R1[MW + 8], G1[MW + 8], B1[MW + 8];
     static __thread Tap tx[MW];
     static __thread int32_t i0[MW], i1[MW];
     static __thread float tf[MW];
@@ -65,6 +65,7 @@ API int bf_shade(int w, int h, const uint8_t *y3, int lw, int lh, const float *l
     taps(ty, h, lh);
     memset(M, 0, sizeof M);
     const float ys = mx(.05f, lum(sk[0], sk[1], sk[2])), iy = 1.f / ys, u0 = cbf(sk[0], sk[1], sk[2]), t0 = crf(sk[0], sk[1], sk[2]);
+    const float spot = 1 - (1 - k[SPOT]) * (1 - .7f * k[SMOOTH]), tint = k[WHITE] != 0 || k[ROSY] != 0 || k[TONE] != 0 || k[EVEN] != 0 ? 1.f : 0.f;
     const float *lp = col, *bl = col + 3, *sh = col + 6;
     for (int y = 0; y < h; y++) {
         for (int q = 0; q < 12; q++) {
@@ -76,10 +77,13 @@ API int bf_shade(int w, int h, const uint8_t *y3, int lw, int lh, const float *l
         }
         for (int q = 0; q < NM; q++)
             if (ms[q]) { const uint8_t *s = ms[q] + (size_t)w * y; float *restrict d = M[q]; for (int x = 0; x < w; x++) d[x] = s[x] * (1.f / 255); }
-        const uint8_t *s = y3 + (size_t)w * 3 * y;
-        for (int x = 0; x < w; x++) {
-            float Y = (s[3 * x] - 16) * (1.f / 219), U = (s[3 * x + 1] - 128) * (1.f / 224), V = (s[3 * x + 2] - 128) * (1.f / 224);
-            R0[x] = cl(Y + 1.5748f * V, 0, 1); G0[x] = cl(Y - .18732f * U - .46812f * V, 0, 1); B0[x] = cl(Y + 1.8556f * U, 0, 1);
+        for (int j = 0; j < 2; j++) {
+            const uint8_t *s = (j ? y4 : y3) + (size_t)w * 3 * y;
+            float *restrict r = j ? R1 : R0, *restrict gg = j ? G1 : G0, *restrict b = j ? B1 : B0;
+            for (int x = 0; x < w; x++) {
+                float Y = (s[3 * x] - 16) * (1.f / 219), U = (s[3 * x + 1] - 128) * (1.f / 224), V = (s[3 * x + 2] - 128) * (1.f / 224);
+                r[x] = cl(Y + 1.5748f * V, 0, 1); gg[x] = cl(Y - .18732f * U - .46812f * V, 0, 1); b[x] = cl(Y + 1.8556f * U, 0, 1);
+            }
         }
         float *restrict oy = out + (size_t)w * y, *restrict ou = oy + (size_t)w * h, *restrict ov = ou + (size_t)w * h;
         const float X0 = g[0] + g[2] * y, Y0 = g[3] + g[5] * y;
@@ -90,38 +94,50 @@ API int bf_shade(int w, int h, const uint8_t *y3, int lw, int lh, const float *l
             float r = r0, gg = g0, b = b0, y1, z, z2;
             const float mr = b_[0][x], mg = b_[1][x], mb = b_[2][x], Lr = b_[9][x], Lg = b_[10][x], Lb = b_[11][x];
             const float ly = lum(mr, mg, mb), ym = ly * iy, du = cbf(mr, mg, mb) - u0, dt = crf(mr, mg, mb) - t0, d2 = du * du + dt * dt;
-            const float skin = ex(d2 * (-1 / .0032f)) * sst(.3f, .62f, ym), loose = ex(d2 * (-1 / .008f)) * sst(.18f, .42f, ym);
-            const float face = M[FACE][x], eyes = M[EYES][x], exc = cl(1 - eyes * 1.3f - M[BROWS][x] * .85f - M[LIPS][x] - M[INNER][x], 0, 1), sm = face * skin * exc;
-            const float Dr = Lr - mr, Dg = Lg - mg, Db = Lb - mb;
-            z = sm * (k[EVEN] * .6f);
-            r += z * cl(Dr, -.12f, .14f); gg += z * cl(Dg, -.12f, .14f); b += z * cl(Db, -.12f, .14f);
-            z = M[UNDER][x] * loose * (k[BAG] * .85f);
-            r += z * cl(Dr, -.02f, .25f); gg += z * cl(Dg, -.02f, .25f); b += z * cl(Db, -.02f, .25f);
-            z = M[FOLDS][x] * loose * exc * (k[FOLD] * .85f);
-            r += z * cl(Dr, 0, .22f); gg += z * cl(Dg, 0, .22f); b += z * cl(Db, 0, .22f);
-            z = sm * (k[SMOOTH] * .92f);
-            r += (b_[3][x] * r0 + b_[6][x] - r0) * z; gg += (b_[4][x] * g0 + b_[7][x] - g0) * z; b += (b_[5][x] * b0 + b_[8][x] - b0) * z;
+            const float hair = sst(.34f, .56f, lum(R1[x], G1[x], B1[x]) * iy);
+            const float skin = ex(d2 * (-1 / .0065f)) * sst(.25f, .52f, ym) * hair, loose = ex(d2 * (-1 / .009f)) * sst(.25f, .45f, ym) * hair;
+            const float face = M[FACE][x], eyes = M[EYES][x], exc = cl(1 - eyes * 1.3f - M[BROWS][x] * .85f - M[LIPS][x] - M[INNER][x], 0, 1), sk0 = face * loose * exc, sm = sk0 * (1 - M[NOSE][x] * .75f);
+            const float Dr = Lr - mr, Dg = Lg - mg, Db = Lb - mb, Dy = lum(Dr, Dg, Db);
+            const float qr = R1[x] - r0, qg = G1[x] - g0, qb = B1[x] - b0;
+            z = sm * (1 - sst(.3f, .5f, lum(qr, qg, qb) * iy)) * spot;
+            r += qr * z; gg += qg * z; b += qb * z;
+            z = sm * (k[SMOOTH] * .86f);
+            r += (b_[3][x] * r + b_[6][x] - r) * z; gg += (b_[4][x] * gg + b_[7][x] - gg) * z; b += (b_[5][x] * b + b_[8][x] - b) * z;
+            z = sm * k[EVEN]; z2 = z * .5f * cl(Dy, -.03f, .07f);
+            r += z2 + z * .7f * cl(Dr - Dy, -.09f, .09f); gg += z2 + z * .7f * cl(Dg - Dy, -.09f, .09f); b += z2 + z * .7f * cl(Db - Dy, -.09f, .09f);
+            z = M[UNDER][x] * loose * (k[BAG] * .8f);
+            r += z * cl(Dr, -.02f, .2f); gg += z * cl(Dg, -.02f, .2f); b += z * cl(Db, -.02f, .2f);
+            z = M[FOLDS][x] * loose * exc * (k[FOLD] * .7f);
+            r += z * cl(Dr, 0, .18f); gg += z * cl(Dg, 0, .18f); b += z * cl(Db, 0, .18f);
             y1 = mx(lum(r, gg, b), .01f);
-            z = 1 - sm * (k[MATTE] * .8f) * mx(0, y1 - (lum(Lr, Lg, Lb) + .03f)) / y1;
+            z = 1 - sm * (k[MATTE] * .7f) * mx(0, y1 - (lum(Lr, Lg, Lb) + .04f)) / y1;
             r *= z; gg *= z; b *= z;
-            z = face * (1 - sm * k[SMOOTH]) * (k[SHARP] * .7f);
+            z = face * (1 - exc) * (k[SHARP] * .35f);
             r += (r0 - mr) * z; gg += (g0 - mg) * z; b += (b0 - mb) * z;
-            r = cl(r, 0, 1); gg = cl(gg, 0, 1); b = cl(b, 0, 1);
-            z = (1 - sst(.7f, 1.f, sqrtf(X * X + (Yy - .5f) * (Yy - .5f)) * (1 / 2.1f))) * skin;
-            r += z * (.62f * k[WHITE] + .22f * k[ROSY]) * r * (1 - r); gg += z * (.60f * k[WHITE] - .10f * k[ROSY]) * gg * (1 - gg); b += z * (.70f * k[WHITE] + .02f * k[ROSY]) * b * (1 - b);
+            /* 美白、冷暖、紅潤：臉、耳朵、脖子一起 */
+            z = mx(sk0, (1 - sst(.84f, 1.f, sqrtf(X * X + (Yy - .5f) * (Yy - .5f)) * (1 / 2.1f))) * (1 - sst(1.35f, 1.75f, fabsf(X))) * skin) * tint;
+            r += (cl(r, 0, 1) - r) * tint; gg += (cl(gg, 0, 1) - gg) * tint; b += (cl(b, 0, 1) - b) * tint;
+            {
+                const float y0 = lum(r, gg, b), yn = y0 + z * y0 * (1 - y0) * (.62f * k[WHITE] + .05f * k[ROSY]), ly2 = lum(Lr, Lg, Lb), n = z * (1 - face) * k[EVEN] * .5f;
+                float cb = (b - y0) * (1 / 1.8556f), cr = (r - y0) * (1 / 1.5748f);
+                cb += ((Lb - ly2) * (1 / 1.8556f) - cb) * n; cr += ((Lr - ly2) * (1 / 1.5748f) - cr) * n;
+                cb = cb * (1 - z * .3f * k[WHITE]) + z * (.012f * k[ROSY] - .03f * k[TONE]);
+                cr = cr * (1 - z * .3f * k[WHITE]) + z * (.022f * k[ROSY] + .012f * k[TONE]);
+                r = yn + 1.5748f * cr; gg = yn - .18732f * cb - .46812f * cr; b = yn + 1.8556f * cb;
+            }
             float ir = 1 - sst(iris[2] * .85f, iris[2] * 1.15f, sqrtf((X - iris[0]) * (X - iris[0]) + (Yy - iris[1]) * (Yy - iris[1])));
             ir = cl(ir + 1 - sst(iris[5] * .85f, iris[5] * 1.15f, sqrtf((X - iris[3]) * (X - iris[3]) + (Yy - iris[4]) * (Yy - iris[4]))), 0, 1);
-            const float e = eyes * k[BRIGHT], wh = e * (1 - ir);
+            const float e = eyes * k[BRIGHT], wh = e * (1 - ir), bon = k[BRIGHT] > 0 ? 1.f : 0.f;
             y1 = lum(r, gg, b);
-            r = cl(r, 0, 1); gg = cl(gg, 0, 1); b = cl(b, 0, 1);
-            z = wh * .55f + e * ir * .3f; z2 = e * ir * .5f;
-            r += (y1 - r) * wh * .4f + z * r * (1 - r) + (r0 - mr) * z2; gg += (y1 - gg) * wh * .4f + z * gg * (1 - gg) + (g0 - mg) * z2; b += (y1 - b) * wh * .4f + z * b * (1 - b) + (b0 - mb) * z2;
+            r += (cl(r, 0, 1) - r) * bon; gg += (cl(gg, 0, 1) - gg) * bon; b += (cl(b, 0, 1) - b) * bon;
+            z = wh * .45f + e * ir * .35f; z2 = e * ir * .5f;
+            r += (y1 - r) * wh * .35f + z * r * (1 - r) + mx(r0 - mr, 0) * z2; gg += (y1 - gg) * wh * .35f + z * gg * (1 - gg) + mx(g0 - mg, 0) * z2; b += (y1 - b) * wh * .35f + z * b * (1 - b) + mx(b0 - mb, 0) * z2;
             y1 = lum(r, gg, b);
             z = M[INNER][x] * sst(.3f, .55f, y1 * iy) * (1 - sst(-.01f, .04f, crf(r, gg, b) - t0)) * k[TEETH];
             z2 = k[TEETH] > 0 ? 1.f : 0.f;
             r += (cl(r, 0, 1) - r) * z2; gg += (cl(gg, 0, 1) - gg) * z2; b += (cl(b, 0, 1) - b) * z2;
-            r += (y1 - r) * z * .65f; gg += (y1 - gg) * z * .65f; b += (y1 * .99f - b) * z * .65f;
-            r += z * .5f * r * (1 - r); gg += z * .5f * gg * (1 - gg); b += z * .5f * b * (1 - b);
+            r += (y1 - r) * z * .8f; gg += (y1 - gg) * z * .8f; b += (y1 * .99f - b) * z * .8f;
+            r += z * .8f * r * (1 - r); gg += z * .8f * gg * (1 - gg); b += z * .8f * b * (1 - b);
             z = M[LIDS][x] * (1 - eyes) * loose * (k[SHADOW] * .75f);
             r *= 1 - z * (1 - sh[0]); gg *= 1 - z * (1 - sh[1]); b *= 1 - z * (1 - sh[2]);
             z = 1 - M[LASH][x] * (k[LINER] * .8f);
@@ -281,4 +297,56 @@ API int bf_apply(uint8_t *p, int stride, int w, int h, const float *D, int dw, i
 end:
     free(ring); free(f); free(ix); free(tx); free(tg);
     return rc;
+}
+
+/* ---------------- NumPy、OpenCV 的暫存記憶體：用完留著下次再用 ----------------
+   Windows 的 malloc 一還就把整頁還給系統，下次再要又得重新配頁、清零，好幾個程式一起跑時會慢三十倍。
+   beauty.pool() 把這幾個函式交給 NumPy（PyDataMem_SetHandler），OpenCV 的結果也是 NumPy 陣列，所以一起變快 */
+typedef struct { void *raw; size_t cap; } Head;
+#define KEEP 96
+#define BIG 32768
+static struct { void *p; size_t cap; } held[KEEP];
+static int nheld, lk;
+static void lock_(void) { while (__atomic_exchange_n(&lk, 1, __ATOMIC_ACQUIRE)) _mm_pause(); }
+static void unlock_(void) { __atomic_store_n(&lk, 0, __ATOMIC_RELEASE); }
+API void *bp_malloc(void *ctx, size_t n) {
+    (void)ctx;
+    size_t cap = n < BIG ? (n + 63) & ~(size_t)63 : (n + 65535) & ~(size_t)65535;
+    if (!cap) cap = 64;
+    if (n >= BIG) {
+        lock_();
+        int best = -1;
+        for (int i = 0; i < nheld; i++) if (held[i].cap >= n && held[i].cap <= cap * 2 && (best < 0 || held[i].cap < held[best].cap)) best = i;
+        if (best >= 0) { void *p = held[best].p; held[best] = held[--nheld]; unlock_(); return p; }
+        unlock_();
+    }
+    char *raw = malloc(cap + 128);
+    if (!raw) return NULL;
+    char *p = (char *)(((uintptr_t)raw + 64 + 63) & ~(uintptr_t)63);
+    ((Head *)(p - 64))->raw = raw; ((Head *)(p - 64))->cap = cap;
+    return p;
+}
+API void bp_free(void *ctx, void *p, size_t n) {
+    (void)ctx; (void)n;
+    if (!p) return;
+    Head *h = (Head *)((char *)p - 64);
+    void *raw = h->raw;
+    if (h->cap >= BIG && h->cap <= (64u << 20)) {
+        lock_();
+        if (nheld < KEEP) { held[nheld].p = p; held[nheld++].cap = h->cap; unlock_(); return; }
+        raw = ((Head *)((char *)held[0].p - 64))->raw;       /* 滿了：把最舊的還給系統 */
+        for (int i = 1; i < KEEP; i++) held[i - 1] = held[i];
+        held[KEEP - 1].p = p; held[KEEP - 1].cap = h->cap;
+        unlock_();
+    }
+    free(raw);
+}
+API void *bp_calloc(void *ctx, size_t a, size_t b) { void *p = bp_malloc(ctx, a * b); if (p) memset(p, 0, a * b); return p; }
+API void *bp_realloc(void *ctx, void *p, size_t n) {
+    if (!p) return bp_malloc(ctx, n);
+    size_t c = ((Head *)((char *)p - 64))->cap;
+    if (c >= n) return p;
+    void *q = bp_malloc(ctx, n);
+    if (q) { memcpy(q, p, c); bp_free(ctx, p, c); }
+    return q;
 }

@@ -1,5 +1,5 @@
 """調色：每種風格都算成一份 33 格的色彩表（LUT）。預覽（editor/fx.js 的 WebGL）和輸出（finish.py 的 lut3d）用同一份，看到什麼就輸出什麼。
-新增風格：在 LOOKS 加一行。使用者自己的 .cube 放在素材庫的 LUT 資料夾，代號是 u:檔名。
+新增風格：在 LOOKS 加一行。PACK 是別人調好的色彩表。使用者自己的 .cube 放在素材庫的 LUT 資料夾，代號是 u:檔名。
 每種風格的參數（都可省略）：
   ev 曝光  con 對比  sat 飽和  vib 只加強淡的顏色  temp 色溫（正的偏暖）  tint 正的偏洋紅
   hi 亮部  sh 暗部  fade 黑色變淺  roll 白色變柔  st、ht 暗部和亮部染色 (r,g,b)  bw 黑白  skin 保護膚色的程度
@@ -12,7 +12,7 @@ import subprocess
 import numpy as np
 
 N = 33
-CATS = [("daily", "日常"), ("shop", "商品開箱"), ("face", "人像"), ("cine", "電影"), ("retro", "復古底片"), ("bw", "黑白")]
+CATS = [("daily", "日常"), ("shop", "商品開箱"), ("face", "人像"), ("cine", "電影"), ("retro", "復古"), ("film", "底片"), ("movie", "電影大片"), ("insta", "拍立得"), ("bw", "黑白")]
 # 代號: (名稱, 分類, 說明, 參數)
 LOOKS = {
     "none": ("原本顏色", "", "", {}),
@@ -44,6 +44,76 @@ LOOKS = {
     "mono": ("經典黑白", "bw", "回憶、對比", dict(bw=1, con=.16)),
     "mono2": ("柔和黑白", "bw", "人像、安靜", dict(bw=1, ev=.08, con=-.04, fade=.05, roll=.03)),
 }
+# 別人調好的色彩表，照順序放在 fx\\looks.bin（33 格、uint8、[b][g][r]，zlib 壓縮）。來源和授權寫在 fx\\LICENSES.txt（CC BY-SA 4.0）
+PACK = {
+    "f_p400": ("暖膚人像", "film", "講話、人像都好看", "Portra 400"),
+    "f_p160": ("自然人像", "film", "膚色最自然", "Portra 160 NC"),
+    "f_p160v": ("紅潤人像", "film", "氣色好", "Portra 160 VC"),
+    "f_p400u": ("鮮明人像", "film", "人和商品都要漂亮", "Portra 400 UC"),
+    "f_p800": ("濃暖人像", "film", "室內燈光", "Portra 800"),
+    "f_160c": ("淡雅日系", "film", "柔和、乾淨", "Fuji 160C"),
+    "f_400h": ("清新日系", "film", "白天、生活", "Fuji 400H"),
+    "f_800z": ("柔光膚色", "film", "近距離講話", "Fuji 800Z"),
+    "f_s400": ("街拍", "film", "對比俐落", "Superia 400"),
+    "f_s800": ("街拍青影", "film", "暗部帶青色", "Superia 800"),
+    "f_s1600": ("夜拍底片", "film", "暗的場景", "Superia 1600"),
+    "f_reala": ("透亮粉嫩", "film", "臉色偏黃時", "Reala 100"),
+    "f_sensia": ("白淨通透", "film", "商品、桌拍", "Sensia 100"),
+    "f_velvia": ("濃豔風景", "film", "外景、公仔", "Velvia 50"),
+    "f_provia": ("沉穩寫實", "film", "訪談", "Provia 400F"),
+    "f_ektar": ("細緻柔彩", "film", "旅行、日常", "Ektar 100"),
+    "f_k64": ("經典濃郁", "film", "老雜誌的顏色", "Kodachrome 64"),
+    "f_k25": ("雜誌冷白", "film", "時尚、乾淨", "Kodachrome 25"),
+    "f_k200": ("柔粉復古", "film", "回憶", "Kodachrome 200"),
+    "f_ec200": ("金屬暗調", "film", "車、模型、3C", "Elite Color 200"),
+    "f_vista": ("高反差鮮明", "film", "開箱、活動", "Agfa Vista 200"),
+    "f_precisa": ("清冷歐風", "film", "豪宅、建築", "Agfa Precisa 100"),
+    "f_e100": ("冷調淨白", "film", "科技、室內", "Ektachrome 100"),
+    "m_to": ("好萊塢青橙", "movie", "預告片的顏色", "TealOrange"),
+    "m_to1": ("青橙濃郁", "movie", "外景、動作", "TealOrange1"),
+    "m_to3": ("青橙淡色", "movie", "不想太重時", "TealOrange3"),
+    "m_warm": ("濃烈暖調", "movie", "熱鬧、開箱", "CrispWarm"),
+    "m_winter": ("冬日冷白", "movie", "冷、俐落", "CrispWinter"),
+    "m_drop": ("柔霧暖灰", "movie", "安靜的故事", "DropBlues"),
+    "m_smoke": ("煙燻棕", "movie", "復古、男性", "Smokey"),
+    "m_candle": ("燭光", "movie", "晚餐、室內", "CandleLight"),
+    "m_bleach": ("銀灰戰爭片", "movie", "嚴肅、硬派", "BleachBypass2"),
+    "m_bleach4": ("褪色高反差", "movie", "紀錄片", "BleachBypass4"),
+    "m_bleak": ("末日灰綠", "movie", "懸疑", "FuturisticBleak1"),
+    "m_horror": ("驚悚藍綠", "movie", "恐怖、緊張", "HorrorBlue"),
+    "m_sunset": ("魔幻夕陽", "movie", "轉場、氣氛", "LateSunset"),
+    "m_fog": ("夜霧", "movie", "夜景、低落", "FoggyNight"),
+    "m_moon": ("月光", "movie", "白天變晚上", "Moonlight"),
+    "m_soft": ("柔紫夢境", "movie", "回想", "SoftWarming"),
+    "m_fall": ("秋色", "movie", "戶外、溫暖", "FallColors"),
+    "m_spring": ("明亮春日", "movie", "清爽、有精神", "Bright Spring Breeze"),
+    "m_sun1": ("日落前一刻", "movie", "質感、精品", "Perfect Sunset 01"),
+    "m_sun5": ("日落金紅", "movie", "濃一點的夕陽", "Perfect Sunset 05"),
+    "i_fp": ("拍立得原色", "insta", "乾淨、可愛", "FP-100c"),
+    "i_fpc": ("拍立得冷白", "insta", "日系、文青", "FP-100c Cool"),
+    "i_669": ("拍立得墨綠", "insta", "老照片", "Polaroid 669"),
+    "i_690": ("拍立得粉紅", "insta", "可愛、娃娃", "Polaroid 690"),
+    "i_690w": ("拍立得暖棕", "insta", "懷舊", "Polaroid 690 Warm"),
+    "i_680": ("拍立得奶油", "insta", "溫柔", "PX-680 Cold"),
+    "i_70": ("拍立得焦糖", "insta", "復古、童年", "PX-70 Warm"),
+    "i_tz": ("過期底片", "insta", "故障、回憶", "Time Zero"),
+    "b_hp5": ("街頭黑白", "bw", "故事、紀實", "Ilford HP5"),
+    "b_trix": ("新聞黑白", "bw", "對比強", "Tri-X 400"),
+    "b_delta": ("細膩黑白", "bw", "人像", "Delta 100"),
+    "b_acros": ("深邃黑白", "bw", "精品、質感", "Neopan Acros 100"),
+}
+LOOKS.update({k: (n, c, d + "・" + src, {"pack": i}) for i, (k, (n, c, d, src)) in enumerate(PACK.items())})
+_PK = []
+
+
+def pack(i):
+    if not _PK:
+        import zlib
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fx", "looks.bin"), "rb") as f:
+            _PK.append(np.frombuffer(zlib.decompress(f.read()), np.uint8).reshape(-1, 33, 33, 33, 3))
+    return _PK[0][i].astype(np.float32) / 255
+
+
 ADJ = {"amt": 100, "ev": 0, "con": 0, "sat": 0, "temp": 0, "tint": 0, "hi": 0, "sh": 0}          # 微調，都是 -100~100（amt 是風格強度 0~100）
 ADJ_ZH = {"amt": "風格強度", "ev": "亮度", "con": "對比", "sat": "鮮豔", "temp": "色溫", "tint": "色調", "hi": "亮部", "sh": "暗部"}
 W = np.array([.2126, .7152, .0722], np.float32)
@@ -184,7 +254,8 @@ def apply(c, look, adj):
         _, t, lo, hi = cube(p)
         d = np.clip(sample(t, (c - np.array(lo, np.float32)) / (np.array(hi, np.float32) - np.array(lo, np.float32))), 0, 1)
     elif look in LOOKS and look != "none":
-        d = grade(c, **strong(LOOKS[look][3]))
+        q = LOOKS[look][3]
+        d = sample(pack(q["pack"]), c) if "pack" in q else grade(c, **strong(q))
     else:
         return c
     return c + (d - c) * (a["amt"] / 100)
@@ -226,7 +297,9 @@ def write_cube(path, look, adj):
 def lut_filter(path):
     """ffmpeg 濾鏡：固定用 bt709 換算，跟瀏覽器一樣"""
     p = path.replace("\\", "/").replace(":", "\\:").replace("'", "'\\\\\\''")
-    return f"scale=in_color_matrix=bt709:out_range=pc,format=gbrp,lut3d=file='{p}':interp=tetrahedral,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+    # 16 位元這條路 FFmpeg 有 AVX2，CPU 只要三分之一；但記憶體要多搬一倍。核心多的電腦卡在記憶體，用 8 位元反而快（i7-13700K、DDR4-2400 實測 61 比 46 格）
+    fmt = "gbrp" if (os.cpu_count() or 4) >= 16 else "gbrp16le"
+    return f"scale=in_color_matrix=bt709:out_range=pc,format={fmt},lut3d=file='{p}':interp=tetrahedral,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
 
 
 # ------------------------------------------------------------------ 推薦：看畫面的亮度、色偏、鮮豔度
@@ -286,11 +359,13 @@ def suggest(m, text="", face=True):
         add("gold", 6.2, "講高價收藏品，比較有質感")
     if re.search(r"豪宅|旅|景點|海|山|外景|散步", text):
         add("sun", 7, "外景看起來更有陽光")
-        add("teal", 6, "外景的大片感")
+        add("f_precisa", 6.5, "建築和外景，乾淨的歐風")
+        add("m_to", 6, "外景的大片感")
     if re.search(r"吃|餐|美食|料理|咖啡", text):
         add("warm", 7, "食物看起來更好吃")
     if face:
+        add("f_p400", 7.2, "人像底片，膚色好看")
         add("cream", 6.8, "近距離講話，皮膚比較柔和")
     add("clean", 6, "講話影片最不會出錯")
-    add("film", 4, "想要一點故事感")
-    return [{"look": k, "why": v[1]} for k, v in sorted(al.items(), key=lambda x: -x[1][0])[:4]]
+    add("m_sun1", 4, "想要一點故事感")
+    return [{"look": k, "why": v[1]} for k, v in sorted(al.items(), key=lambda x: -x[1][0])[:6]]

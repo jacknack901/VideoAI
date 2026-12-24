@@ -46,8 +46,8 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | music.py | 一鍵配樂：index 在本機聽每首的快慢強弱（記在 config\music_index.json），plan 請 Claude 分章節選曲（沒登入用 local），再用 dj.arrange 排成接得順的歌單；timeline、place 把章節換算成成品時間 |
 | dj.py | DJ 混音：study 抓拍子、重拍、調性、可重播的位置（記在 config\dj_index.json，改算法要把 VER 加 1），layout 排換歌點和變速，render 混成一條 work\mix\<代號>.m4a。預覽（/api/mix、/mixfile）和輸出（finish.py）都用這一條，代號由內容算出來，一樣就不重混 |
 | posts.py | 發佈文案：各平台的標題、內文、標籤、章節。字數和標籤上限在 PLAT，寫法在 RULES（平台改規定時改這裡）。結果在 work\post.json，固定內容在 config\post.json（依品牌）。介面在 ai.js 的 PO |
-| color.py | 調色：風格在 LOOKS（一行一種），每種算成 33 格色彩表。預覽（/lut）和輸出（work\_look.cube）用同一份。suggest 看畫面推薦，fix 自動校正，都不用 AI。使用者的 .cube 在素材庫\LUT，代號 u:檔名 |
-| beauty.py | 美顏、美型、美妝：項目在 KEYS（分 skin、shape、make 三類，最小值 -100 的可以往兩邊調），顏色在 COLORS，一鍵在 PRESETS。track 用 fx\yunet.onnx 找臉、fx\facemesh.onnx 抓 478 點，一秒 30 次，記在 work\faces.json 和 faces.bin（改算法 VER 加 1）。shapes 是遮罩、brushes 是變形、shade 是顏色，render 逐格處理切好的片段，結果留在 work\segs_face |
+| color.py | 調色：風格在 LOOKS（一行一種）；PACK 是別人調好的色彩表，順序對應 fx\looks.bin，授權在 fx\LICENSES.txt（CC BY-SA 4.0，來源要留著），每種算成 33 格色彩表。預覽（/lut）和輸出（work\_look.cube）用同一份。suggest 看畫面推薦，fix 自動校正，都不用 AI。使用者的 .cube 在素材庫\LUT，代號 u:檔名 |
+| beauty.py | 美顏、美型、美妝：項目在 KEYS（分 skin、shape、make 三類，最小值 -100 的可以往兩邊調），顏色在 COLORS，一鍵在 PRESETS。track 用 fx\yunet.onnx 找臉、fx\facemesh.onnx 抓 478 點，一秒 30 次，記在 work\faces.json 和 faces.bin（改算法 VER 加 1）。shapes 是遮罩、brushes 是變形、shade 是顏色，render 直接從原片切有臉的片段，切和美顏一次做完，結果留在 work\segs_face（沒有臉的由 roughcut.render 照平常切）。y4 是補掉小黑點的小圖（closing，紅色那層反過來），nose 遮罩是留給鼻孔和鼻翼的 |
 | native/beauty_fast.c | 美顏的快速版（shade、加回去和變形），編成 fx\beauty_fast.dll，beauty.lib() 載入。載不進來或沒有 AVX2 就用 beauty.py 的 numpy 版。公式要跟 beauty.py、fx.js 一起改，改完執行 python native/build.py（要 pip install ziglang）。VIDEOAI_SLOW_BEAUTY=1 強制用慢速版，拿來比對 |
 | pieces.py | 最後合成分段同時做：在片段接點切開，每段先算好幾格，做完無損接起來。聲音另外做一條。失敗時 finish.py 改回一次做完。VIDEOAI_PIECES=1 強制一次做完，拿來比對（每一格都要一樣） |
 | editor/fx.js | 調色和美顏的即時預覽（WebGL2，蓋在 #v 上的 #fx）和介面。faceMasks、faceBrushes、face shader 對應 beauty.py 的 shapes、brushes、shade，公式要一起改 |
@@ -131,6 +131,10 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 輸出的音量：先用 studio.level 量整段，再加固定的 dB 和 ST.LIMIT。不要用 loudnorm 的即時模式，它會在停頓時把底噪拉大。
 - finish.py 插入片段的切點用格數（trim=start_frame），格數用 fr() 算，跟 roughcut.render 一樣。用秒數切會漏出 1、2 格。插入片段的聲音要剪到跟畫面一樣長。
 - 主體不接成大檔：roughcut.render(split=True) 回傳 concat.txt、聲音檔、片段清單，finish.py 直接讀 concat.txt。finish.py 新增會改變格數的濾鏡時，pieces.jobs 也要跟著改。
+- 站長這台是 i7-13700K，但記憶體 DDR4-2400 只有 16 GB/s，一個程式就能用滿。4K 的速度看的是「搬幾次畫面」，不是開幾個程式。套色彩表（lut3d）每格要搬三百多 MB，是最後合成最慢的一步。
+- 美顏的快速路徑在 beauty.one 的 roi：rd 用 cuvid 只解出臉的範圍，wr 用 overlay_cuda 貼回去，整張畫面不出顯示卡。FFmpeg 要先用 setparams 把色彩標記寫成一樣，不然會自動插一個轉換就失敗。顯示卡記憶體塞滿會慢上百倍，所以 render 先開 2 個、量完再放行其他的（sem）。VIDEOAI_ROI=cpu 可以在沒有顯示卡的電腦測這條路。
+- 讀 concat.txt 一定要加 -reinit_filter 0，不然片段的色彩標記不同時濾鏡會重建，setpts 的 N 歸零，整段掉格。pieces.make 會核對每段的格數。
+- 查輸出哪裡慢：在 work 放一個有內容的 _profile 檔，紀錄在 beauty_time.txt、beauty_prof.txt、graph.txt。寫紀錄一律用 beauty.note（寫不進去就跳過）。
 - 預覽的插入：主影片播到片段結尾由 tick 呼叫 insHit，不可以先跳到下一段。insVid 先載好下兩個插入，insShow 等畫面真的出來才蓋上去，insDone 等主影片轉到下一段才拿掉。
 - 合成的片段要跟原片同一套顏色：ffmpeg 轉 JPG 再用 OpenCV 讀，BT.709 會被當成 BT.601，畫面會偏綠。接點前後的平均顏色要量過。
 - 美顏和調色只套在主影片。合成的開門片段（同一個人、同一個鏡頭）要先用專案的 studio.json 美顏設定處理過再插入（beauty.track、beauty.one），不然接點會變臉。使用者改了美顏就要重做。
