@@ -551,7 +551,7 @@ def main(bl=False):
         sum(x[4] != "full" for x in layers), sum(x[4] == "full" for x in layers)) if layers else "（素材分頁沒有放任何素材）"), flush=True)
     if reframe:
         if reel:
-            xs = RL_.framing(spans, reel["gfx"], reel.get("clips") or [], RL_.track(work, clips, spans))[0]
+            xs = RL_.framing(spans, reel["gfx"], reel.get("clips") or [], RL_.track(work, clips, spans), 20 if reel.get("cut") else 0)[0]
         else:
             xs = ST.face_x(work, clips, spans) if short.get("frame") != "blur" else []
         fc.append(ST.reframe_filter(short, spans, xs, W, H, clips[0]["w"] / clips[0]["h"], fps).replace("[IN]", f"[{b}:v]settb=1/90000,setpts=N/{bfps}/TB,").replace("[OUT]", "[rfout]"))
@@ -563,7 +563,7 @@ def main(bl=False):
         color.write_cube(os.path.join(work, "_look.cube"), studio["look"], studio["adj"])
         chain += "," + color.lut_filter("_look.cube")           # ffmpeg 在 work 裡執行，用檔名就好，不怕路徑有特殊字
         print(f"  調色：{ST.LOOKS.get(studio['look'], (studio['look'][2:],))[0]}" + ("" if studio["adj"]["amt"] == 100 else f" {studio['adj']['amt']}%") + ("，加上微調" if any(v for k, v in studio["adj"].items() if k != "amt") else ""), flush=True)
-    pz = ST.punch_expr(spans, studio["punch"], fps=bfps, only=RL_.framing(spans, reel["gfx"], reel.get("clips") or [], [])[1] if reel else None)
+    pz = ST.punch_expr(spans, studio["punch"], fps=bfps, only=RL_.framing(spans, reel["gfx"], reel.get("clips") or [], [], 20 if reel.get("cut") else 0)[1] + RL_.zooms(spans, reel.get("zoom")) if reel else None)
     if pz:
         zw, zh = int(W * pz[0] / 2) * 2, int(H * pz[0] / 2) * 2
         fc.append(chain + "[pz0]")
@@ -669,8 +669,11 @@ def main(bl=False):
             except Exception:  # noqa: BLE001
                 pass
             ch = SB.apply_overrides(SB.chunks(ph2, job, (SB.style_for(kind) or {}).get("max_chars_per_line", 16), spans, None if reframe else SB.breaks(work)), work)
-            for x in ch if reel and reel.get("fix") else ():    # 只改這支精華的字幕
-                x["text"] = reel["fix"].get(x["text"], x["text"])
+            if reel:                                            # 靜音的鏡頭不放逐字稿，放 Claude 寫的字
+                q = RL.ranges(spans, reel.get("mute"))
+                ch = [x for x in ch if not any(a - .05 <= (x["o"] if x.get("o") is not None else out_time(spans, x["c"], x["s"]) or -1) < b - .05 for a, b in q)] + RL.texts(reel, spans)
+                for x in ch:
+                    x["text"] = (reel.get("fix") or {}).get(x["text"], x["text"])
             n_sub = SB.write_ass(ch, spans, kind, os.path.join(work, "_subs.ass"), out_time, *((bili.zh, bili.FAMILY) if bl else ()))
             os.makedirs(os.path.join(work, "_fonts"), exist_ok=True)
             sf = bili.FONT if bl else "MantouSans-Regular.ttf"
@@ -691,9 +694,13 @@ def main(bl=False):
         fc += vfc
         nxt += n_vo
         print(f"  配音：{n_vo - len(snd)} 段，素材原音：{len(snd)} 段", flush=True)
+    hush = RL.ranges(spans, reel.get("mute")) if reel else []
+    if hush:                                                  # 只要畫面、不要現場聲音的鏡頭
+        fc.append(f"{vsrc}volume=0:enable='" + ST.bsum([f"between(t,{a:.3f},{b:.3f})" for a, b in hush]) + "'[vhush]")
+        vsrc = "[vhush]"
     vox = ST.VOICES[studio["voice"]]
     af0 = "aresample=48000,aformat=channel_layouts=stereo" + ("," + vox[1] + ",aresample=48000,aformat=channel_layouts=stereo" if vox[1] else "")
-    gain = ST.level(body, -16.0, af0)
+    gain = ST.level(body, -16.0, af0) if not hush or sum(b - a for a, b in hush) < long_ - 1 else 0
     if vox[1]:
         print(f"  人聲處理：{vox[0]}", flush=True)
     if sfx:

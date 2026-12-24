@@ -51,12 +51,14 @@ def _line(ctx, i, ws):
     return {"i": i, "o": x["o"], "text": x["text"], "base": base, "words": _within(ws, base)}
 
 
-def sentences(ctx, parts, ws):
+def sentences(ctx, parts, ws, it=None):
     """片段 → 一句一句。cur 是現在用到的範圍，words 是整句的字"""
     L, spans, segs = ctx["lines"], ctx["spans"], []
     for c, s, e in parts:
         o = ST.out_time(spans, c, s + .001)
         cut = [(None, s, e)]
+        if it and it.get("cut") and (RL.ranges([[c, s, e]], it.get("mute")) or not _within(ws, [[c, s, e]])):      # 只要畫面的鏡頭，不是哪一句話
+            o = None
         if o is not None:
             o -= .001
             at = [x for x in L if o + .08 < x["o"] < o + e - s - .13]
@@ -73,7 +75,9 @@ def sentences(ctx, parts, ws):
                 segs.append({"k": k, "cur": [[c, a, b]]})
     out = []
     for g in segs:
-        if g["k"] is None:                                   # 這段後來在長片被剪掉了，精華照樣留著
+        if g["k"] is None and it and it.get("cut") and ((m := bool(RL.ranges(g["cur"], it.get("mute")))) or not _within(ws, g["cur"])):
+            out.append({"i": None, "text": "", "base": g["cur"], "words": [], "cur": g["cur"], "shot": True, "mute": m})
+        elif g["k"] is None:                                   # 這段後來在長片被剪掉了，精華照樣留著
             w = _within(ws, g["cur"])
             out.append({"i": None, "text": "".join(x[3] for x in w), "base": g["cur"], "words": w, "cur": g["cur"]})
         else:
@@ -81,7 +85,7 @@ def sentences(ctx, parts, ws):
     return out
 
 
-def subs(ctx, parts, fix=None):
+def subs(ctx, parts, fix=None, it=None):
     """這幾段的字幕，跟輸出用同一套規則 → [{s, e, text}]（精華的時間）"""
     import subtitles as SB
     kind = "short" if not ctx.get("wide") else "long"
@@ -93,6 +97,10 @@ def subs(ctx, parts, fix=None):
             continue
         e = x.get("oe") or o + x["e"] - x["s"]
         out.append({"s": round(o, 3), "e": round(e, 3), "org": x["text"], "text": (fix or {}).get(x["text"], x["text"])})
+    if it and it.get("cut"):                                 # 跟 finish.py 一樣：靜音的鏡頭放自己寫的字
+        q = RL.ranges(parts, it.get("mute"))
+        out = [x for x in out if not any(a - .05 <= x["s"] < b - .05 for a, b in q)]
+        out += [{"s": round(x["o"], 3), "e": round(x["oe"], 3), "org": x["text"], "text": (fix or {}).get(x["text"], x["text"]), "hl": x["hl"]} for x in RL.texts(it, parts)]
     out.sort(key=lambda x: x["s"])
     for a, b in zip(out, out[1:]):
         a["e"] = min(a["e"], b["s"])
@@ -104,12 +112,15 @@ def face_xs(ctx, parts):
     return [[[0, .5]]] * len(parts) if ctx.get("wide") or ctx["vertical"] else RL.track(ctx["work"], ctx["clips"], parts)
 
 
-def calc(job_path, wide, parts, fix=None):
+def calc(job_path, wide, parts, fix=None, rid=None, mute=None):
     """片段改過之後：字幕、每段裁切的位置"""
     ctx = ST.context(job_path)
     ctx["wide"] = wide
     parts = _parts(ctx, parts)
-    return {"subs": subs(ctx, parts, fix), "xs": face_xs(ctx, parts), "parts": parts}
+    it = next((x for x in RL._items(ctx["work"]) if x["id"] == rid), None)
+    if it and it.get("cut") and isinstance(mute, list):
+        it = {**it, "mute": _parts(ctx, mute)}
+    return {"subs": subs(ctx, parts, fix, it), "xs": face_xs(ctx, parts), "parts": parts}
 
 
 def _names(it, R):
@@ -138,18 +149,18 @@ def open_(job_path, rid):
     it = RL.tidy_item(work, it, ctx["phrases"])
     ctx["wide"] = wide = bool(it.get("wide"))
     ws = _words(ctx)
-    S = sentences(ctx, it["parts"], ws)
+    S = sentences(ctx, it["parts"], ws, it)
     gz = RL._gaze(ctx, lambda m: None) if os.path.exists(os.path.join(work, "reel_face.json")) else {}
     d = os.path.join(RL.rdir(work, rid), "pic")
     vids = R.get("vids") or {}
-    return {"id": rid, "title": it["title"], "wide": wide, "W": 1920 if wide else 1080, "H": 1080 if wide else 1920, "max": RL.MAX, "cta": RL.CTA, "file": bool(it.get("file")),
+    return {"id": rid, "title": it["title"], "wide": wide, "W": 1920 if wide else 1080, "H": 1080 if wide else 1920, "max": (R.get("style") or {}).get("len", [0, RL.MAX - RL.CTA])[1] + RL.CTA, "cut": bool(it.get("cut")), "secs": [round(c["duration"], 2) for c in ctx["clips"]], "zoomed": it.get("zoom") or [], "cta": RL.CTA, "file": bool(it.get("file")),
             "sents": S, "lines": [_line(ctx, i, ws) for i in range(len(ctx["lines"]))], "away": [i for i, v in gz.items() if v < .15],
             "gfx": [{"name": g["name"], "full": bool(g["full"]), "s": g["s"], "e": g["e"], "snd": g.get("snd")} for g in _names(it, R)],
             "clips": [{"v": next((k for k, x in vids.items() if x[0] == c["path"]), None), "ss": c["ss"], "s": c["s"], "e": c["e"]} for c in it.get("clips") or []],
             "vids": {k: {"n": os.path.basename(x[0]), "sec": x[2], "ss": x[1]} for k, x in vids.items() if os.path.exists(x[0])},
             "html": {n: clean(h) for n, h in R["html"].items()}, "css": clean(R["css"]), "pics": sorted(os.listdir(d), key=lambda n: (n == "cover.jpg", len(n), n)) if os.path.isdir(d) else [],
             "bgm": it.get("bgm") or "", "bgm_vol": it.get("bgm_vol") or ("mid" if ST.settings(work)["bgm_vol"] == "low" else ST.settings(work)["bgm_vol"]), "say": R["plan"].get("say") or "",
-            "subs": subs(ctx, it["parts"], it.get("fix")), "fix": it.get("fix") or {}, "xs": face_xs(ctx, it["parts"]),
+            "subs": subs(ctx, it["parts"], it.get("fix"), it), "fix": it.get("fix") or {}, "xs": face_xs(ctx, it["parts"]),
             "zoom": ST.PUNCH["strong"][1], "slide": RL.SLIDE}
 
 
@@ -216,6 +227,8 @@ def save(job_path, rid, b):
     title = re.sub(r'[\\/:*?"<>|\r\n]', "", str(b.get("title") or "")).strip()[:20] or it["title"]
     new = {**it, "title": title, "parts": parts, "gfx": gs, "clips": cl, "sfx": [{"t": g["s"], "p": g["snd"]} for g in gs if g["snd"]], "bgm": str(b.get("bgm") or ""), "bgm_vol": vol, "fix": fix,
            "dur": round(sec + RL.CTA, 1), "text": text[:600], "c0": parts[0][0], "s0": parts[0][1], "c1": parts[-1][0], "e1": parts[-1][2], "edited": True, "fresh": False}
+    if it.get("cut") and isinstance(b.get("mute"), list):
+        new["mute"] = _parts(ctx, b["mute"])
     sync(ctx, new, R)
     RL._store(RL.rdir(work, rid), {k: v for k, v in R.items() if k != "vids"}, vids)
     RL._put(work, new)
@@ -239,6 +252,21 @@ def add_pic(job_path, rid, data):
     return n
 
 
+def thumb(work, c, t):
+    """這一格的小圖（用剪輯器的工作檔，很快）→ jpg"""
+    import subprocess
+    t = round(max(0.0, t) * 5) / 5
+    d = os.path.join(work, "reels", "_th")
+    f = os.path.join(d, f"{c}_{t:.1f}.jpg")
+    if not os.path.exists(f):
+        os.makedirs(d, exist_ok=True)
+        off = ST._read(os.path.join(work, "proxy.json"), {}).get("offsets") or [0]
+        if not 0 <= c < len(off):
+            raise RuntimeError("沒有這一支")
+        subprocess.run([ST.FF, "-y", "-v", "error", "-ss", f"{off[c] + t:.2f}", "-i", os.path.join(work, "proxy.mp4"), "-frames:v", "1", "-vf", "scale=-2:120", f], stdin=subprocess.DEVNULL, timeout=20, creationflags=RL.NOWIN)
+    return f
+
+
 def orig(job_path, rid):
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
     it, _ = _get(work, rid)
@@ -252,24 +280,30 @@ def orig(job_path, rid):
 
 def sync(ctx, it, R):
     """手動改過的片段和時間 → 計畫裡的行號，給 Claude 看。刪掉的字記在 R["trim"]（行號 → 留下的範圍）"""
-    S = sentences(ctx, it["parts"], _words(ctx))
+    S, cut = sentences(ctx, it["parts"], _words(ctx), it), bool(it.get("cut"))
     parts, trim, at, w = [], {}, 0.0, []
     for x in S:
         d = sum(e - s for _, s, e in x["cur"])
         if x["i"] is not None:
             n = x["i"] + 1
-            if parts and parts[-1][1] == n - 1:
+            if parts and isinstance(parts[-1], list) and parts[-1][1] == n - 1:
                 parts[-1][1] = n
             else:
                 parts.append([n, n])
             if sum(e - s for _, s, e in x["base"]) - d > .2:
                 trim[str(n)] = x["cur"]
+        elif cut:                                            # 直接挑的鏡頭
+            parts += [{"clip": c + 1, "s": round(s, 2), "e": round(e, 2), **({"mute": 1} if RL.ranges([[c, s, e]], it.get("mute")) else {}), **({"zoom": 1} if RL.zooms([[c, s, e]], it.get("zoom")) else {})} for c, s, e in x["cur"]]
+        if x["i"] is not None:
             w.append((n, at, at + d, re.sub(r"\s", "", ctx["lines"][x["i"]]["text"])))
         at += d
     p = R["plan"]
     was = {str(g.get("name")): g for g in p.get("gfx") or []}
     gx = []
     for g in _names(it, R):
+        if cut:
+            gx.append({**{k: v for k, v in was.get(g["name"], {}).items() if k not in ("part", "in", "out", "from", "to", "on")}, "name": g["name"], "kind": "full" if g["full"] else "over", "at": [round(g["s"], 2), round(g["e"], 2)]})
+            continue
         a = next((x for x in w if x[1] - .02 <= g["s"] < x[2]), None)
         b = next((x for x in w if x[1] < g["e"] - .02 <= x[2] + .02), None)
         if not a:
@@ -278,6 +312,10 @@ def sync(ctx, it, R):
         k = round(f * len(a[3]))
         gx.append({**was.get(g["name"], {}), "name": g["name"], "kind": "full" if g["full"] else "over", "from": a[0], "on": a[3][k:k + 4] if g["s"] - a[1] > .25 and k < len(a[3]) else "", "to": (b or a)[0]})
     R["plan"] = {**p, "title": it["title"], "parts": parts, "gfx": gx}
+    if cut:
+        vids = {x[0]: k for k, x in (R.get("vids") or {}).items()}
+        R["plan"]["texts"] = [{"at": [round(x["o"], 2), round(x["oe"] + .1, 2)], "t": x["text"], "hl": x["hl"]} for x in RL.texts(it, it["parts"])]
+        R["plan"]["clips"] = [{"v": vids[c["path"]], "at": [c["s"], c["e"]]} for c in it.get("clips") or [] if c["path"] in vids]
     R["trim"] = trim
     return R
 

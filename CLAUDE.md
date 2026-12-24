@@ -33,6 +33,8 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | claude_pack.py | 「交給 Claude」的匯出、解析、套用、還原 |
 | claude_call.py | 從軟體呼叫 Claude：背景執行 claude -p（拿掉 API 金鑰；找圖時開搜尋，封面和「想怎麼改」可以讀那個資料夾裡的圖，其他只傳文字），帳號 2 用 ~/.claude-videoai-2 |
 | agent.py | 讓 Claude 自己動手：背景開 claude -p --restricted（只能讀寫那個資料夾、不能執行指令），用 MCP 接上這裡給的工具，它自己試、看、改到好。精華（reel._hands）、想怎麼改和粗剪、字卡、全部一次做（edit_ai._hands、JOBS）、封面（cover_ai._hands）都走這裡。工具在剪輯器裡執行，超過 110 秒先回「還在做」，叫它用 wait 接著等（Claude Code 等超過兩分鐘會自己往下做）。Claude Code 太舊會丟 Unsupported，改用原本一問一答的方法，兩條路都要能用。新的 AI 功能優先用這個做，工具要回報「結果」和「可以用 Read 看的圖」 |
+| styles.py | 剪輯風格（config\styles.json，使用者自己的，不進公開版）。learn：measure 量每一刀、sheet 拼總覽（用 FFmpeg 取圖，OpenCV 讀不到 AV1）→ Claude 寫成 guide。project 挑這支影片用哪一種，記在 work\style.json。edit_text 給粗剪、字卡、全部一次做、想怎麼改；text 給 reel.make(style=…) |
+| 照風格剪成片（reel.py） | make 的 style 有值時走這條：parts 可以是 {"clip","s","e","mute","zoom"} 直接挑原始鏡頭，texts 是自己寫的字幕（記原片時間），gfx 用 part 或 at，beat 是對拍（_beats）。存在 shorts.json 的 cut、mute、zoom、texts。tidy 用 raw（不拿掉短鏡頭），framing、exposed 用 near=20（換鏡頭不算跳接），reel.js 的 reFrm、reMute 要一起改。只有 agent 這條路，舊的 Claude Code 不能用 |
 | taste.py | 剪輯師的喜好（config\taste.json，* 是每個品牌）。Claude 用 remember 工具自己記，使用者在 AI 分頁看和改。提示裡都要加 taste.text(品牌) |
 | brain.py | 軟體裡要想、要看圖的事都走這裡：登入 Claude 一律 Opus 5.6，沒登入或用量到上限（休息 10 分鐘）才用本機 Ollama。proofread.ask、assets.ask_vision、studio.ask_json 會先問它。proofread.big() 是 True 時不用切小段。新功能要用 AI 就呼叫這些，不要直接叫 Ollama |
 | motion.py | B 畫面動畫：num、rank、bars、list |

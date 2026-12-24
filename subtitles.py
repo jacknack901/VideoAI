@@ -511,7 +511,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         txt = it["text"].replace("{", "(").replace("}", ")")
         k = fit(txt, kind, s)
         big = f"\\fs{size * k:.1f}" if k < 1 else ""
+        hl = it.get("hl") or ""
         txt = conv(txt) if conv else txt                      # B 站版：換成簡體。字數一樣，寬度用原本的算
+        if hl and hl in txt and not conv:                     # 一行裡只有幾個字是重點色（精華短影音自己寫的字幕）
+            txt = txt.replace(hl, f"{{\\1c{yellow}&}}{hl}{{\\1c{white}&}}", 1)
         lines.append(f"Dialogue: 0,{ts(a)},{ts(b)},{'Key' if it['key'] else 'Sub'},,0,0,0,,{{\\an5\\pos({x},{y}){big}}}{txt}\n")
     open(path, "w", encoding="utf-8-sig").writelines(lines)
     return len(ev)

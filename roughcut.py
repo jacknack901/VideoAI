@@ -521,7 +521,7 @@ def nocut_spans(phrases, clips):
 
 def final_spans(phrases, clips, work, edl):
     """what is actually played/rendered: kept words → pauses tightened → restored ranges added back."""
-    if edl.get("nocut"):
+    if edl.get("nocut") or not phrases:                          # 沒有人講話的素材：整段都留
         base = nocut_spans(phrases, clips)
         base = add_extra(base, edl.get("extra")) if edl.get("extra") else base
     else:

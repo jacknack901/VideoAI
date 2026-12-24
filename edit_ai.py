@@ -15,6 +15,7 @@ import claude_call as CC
 import claude_pack as CP
 import eyes
 import studio as ST
+import styles
 import taste
 
 SYSTEM = """你是 Claude，現在在一個影片剪輯軟體裡，跟剪輯師一起剪這支影片。你看得到畫面（用 Read 打開他給的圖），也能直接改影片。
@@ -303,7 +304,7 @@ def _hands(job_path, url, say, sounds, at, say_now, alive, after, name=None):
             after()
         return "還原了，時間軸跟你一開始看到的一樣"
     try:
-        text, use = agent.run(_prompt(job_path, say, sounds, files, info, at, hist, HANDS + taste.text(brand(job_path))), name or "照你說的改",
+        text, use = agent.run(_prompt(job_path, say, sounds, files, info, at, hist, HANDS + styles.edit_text(job_path, tall, bool(name)) + taste.text(brand(job_path))), name or "照你說的改",
                               {"apply": ("套用修改指令，並拍下改到的地方", {"commands": ("字", "指令，一行一個；設計動畫另外附 ```html 名字 區塊")}, apply),
                                "look": ("看成品指定秒數的畫面", {"times": ("數列", "成品的秒數，最多 16 個")}, look), "reset": ("把這次改的全部還原", {}, reset), **taste.tool(brand(job_path))}, d, SYSTEM, say_now, alive)
     except agent.Unsupported:

@@ -457,7 +457,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "claude_call.py", "agent.py", "taste.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -590,10 +590,16 @@ def run_claude(jid, task, say, at=None):
             return
         if task == "reel":                                      # 一鍵精華短影音：剪好、看過試片，再排進輸出
             q = json.loads(say or "{}")
-            r = fresh("reel").make(JOB, str(q.get("say") or ""), sound_library(), bool(q.get("wide")), msg, alive, q.get("id"))
+            r = fresh("reel").make(JOB, str(q.get("say") or ""), sound_library(), bool(q.get("wide")), msg, alive, q.get("id"), q.get("style"))
             if alive() and r:
                 queue_shorts([r["first"]])
                 CLJ.update(running=False, task=task, **r)
+            return
+        if task == "style_learn":                               # 看使用者喜歡的影片，學剪法
+            q = json.loads(say or "{}")
+            r = fresh("styles").learn(q.get("folder") or "", str(q.get("name") or ""), msg, alive)
+            if alive() and r:
+                CLJ.update(running=False, task=task, style=r["id"], reply=r["reply"], use=r["use"])
             return
         if task == "bili":                                      # B 站版：找業配和導流的段落
             r = fresh("bili").find(JOB, msg)
@@ -1073,6 +1079,12 @@ class H(http.server.BaseHTTPRequestHandler):
             self._json(CLJ)
         elif path == "/api/studio_job":
             self._json({**SJOB, "queue": list(PIPE["queue"])})
+        elif path == "/reelshot":                               # 精華編輯器：每個鏡頭的小圖
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                self._file(fresh("reel_edit").thumb(WORK, int(q["c"][0]), float(q["t"][0])), "image/jpeg")
+            except Exception:  # noqa: BLE001
+                self.send_error(404)
         elif path == "/api/scenes":
             ST = fresh("studio")
             ctx = ST.context(JOB)
@@ -1720,6 +1732,13 @@ class H(http.server.BaseHTTPRequestHandler):
                 ST._write(sp, {**sj, "items": [x for x in sj["items"] if x["id"] != i]})
                 shutil.rmtree(os.path.join(WORK, "reels", i), ignore_errors=True)
             return self._json({"ok": True})
+        if path == "/api/styles":                               # 剪輯風格：看、改、刪
+            S = fresh("styles")
+            if isinstance(body.get("put"), dict):
+                S.put(body["put"])
+            if body.get("drop"):
+                S.drop(str(body["drop"]))
+            return self._json({"styles": S.load()})
         if path == "/api/taste":                                # Claude 記得的喜好：看、改
             T, b = fresh("taste"), json.load(open(JOB, encoding="utf-8")).get("brand")
             if isinstance(body.get("all"), list):
@@ -1731,7 +1750,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if path == "/api/reel_open":
                     return self._json(RE.open_(JOB, i))
                 if path == "/api/reel_calc":
-                    return self._json(RE.calc(JOB, bool(body.get("wide")), body.get("parts"), body.get("fix")))
+                    return self._json(RE.calc(JOB, bool(body.get("wide")), body.get("parts"), body.get("fix"), i, body.get("mute")))
                 if i in PIPE["queue"]:
                     return self._json({"error": "這支正在輸出，等它完成再存"})
                 return self._json(RE.orig(JOB, i) if path == "/api/reel_orig" else RE.save(JOB, i, body))

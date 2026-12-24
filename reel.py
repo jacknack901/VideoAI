@@ -18,6 +18,7 @@ import cover as CV
 import edit_ai as ED
 import eyes
 import studio as ST
+import styles
 import taste
 
 MAX, CTA = 58.0, 3.4
@@ -78,6 +79,34 @@ FORMAT = """## 輸出格式（只輸出這些區塊，不用解釋）
 - HTML 只能用 HTML、CSS、內嵌 SVG，不能用 JavaScript、外部網址、外部字型。圖片寫成 <img src="pic/檔名">，只能用列出來的檔名，不要改變比例。
 - 字型（font-family）：'超粗黑'、'粗明'、'饅頭黑'（圓潤可愛）、'手寫'、'Anton'（英文數字，窄高）。都只有一種粗細，不要用 font-weight。
 - 每一段字放在自己的元素裡，加 data-t="名稱"。一行的字加 white-space:nowrap，字級要算過（中文字寬大約等於字級）。"""
+
+CUT = """# 這次的工作
+把這些原始素材剪成一支完整的成品，不是預告。結構、節奏、字的位置都照下面「剪輯風格」做，但要剪得比範例更乾淨。
+- 成品 {lo:.0f}～{hi:.0f} 秒（結尾卡另外算 {cta} 秒）。素材不夠就短一點，不要硬撐。
+- 你可以用任何原始鏡頭，不是只有有講話的地方。先看「鏡頭總覽」，每格上面是「第幾支｜第幾秒」；看不清楚、想知道動作從哪裡開始，就用 source 看那幾秒連續的畫面。
+- 選鏡頭要挑：對焦清楚、穩、東西完整、有動作的那一段。切在動作剛開始，不要切在晃動或手擋住的時候。
+- 講話的鏡頭用行號（聲音和字幕會自動帶出來）；只要畫面的鏡頭用 clip、s、e，加 "mute":1 把現場聲音關掉。
+
+## 你設計的畫面（gfx）
+  full：整個畫面換成你設計的（作品主視覺、海報、比較圖）。背景要鋪滿。
+  over：疊在畫面上的標題、名稱、圖示、去背圖，背景透明，不要蓋到臉和商品的重點。
+- 只在風格說要放的地方放。單純的一行說明字用 texts，不要做成 gfx。
+- 同一支同一套設計：字型、顏色最多三個。字和數字只能用影片裡講過、畫面上看得到、或使用者給的，不可以編。
+- 不要紫藍漸層、發光外框、毛玻璃、表情符號、無意義的英文小字。
+- 動作用 CSS @keyframes，1.2 秒內完成，之後停住（animation-fill-mode:both）。最後一格要完整。
+
+## 版面（畫布 {W}×{H}，單位 px）
+{safe}
+
+## 結尾（cta，{cta} 秒，背景要鋪滿）
+{end}"""
+CUT_FMT = """
+
+## 這次 cut.json 多了這些寫法
+"parts" 每一項可以是 [從第幾行, 到第幾行]（講話），或 {"clip":第幾支,"s":從第幾秒,"e":到第幾秒,"mute":1,"zoom":1}（直接挑鏡頭；mute 關掉現場聲音，zoom 稍微推近），照播放順序混著排。
+"texts":[{"part":[從第幾個 parts, 到第幾個],"t":"一行 14 字內","hl":"裡面要變黃色的字"}]：沒有人聲的地方要出現的字，樣式和字幕一樣。有人聲的地方字幕會自動出現，不要再寫。
+gfx 和 clips 的時間可以用 "part":[從第幾個, 到第幾個]（從 1 算），再加 "in"、"out" 往內縮幾秒；也可以用 "at":[成品的開始秒, 結束秒]。用了就不用 from、on、to。
+"beat":true：關掉聲音的鏡頭，切點自動對到音樂的拍子（長度會差一點點）。"""
 
 CHECK = """(()=>{const W=innerWidth,H=innerHeight,T=H>W,o=[],bx=T?[70,225,930,1060]:[60,50,1860,885];document.querySelectorAll('[data-t]').forEach(e=>{const n=e.dataset.t;if(!e.textContent.trim())return;
 const r=document.createRange();r.selectNodeContents(e);const b=r.getBoundingClientRect(),f=parseFloat(getComputedStyle(e).fontSize);if(+getComputedStyle(e).opacity<.2)return;
@@ -183,6 +212,51 @@ def _pics(ctx, d, tall, say):
     return "\n".join(rows), vids, cov
 
 
+def _source(ctx, d, tall, say):
+    """全部原始素材每隔一兩秒一格 → 鏡頭總覽1.jpg…，每格寫「第幾支｜第幾秒」。回傳檔名"""
+    import numpy as np
+    from PIL import Image
+    say("看全部的原始鏡頭…")
+    total = sum(c["duration"] for c in ctx["clips"])
+    step = max(1.0, round(total / 200 * 2) / 2)
+    px, off = os.path.join(ctx["work"], "proxy.mp4"), ST._read(os.path.join(ctx["work"], "proxy.json"), {}).get("offsets") or []
+    use = os.path.exists(px) and len(off) == len(ctx["clips"])
+    vert = ctx["vertical"]
+    w, h = (216, 384) if vert else (384, 216)
+    fs = []
+    for i, c in enumerate(ctx["clips"]):
+        r = subprocess.run([ST.FF, "-v", "error", "-ss", f"{off[i] if use else 0:.3f}", "-i", px if use else c["path"], "-t", f"{c['duration']:.3f}", "-an", "-vf", f"fps=1/{step}:start_time=0:round=up,scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+                           stdin=subprocess.DEVNULL, capture_output=True, creationflags=NOWIN)
+        for k in range(len(r.stdout) // (w * h * 3)):
+            if k * step < c["duration"] - .1:
+                f = os.path.join(d, f"_o{i}_{k}.jpg")
+                Image.fromarray(np.frombuffer(r.stdout, np.uint8, w * h * 3, k * w * h * 3).reshape(h, w, 3)).save(f, quality=84)
+                fs.append((f, f"{i + 1}｜{k * step:.1f}"))
+    n, out = 40 if vert else 48, []
+    for k in range(0, len(fs), n):
+        out.append(f"鏡頭總覽{k // n + 1}.jpg")
+        ED.sheet(fs[k:k + n], os.path.join(d, out[-1]), 10 if vert else 6, 196 if vert else 320)
+    return out
+
+
+def _endcard(ctx, d):
+    """這個品牌的直式結尾卡 → pic\\endcard.png。沒有就回 None"""
+    import finish
+    from PIL import Image
+    b = json.load(open(p, encoding="utf-8")) if (p := finish.asset(ctx["job"].get("brand"), "brand.json")) else {}
+    f = finish.asset(ctx["job"].get("brand"), (b.get("endcard") or {}).get("short")) if (b.get("endcard") or {}).get("short") else None
+    if not f or not f.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+        return None
+    im = Image.open(f).convert("RGB")
+    im.thumbnail((2160, 3840))
+    os.makedirs(os.path.join(d, "pic"), exist_ok=True)
+    im.save(os.path.join(d, "pic", "endcard.jpg"), quality=95)
+    return "endcard.jpg"
+
+
+ENDHTML = """<style>@keyframes endin{from{transform:scale(1.05)}to{transform:scale(1)}}</style><div style="position:absolute;inset:0;background:#000;overflow:hidden"><img src="pic/endcard.jpg" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:endin 3.4s cubic-bezier(.1,.7,.2,1) both"></div>"""
+
+
 def _gaze(ctx, say):
     """每一行有沒有看著鏡頭：一秒看一格工作檔。結果記在 work\\reel_face.json"""
     import cv2
@@ -282,8 +356,32 @@ def build(ctx, R, vids, songs, snds, W, H, gz=None):
     """計畫 → 片段、每張畫面的時間。回傳 (片段, 畫面, B 畫面, 音樂, 問題)"""
     L, p, bad = ctx["lines"], R["plan"], []
     import bili
-    parts, where, at, n = [], {}, 0.0, len(L)
+    parts, where, at, n, pt, mute, zoom = [], {}, 0.0, len(L), [], [], []
+    raw, st = any(isinstance(x, dict) for x in p["parts"]), R.get("style") or {}
+    hi = float((st.get("len") or [0, MAX - CTA])[1]) if st else MAX - CTA
+    beats = _beats(p, songs) if raw and p.get("beat") else []
     for x in p["parts"]:
+        if isinstance(x, dict):                                  # 直接挑的鏡頭：{"clip":第幾支,"s":從第幾秒,"e":到第幾秒,"mute":1,"zoom":1}
+            try:
+                c, s, e = _num(x.get("clip")) - 1, float(x["s"]), float(x["e"])
+            except (KeyError, TypeError, ValueError):
+                bad.append(f"parts 的 {json.dumps(x, ensure_ascii=False)} 看不懂")
+                continue
+            if not 0 <= c < len(ctx["clips"]) or not 0 <= s < ctx["clips"][c]["duration"] - .1 or e - s < .2:
+                bad.append(f"parts 的 {json.dumps(x, ensure_ascii=False)} 超出原片（第 {c + 1} 支）")
+                continue
+            e = min(e, ctx["clips"][c]["duration"] - .03)
+            if beats and x.get("mute"):                          # 對拍：下一刀落在最近的一拍上
+                b = min(beats, key=lambda b: abs(b - at - e + s))
+                if abs(b - at - e + s) < .32 and b - at > .3 and s + b - at < ctx["clips"][c]["duration"] - .03:
+                    e = s + b - at
+            r = [c, round(s, 3), round(e, 3)]
+            parts.append(r)
+            mute += [r] if x.get("mute") else []
+            zoom += [r] if x.get("zoom") else []
+            pt.append((at, at + e - s))
+            at += e - s
+            continue
         a, b = (_num(x[0]), _num(x[1])) if isinstance(x, list) and len(x) > 1 else (_num(x[0] if isinstance(x, list) else x),) * 2
         if not 1 <= a <= b <= n:
             bad.append(f"parts 的 {x} 不是有效的行號")
@@ -314,22 +412,24 @@ def build(ctx, R, vids, songs, snds, W, H, gz=None):
                 k = where[i][1]
                 r += [list(x) for x in q]
         parts += r
-        at += sum(e - s for _, s, e in r)
-    if at + CTA > MAX:
-        bad.append(f"說話內容 {at:.1f} 秒，加上結尾超過 {MAX:.0f} 秒，至少要再剪掉 {at + CTA - MAX + 1:.0f} 秒")
-    if at < 15:
+        pt.append((at, at + sum(e - s for _, s, e in r)))
+        at = pt[-1][1]
+    if at > hi + .05:
+        bad.append(f"內容 {at:.1f} 秒，超過 {hi:.0f} 秒，至少要再剪掉 {at - hi + 1:.0f} 秒")
+    if at < (min(15, st["len"][0] - 5) if st else 15):
         bad.append(f"說話內容只有 {at:.1f} 秒，太短了")
     gs = []
     for g in p.get("gfx") or []:
         nm, a, b = str(g.get("name")), _num(g.get("from")), _num(g.get("to")) or _num(g.get("from"))
-        if a not in where or b not in where:
+        t = _when(g, pt, at)
+        if t is None and (a not in where or b not in where):
             bad.append(f"{nm} 的第 {a}～{b} 行沒有剪進來")
             continue
         if nm not in R["html"]:
             bad.append(f"少了 {nm} 的 html")
             continue
-        s, e = where[a][0], where[b][1]
-        on, tx = re.sub(r"\s", "", str(g.get("on") or "")), re.sub(r"\s", "", L[a - 1]["text"])
+        s, e = t or (where[a][0], where[b][1])
+        on, tx = ("", "") if t else (re.sub(r"\s", "", str(g.get("on") or "")), re.sub(r"\s", "", L[a - 1]["text"]))
         if on and on in tx:
             s += (where[a][1] - where[a][0]) * tx.index(on) / max(1, len(tx))
         elif on:
@@ -344,32 +444,45 @@ def build(ctx, R, vids, songs, snds, W, H, gz=None):
         x["e"] = min(x["e"], y["s"]) if x["e"] > y["s"] else y["s"] if y["s"] - x["e"] < .35 else x["e"]      # 中間只差一點點就接上，不要閃回去
     if gs and gs[0]["s"] < .6:
         gs[0]["s"] = 0.0
-    elif not gs or gs[0]["s"] > 1.2:
+    elif (not gs or gs[0]["s"] > 1.2) and not st:
         bad.append("第 0 秒要有開頭的鉤子畫面")
     gs = [g for g in gs if g["e"] - g["s"] > .3]
     for g in gs:
         g["e"] = min(g["e"], at)
     if gs and at - gs[-1]["e"] < .35:                             # 最後一張接到結尾引導，中間不要閃回人
         gs[-1]["e"] = round(at, 3)
-    parts, mv = tidy(parts, gs, [], word_list(ctx["phrases"]))
+    parts, mv = tidy(parts, gs, [], word_list(ctx["phrases"]), raw)
+    pt = [(mv(a), mv(max(a, b - .002))) for a, b in pt]
     where = {i: (mv(a), mv(max(a, b - .002))) for i, (a, b) in where.items()}
     if "cta" not in R["html"]:
         bad.append("少了結尾引導（```html cta）")
     cl = []
     for c in p.get("clips") or []:
         v, a, b = vids.get(str(c.get("v"))), _num(c.get("from")), _num(c.get("to")) or _num(c.get("from"))
-        if v and a in where and b in where and where[b][1] > where[a][0]:
-            cl.append({"path": v[0], "ss": v[1], "s": round(where[a][0], 3), "e": round(min(where[b][1], where[a][0] + v[2]), 3)})
+        t = _when(c, pt, sum(e - s for _, s, e in parts)) or ((where[a][0], where[b][1]) if a in where and b in where else None)
+        if v and t and t[1] > t[0]:
+            cl.append({"path": v[0], "ss": v[1], "s": round(t[0], 3), "e": round(min(t[1], t[0] + v[2]), 3)})
     for i, (a, b) in sorted(where.items(), key=lambda x: x[1]):      # 人不在畫面裡的地方要蓋住
         if (gz or {}).get(i - 1, 1) < .15 and b - a > .4:
             hid = sum(max(0, min(b, x["e"]) - max(a, x["s"])) for x in [g for g in gs if g["full"]] + cl)
             if hid < (b - a) * .6:
                 bad.append(f"第 {i} 行（{a:.1f}～{b:.1f} 秒）人低頭或不在畫面裡，要用 full 或 clips 蓋住，或換一句")
-    tidy(parts, cl, [], word_list(ctx["phrases"]))                                      # B 畫面也對齊接點
-    for k, t in exposed(parts, gs, cl):
+    tidy(parts, cl, [], word_list(ctx["phrases"]), raw)                                      # B 畫面也對齊接點
+    tx = []
+    for x in p.get("texts") or []:                               # 沒有人講話的地方，自己寫的字幕：記成原片的時間，之後換順序也跟得上
+        t, w = _when(x, pt, sum(e - s for _, s, e in parts)), str(x.get("t") or "").strip()[:24]
+        if t and w and t[1] - t[0] > .3:
+            a, b = ST.src_time(parts, t[0] + .01), ST.src_time(parts, t[1] - .02)
+            tx.append({"c": a[0], "s": round(a[1], 3), "c2": b[0], "e": round(b[1], 3), "t": w, "hl": str(x.get("hl") or "")[:12]})
+        elif w:
+            bad.append(f"texts 的「{w}」時間不對")
+    R["extra"] = {"mute": mute, "zoom": zoom, "texts": tx, "cut": bool(st)}
+    for k, t in exposed(parts, gs, cl, 20 if st else 0) if where else ():
         i = min(where, key=lambda i: abs(where[i][0] - t))
         bad.append(f"{t:.1f} 秒（第 {i} 行前面）人在畫面上直接跳接，會抖一下。讓 full 或 clips 蓋過這個接點，或換成原本就連著的句子")
     b = _num(p.get("bgm"))
+    if raw and songs and not 1 <= b <= len(songs) and sum(e - s for _, s, e in mute) > at * .6:
+        bad.append("大部分的鏡頭都關掉聲音了，要選一首背景音樂（bgm）")
     return parts, gs, cl, songs[b - 1][0] if 1 <= b <= len(songs) else None, bad
 
 
@@ -382,9 +495,10 @@ def word_list(phrases):
     return [(p["c"], w["s"], w["e"], bool(k) and p.get("status") == "K") for p in phrases for w, k in zip(p["words"], p.get("wkeep") or [True] * len(p["words"])) if str(w.get("t") or "").strip()]
 
 
-def tidy(parts, gs, cl, ws):
+def tidy(parts, gs, cl, ws, raw=False):
     """1 沒有字的碎片拿掉，中間只剪掉一點點停頓的接回去（不然人會抖一下）
-    2 畫面差一點點沒蓋到接點的，拉到接點上（不然會閃出上一段的尾巴）。→ (片段, 換算時間的函式)，gs 和 cl 直接改"""
+    2 畫面差一點點沒蓋到接點的，拉到接點上（不然會閃出上一段的尾巴）。→ (片段, 換算時間的函式)，gs 和 cl 直接改。
+    raw：Claude 自己挑的鏡頭，長短都是故意的，不拿掉也不接起來"""
     def gone(c, a, b):                                           # 這一小段是特地剪掉的字，不能接回來
         return any(k == c and not on and min(b, y) - max(a, x) > max(.04, (y - x) * .5) for k, x, y, on in ws)
 
@@ -394,10 +508,10 @@ def tidy(parts, gs, cl, ws):
     tab = []                                                     # (舊的開始, 舊的結束, 新的開始)
     for n, (c, s, e) in enumerate(parts):
         d = e - s
-        back = bool(new) and new[-1][0] == c and -.001 <= s - new[-1][2] <= .35 and not gone(c, new[-1][2], s)
+        back = not raw and bool(new) and new[-1][0] == c and -.001 <= s - new[-1][2] <= .35 and not gone(c, new[-1][2], s)
         nx = parts[n + 1] if n + 1 < len(parts) else None
-        ahead = bool(nx) and nx[0] == c and -.001 <= nx[1] - e <= .35 and not gone(c, e, nx[1])
-        if (d < .12 or d < .35 and not said(c, s, e)) and not back and not ahead and len(parts) > 1:
+        ahead = not raw and bool(nx) and nx[0] == c and -.001 <= nx[1] - e <= .35 and not gone(c, e, nx[1])
+        if not raw and (d < .12 or d < .35 and not said(c, s, e)) and not back and not ahead and len(parts) > 1:
             tab.append((old, old + d, at, 0.0))
         else:
             if back:
@@ -456,11 +570,12 @@ def tidy_item(work, it, phrases):
     return new
 
 
-def exposed(parts, gs, cl):
-    """人露出來的跳接 → [(第幾個片段, 時間)]"""
+def exposed(parts, gs, cl, near=0):
+    """人露出來的跳接 → [(第幾個片段, 時間)]。near：只算同一個鏡頭裡跳幾秒以內的（換到別的鏡頭是正常的剪接）"""
     hide, at, out = [g for g in gs if g["full"]] + list(cl), 0.0, []
-    for k, (_, s, e) in enumerate(parts):
-        if k and not any(x["s"] <= at + .02 and x["e"] >= at - .02 for x in hide):
+    for k, (c, s, e) in enumerate(parts):
+        far = near and k and (parts[k - 1][0] != c or not 0 <= s - parts[k - 1][2] < near)
+        if k and not far and not any(x["s"] <= at + .02 and x["e"] >= at - .02 for x in hide):
             out.append((k, at))
         at += e - s
     return out
@@ -519,9 +634,9 @@ def track(work, clips, parts, say=lambda m: None):
     return out
 
 
-def framing(parts, gs, cl, xs):
+def framing(parts, gs, cl, xs, near=0):
     """每段裁切的位置和要不要推近。看得到人的連續一段用同一個位置，跳接的地方才換大小 → (xs, [要推近的片段])"""
-    cut, xs, zoom, run = {k for k, _ in exposed(parts, gs, cl)}, list(xs), [], []
+    cut, xs, zoom, run = {k for k, _ in exposed(parts, gs, cl, near)}, list(xs), [], []
 
     def flush():
         v = sorted((xs[k][0][1], parts[k][2] - parts[k][1]) for k in run if k < len(xs) and len(xs[k]) == 1)
@@ -545,6 +660,65 @@ def framing(parts, gs, cl, xs):
 
 def _page(R, name):
     return f"<style>{R['css']}</style>{R['html'][name]}"
+
+
+def _when(x, pt, total):
+    """gfx、texts、clips 的時間：part 是第幾個 parts（[從, 到] 或一個數字），in、out 是往內縮幾秒；at 是成品的 [開始, 結束] 秒"""
+    try:
+        if x.get("at") is not None:
+            a, b = float(x["at"][0]), float(x["at"][1])
+        elif x.get("part") is not None:
+            q = x["part"] if isinstance(x["part"], list) else [x["part"]]
+            a, b = pt[int(q[0]) - 1][0], pt[int(q[-1]) - 1][1]
+            if int(q[0]) < 1:
+                return None
+        else:
+            return None
+        a, b = a + float(x.get("in") or 0), b - float(x.get("out") or 0)
+        return (max(0.0, a), min(total, b)) if b > a else None
+    except (IndexError, TypeError, ValueError):
+        return None
+
+
+def _beats(p, songs):
+    """這首歌每一拍在第幾秒（音樂從 0 秒開始放）。鏡頭短的時候一拍一刀，不然兩拍"""
+    b = _num(p.get("bgm"))
+    f = ST.sound_path(ST.library_root(), songs[b - 1][0]) if 1 <= b <= len(songs) else None
+    if not f or not os.path.exists(f):
+        return []
+    try:
+        import dj
+        x = dj.study(f)
+        return [float(t) for t in x["beats"]] if x["sure"] >= .7 else []
+    except Exception as e:  # noqa: BLE001
+        print("抓拍子略過：", repr(e), flush=True)
+        return []
+
+
+def ranges(parts, L):
+    """原片的範圍 → 成品裡的時間（靜音、推近用）"""
+    out, at = [], 0.0
+    for c, s, e in parts:
+        if any(k == c and min(e, b) - max(s, a) > (e - s) * .6 for k, a, b in L or []):
+            out.append((at, at + e - s))
+        at += e - s
+    return out
+
+
+def zooms(parts, L):
+    """指定要推近的鏡頭是第幾個"""
+    return [k for k, (c, s, e) in enumerate(parts) if any(q == c and min(e, b) - max(s, a) > (e - s) * .6 for q, a, b in L or [])]
+
+
+def texts(it, parts):
+    """自己寫的字幕 → write_ass 要的格式"""
+    out = []
+    for x in it.get("texts") or []:
+        a, b = ST.out_time(parts, x["c"], x["s"]), ST.out_time(parts, x["c2"], x["e"])
+        if a is None:
+            continue
+        out.append({"c": x["c"], "s": x["s"], "e": x["s"] + .5, "o": a, "oe": (b if b is not None and b > a else a + 1.5) - .1, "text": x["t"], "hl": x.get("hl") or "", "key": False})
+    return out
 
 
 def look(R, gs, d, W, H):
@@ -648,10 +822,11 @@ def _save(ctx, rid, R, parts, gs, cl, bgm, cta, vo, wide, say_, snds, W):
     k, snd_cta = _num(p.get("cta_snd")), None
     if 1 <= k <= len(snds):
         snd_cta = ST.sound_path(ST.library_root(), snds[k - 1]["p"])
+    tx0 = " ".join(x["t"] for x in (R.get("extra") or {}).get("texts") or [])
     nos = [i for a in p["parts"] if isinstance(a, list) and len(a) > 1 for i in range(max(1, _num(a[0])), min(len(L), _num(a[1])) + 1)]
     _put(ctx["work"], {"id": rid, "reel": True, "title": str(p.get("title") or "精華")[:20], "why": str(p.get("why") or "")[:80], "score": 10, "dur": round(sec + CTA, 1), "o": L[nos[0] - 1]["o"] if nos else 0,
-                       "c0": c, "s0": t, "c1": parts[-1][0], "e1": parts[-1][2], "parts": parts, "text": " ".join(L[i - 1]["text"] for i in nos)[:600], "frame": "face", "show_title": False, "wide": wide,
-                       "gfx": [{k: g[k] for k in ("name", "s", "e", "file", "full", "snd")} for g in gs], "clips": cl, "sfx": snd, "bgm": bgm, "cta": _mux(cta, vo, snd_cta, rdir(ctx["work"], rid)), "cw": W, "ask": say_, "tidy": True})
+                       "c0": c, "s0": t, "c1": parts[-1][0], "e1": parts[-1][2], "parts": parts, "text": (" ".join(L[i - 1]["text"] for i in nos) + " " + tx0).strip()[:600], "frame": "face", "show_title": False, "wide": wide,
+                       "gfx": [{k: g[k] for k in ("name", "s", "e", "file", "full", "snd")} for g in gs], "clips": cl, "sfx": snd, "bgm": bgm, "cta": _mux(cta, vo, snd_cta, rdir(ctx["work"], rid)), "cw": W, "ask": say_, "tidy": True, **{"mute": [], "zoom": [], "texts": [], "cut": False, **(R.get("extra") or {})}, "style": (R.get("style") or {}).get("id")})
 
 
 def _shots(work, rid, d, gs, total, tall):
@@ -793,17 +968,22 @@ def _joints(work, rid, d, parts, gs):
     return out
 
 
-def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, W, H, gz, wide, prog, alive, most=5):
+def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, W, H, gz, wide, prog, alive, most=5, sty=None, ec=None):
     """→ (R, 片段, 畫面, B 畫面, 音樂, 用量)"""
     work, L, st = ctx["work"], ctx["lines"], {"n": 0, "sig": None}
+    lim = max(60, sty["len"][1] + CTA + 1) if sty else 60
 
     def sig(R):
         return json.dumps([R["plan"], R["css"], R["html"]], ensure_ascii=False, sort_keys=True)
 
     def lay():
         R = _desk(d, old)
+        if sty:
+            R["style"] = {k: sty[k] for k in ("id", "len")}
+        if ec:
+            R["html"]["cta"] = ENDHTML
         parts, gs, cl, bgm, bad = build(ctx, R, vids, songs, snds, W, H, gz)
-        if parts and gs:
+        if parts and (gs or "cta" in R["html"]):
             prog("檢查畫面…")
             shots, b2 = look(R, gs, d, W, H)
             bad += b2
@@ -814,11 +994,11 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
         at, rows = 0.0, []
         for c, s, e in parts:
             o = ST.out_time(ctx["spans"], c, s + .05)
-            i = None if o is None else 1 + min(range(len(L)), key=lambda i: 0 if L[i]["o"] <= o < L[i]["oe"] else min(abs(L[i]["o"] - o), abs(L[i]["oe"] - o)))
-            see = "、".join(f"{g['name']}{'（滿版）' if g['full'] else '（疊在人上）'}{max(at, g['s']):.1f}～{min(at + e - s, g['e']):.1f}" for g in gs if g["s"] < at + e - s - .05 and g["e"] > at + .05) or "人"
-            rows.append(f"{at:.1f}～{at + e - s:.1f} 秒　從第 {i or '?'} 行　{see}")
+            i = None if o is None or not L else 1 + min(range(len(L)), key=lambda i: 0 if L[i]["o"] <= o < L[i]["oe"] else min(abs(L[i]["o"] - o), abs(L[i]["oe"] - o)))
+            see = "、".join(f"{g['name']}{'（滿版）' if g['full'] else '（疊在人上）'}{max(at, g['s']):.1f}～{min(at + e - s, g['e']):.1f}" for g in gs if g["s"] < at + e - s - .05 and g["e"] > at + .05) or ("沒有疊東西" if sty else "人")
+            rows.append(f"{at:.1f}～{at + e - s:.1f} 秒　" + (f"第 {c + 1} 支 {s:.1f}～{e:.1f}" if sty else f"從第 {i or '?'} 行") + f"　{see}")
             at += e - s
-        return (f"說話 {at:.1f} 秒，加結尾共 {at + CTA:.1f} 秒（上限 {MAX:.0f}）\n" + "\n".join(rows)
+        return (f"內容 {at:.1f} 秒，加結尾共 {at + CTA:.1f} 秒（上限 {sty['len'][1] + CTA if sty else MAX:.0f}）\n" + "\n".join(rows)
                 + ("\n\n要處理的問題：\n- " + "\n- ".join(bad[:24]) if bad else "\n\n程式沒有檢查到問題。好不好看要你自己看。"))
 
     def check():
@@ -830,7 +1010,7 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
             return f"試片已經做了 {most} 次，請用現在這一版收尾。"
         R, parts, gs, cl, bgm, bad = lay()
         sec = sum(e - s for _, s, e in parts)
-        if not parts or not gs or "cta" not in R["html"] or sec + CTA > 60:
+        if not parts or not gs and not sty or "cta" not in R["html"] or sec + CTA > lim:
             return "還不能出試片，先把這些修好：\n" + tell(parts, gs, cl, bad)
         cta = film(R, gs, d, W, H, 1.0, prog)
         _store(d, R, vids)
@@ -854,16 +1034,30 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
             return "這幾秒看不到畫面"
         ED.sheet(fs, os.path.join(d, "細看.jpg"), 4, 400 if not wide else 560)
         return "在「細看.jpg」"
+    def source(clip, times):
+        c, fs = int(clip) - 1, []
+        if not 0 <= c < len(ctx["clips"]):
+            return "沒有這一支素材"
+        for i, t in enumerate([float(t) for t in times][:20]):
+            f = os.path.join(d, f"_r{i}.jpg")
+            if CV.grab(ctx["clips"][c]["path"], min(max(0, t), ctx["clips"][c]["duration"] - .05), f, 960 if ctx["vertical"] else 540):
+                fs.append((f, f"{clip:.0f}｜{t:.2f}"))
+        if not fs:
+            return "這幾秒看不到畫面"
+        ED.sheet(fs, os.path.join(d, "原片.jpg"), 5 if ctx["vertical"] else 4, 340 if ctx["vertical"] else 480)
+        return "在「原片.jpg」"
     if old:
         _write_desk(d, old)
         ask = f"\n\n桌上已經是現在這一支的檔案。照這個要求改，沒提到的不要動：{say.strip()[:800]}"
+    elif sty:
+        ask = f"\n\n照「{sty['name']}」的風格，把這些素材剪成一支完整的成品。" + (f"之前剪過的標題：{'、'.join(done)}，這次換一個開頭。" if done else "") + (f"\n剪輯師的要求（最重要）：{say.strip()[:800]}" if say.strip() else "")
     else:
         ask = "\n\n剪一支精華短影音。" + (f"之前剪過的主題換一個角度：{'、'.join(done)}。" if done else "") + (f"\n剪輯師的要求（最重要）：{say.strip()[:800]}" if say.strip() else "")
     prog("Claude 正在看整支影片、想怎麼剪…")
     try:
-        text, use = agent.run(base + HANDS.format(n=most) + ask, "改精華短影音" if old else "剪精華短影音",
+        text, use = agent.run(base + HANDS.format(n=most) + ask, "改精華短影音" if old else f"照風格剪：{sty['name']}" if sty else "剪精華短影音",
                               {"check": ("照現在的檔案排一次，檢查長度、時間、排版", {}, check), "preview": ("做成真的試片，拼成圖給你看", {}, preview),
-                               "look": ("看試片裡指定的秒數", {"times": ("數列", "要看的秒數，最多 16 個")}, see), **taste.tool(ctx["job"].get("brand"))}, d, how["system"], prog, alive)
+                               "look": ("看試片裡指定的秒數", {"times": ("數列", "要看的秒數，最多 16 個")}, see), **({"source": ("看原始素材指定秒數的畫面，挑鏡頭用", {"clip": ("數", "第幾支"), "times": ("數列", "那一支的第幾秒，最多 20 個")}, source)} if sty else {}), **taste.tool(ctx["job"].get("brand"))}, d, how["system"], prog, alive)
     except agent.Unsupported:
         raise
     except RuntimeError as e:                                    # 做到一半用量到上限：已經有試片就用最後那一版
@@ -875,7 +1069,7 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
     if not alive():
         return None
     R, parts, gs, cl, bgm, bad = lay()
-    if not parts or not gs or "cta" not in R["html"] or sum(e - s for _, s, e in parts) + CTA > 60:
+    if not parts or not gs and not sty or "cta" not in R["html"] or sum(e - s for _, s, e in parts) + CTA > lim:
         raise RuntimeError("這次剪出來的長度或畫面不合格，請再按一次")
     if st["sig"] != sig(R):                                      # 最後又改過、沒有再看：照最後的檔案存
         film(R, gs, d, W, H, 1.0, prog)
@@ -886,11 +1080,21 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
 
 
 # ------------------------------------------------------------------ 開始
-def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lambda: True, rid=None):
-    """rid 有值是改原本那支"""
+def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lambda: True, rid=None, style=None):
+    """rid 有值是改原本那支。style 是風格代號（styles.json）：把素材照那個風格剪成完整的一支；沒有就是從長片剪精華"""
     ctx = ST.context(job_path)
     work, L = ctx["work"], ctx["lines"]
-    if ctx["total"] < 40 or len(L) < 12:
+    if rid and not style:
+        style = next((x.get("style") for x in _items(work) if x["id"] == rid), None)
+    if style == "auto":
+        prog("看這支影片適合哪一種風格…")
+        style = styles.project(job_path, not wide) or (styles.fits(not wide) or [{"id": None}])[0]["id"]
+    sty = styles.get(style) if style else None
+    if style and not sty:
+        raise RuntimeError("找不到這個風格，請重新選一個")
+    if sty and sum(c["duration"] for c in ctx["clips"]) < 8:
+        raise RuntimeError("素材太短了，至少要 8 秒")
+    if not sty and (ctx["total"] < 40 or len(L) < 12):
         raise RuntimeError("影片太短，不用再剪精華（適合 1 分鐘以上、有字幕的影片）")
     CV.need_libs(lambda *a: None)
     old = None
@@ -900,24 +1104,39 @@ def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lam
         if not it or not old:
             raise RuntimeError("找不到這支精華，請重新剪一支")
         import reel_edit
-        old = reel_edit.sync(ctx, it, old)                        # 手動改過、或長片後來又剪過，行號都會不一樣
+        old = {**reel_edit.sync(ctx, it, old), "style": old.get("style")}                        # 手動改過、或長片後來又剪過，行號都會不一樣
         wide = bool(it.get("wide"))
     new = "r" + format(int(time.time() * 10), "x")[-8:]
     d = rdir(work, new)
     os.makedirs(d, exist_ok=True)
     W, H = (1920, 1080) if wide else (1080, 1920)
     rows, vids, cov = _pics(ctx, d, not wide, prog)
-    gz = _gaze(ctx, prog)
+    gz = _gaze(ctx, prog) if not sty else {}
+    src = _source(ctx, d, not wide, prog) if sty else []
+    ec = _endcard(ctx, d) if sty and sty["end"] == "brand" and not wide else None
     songs, snds = _songs(sounds), CP.snd_list(work, list(sounds))
     who = _who(ctx["job"])
-    base = (RULE.format(lo=38, hi=int(MAX - CTA - 1), W=W, H=H, cta=CTA, who=who, cover=f"pic/{cov}" if cov else "最有代表性的商品圖", safe=WIDE if wide else TALL,
-                        base="人在講話的橫式畫面" if wide else "人在講話，已經裁成直式滿版、跟著臉走", sub="白字黑邊，在畫面下方" if wide else "白字黑邊，一行最多 10 個字，在 y 1110 附近")
-            + "\n\n" + FORMAT.format()
+    safe, cover = WIDE if wide else TALL, f"pic/{cov}" if cov else "最有代表性的商品圖"
+    if sty:
+        end = ("這個品牌有固定的結尾卡，軟體會自動放，不用寫 cta。" if ec else "一眼看懂這是誰、要觀眾做什麼（追蹤、來店、看完整版），字少而大，跟整支同一套設計。") if sty["end"] == "brand" else \
+            f"引導去 YouTube 看完整版：一句勾人的話、「完整影片在 YouTube」、頻道名稱「{who}」，把 {cover} 做成 16:9 的播放畫面放大。"
+        head = CUT.format(lo=sty["len"][0], hi=sty["len"][1], cta=CTA, W=W, H=H, safe=safe, end=end)
+    else:
+        head = (RULE.format(lo=38, hi=int(MAX - CTA - 1), W=W, H=H, cta=CTA, who=who, cover=cover, safe=safe,
+                            base="人在講話的橫式畫面" if wide else "人在講話，已經裁成直式滿版、跟著臉走", sub="白字黑邊，在畫面下方" if wide else "白字黑邊，一行最多 10 個字，在 y 1110 附近"))
+    base = (head
+            + "\n\n" + FORMAT.format() + (CUT_FMT if sty else "")
             + f"\n\n## 影片\n{ctx['job'].get('title', '')}（{ctx['job'].get('brand') or ''}，完整影片 {ctx['total'] / 60:.0f} 分鐘）"
             + "\n\n## 圖片（先用 Read 打開「圖片總覽.jpg」和「人的畫面.jpg」看，想看清楚哪一張再打開那一張）\n" + rows
             + "\n\n## 音樂（編號 名稱）\n" + "；".join(f"{i + 1} {n}" for i, (_, n) in enumerate(songs))
             + "\n\n## 音效（編號 名稱）\n" + "；".join(f"{i + 1} {s['n']}" for i, s in enumerate(snds) if not s.get("gone"))[:6000]
             + "\n\n## 逐字稿（行號 秒數 內容。＊是那句人低頭、轉頭或走出畫面，要用就拿 full 或 clips 蓋住；開頭和重點盡量挑沒有＊的）\n" + "\n".join(f"{i + 1} {x['oe'] - x['o']:.1f}s{'＊' if gz.get(i, 1) < .4 else ''} {x['text']}" for i, x in enumerate(L)))
+    if sty:
+        base = base.replace("## 逐字稿（行號 秒數 內容。＊是那句人低頭、轉頭或走出畫面，要用就拿 full 或 clips 蓋住；開頭和重點盡量挑沒有＊的）", "## 逐字稿（行號 秒數 第幾支｜第幾秒 內容）" + ("" if L else "\n這份素材沒有人講話"))
+        if L:
+            k = base.index("## 逐字稿")
+            base = base[:k] + base[k:].split("\n", 1)[0] + "\n" + "\n".join(f"{i + 1} {x['oe'] - x['o']:.1f}s {x['ac'] + 1}｜{x['at']:.1f} {x['text']}" for i, x in enumerate(L))
+        base += "\n\n## 原始素材\n" + "\n".join(f"第 {i + 1} 支：{c['duration']:.1f} 秒" for i, c in enumerate(ctx["clips"])) + "\n先用 Read 看完：" + "、".join(src) + styles.text(not wide, style)
     base += taste.text(ctx["job"].get("brand"))
     how = {**CC.best(), "tools": ("Read",), "system": SYSTEM, "cwd": d}
     want = f"\n\n剪輯師的要求（最重要）：{say.strip()[:800]}" if say.strip() else ""
@@ -930,8 +1149,10 @@ def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lam
                 shutil.copy(os.path.join(rdir(work, rid), f), d)
     got = None
     try:                                                         # Claude 自己動手：試剪、看試片、改到好
-        got = _hands(job_path, ctx, new, d, base, how, old, say, done, vids, songs, snds, W, H, gz, wide, prog, alive)
+        got = _hands(job_path, ctx, new, d, base, how, old, say, done, vids, songs, snds, W, H, gz, wide, prog, alive, sty=sty, ec=ec)
     except agent.Unsupported as e:
+        if sty:
+            raise RuntimeError("照風格剪需要新版的 Claude Code，請到「AI」分頁按「更新」") from None
         print("改用一問一答的方法：", e, flush=True)
     if got:
         R, parts, gs, cl, bgm, use = got
