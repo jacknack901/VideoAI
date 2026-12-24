@@ -412,8 +412,9 @@ def main(bl=False):
         if not short:
             print("輸出失敗：找不到這段精華短片，請重新按「找精華」。", flush=True)
             sys.exit(1)
-        vertical = True
-        job = {**job, "type": "short"}
+        vertical = not short.get("wide")
+        job = {**job, "type": "short" if vertical else "long"}
+    reel = short if short and short.get("reel") else None      # 一鍵精華短影音：畫面、音效、配樂、結尾都照 reel.py 排的，不用長片的字卡和素材
     kind = job.get("type") or ("short" if vertical else "long")
     cfg, brand, style = settings(job, kind)
     bname = job.get("brand")
@@ -447,6 +448,10 @@ def main(bl=False):
         print(f"精華短片：{short['title']}（{sum(e - s for _, s, e in spans):.0f} 秒）", flush=True)
         short_at = ST.out_time(full_spans, spans[0][0], spans[0][1]) or 0.0
     studio = ST.settings(work)
+    if reel:
+        studio = {**studio, "bgm": reel.get("bgm") or "", "bgm_segs": [], "bgm_vol": "mid" if studio["bgm_vol"] == "low" else studio["bgm_vol"], "punch": "strong"}
+        if preview:
+            studio["beauty"] = {}
 
     # 2) body at target resolution
     src_short = min(clips[0]["w"], clips[0]["h"])
@@ -467,7 +472,7 @@ def main(bl=False):
     small = [t for t in ((f"{src_short}p 放大的" if src_short < short_side * .7 else ""), (f"一秒 {clips[0]['fps']:.0f} 格，畫面會補成 {fps} 格，動作不會變得更順" if clips[0]["fps"] < fps * .9 else "")) if t]
     if small:
         print("  原片是 " + "，".join(small), flush=True)
-    reframe = bool(short) and not src_vertical
+    reframe = bool(short) and vertical and not src_vertical
     body_h = (H if short.get("frame") != "blur" else W) if reframe else short_side      # 橫式裁成直式要用高的那邊，畫質才夠
     body_h = min(body_h, src_short // 2 * 2)                  # 主體最多切到原片的大小，要放大最後再放，不用白算
     post = None
@@ -487,6 +492,8 @@ def main(bl=False):
     fix = [x for x in fixed.active(bname, work, kind, brand) if "f:" + x["id"] not in off]
     intro = asset(bname, (brand.get("intro") or {}).get(kind))
     endcard = None if "end" in off else asset(bname, (brand.get("endcard") or {}).get(kind))
+    if reel:
+        intro, endcard = None, reel.get("cta")
     end_sec = (cfg.get("end_card") or {}).get("seconds", 3)
     missing = [n for n, v in (("intro", (brand.get("intro") or {}).get(kind) and not intro),
                               ("endcard", (brand.get("endcard") or {}).get(kind) and not endcard and "end" not in off)) if v]
@@ -525,7 +532,7 @@ def main(bl=False):
     # reinit_filter 0：片段的色彩標記不同時，不要中途重建濾鏡，不然 setpts 的 N 會從頭算，後面整段掉格
     inputs += ["-reinit_filter", "0", "-f", "concat", "-safe", "0", "-i", vlist, "-i", body]            # 畫面直接讀一段一段的片段，聲音是另一個檔
     b = idx
-    layers = [x for x in asset_layers(work, phrases, spans, W, H, fps, vertical) if not bl or x[7].get("key") not in bili.drops(work)]
+    layers = [x for x in asset_layers(work, phrases, spans, W, H, fps, vertical) if not bl or x[7].get("key") not in bili.drops(work)] if not reel else []
     print(f"  素材：{len(layers)} 個" + ("（子母畫面 {} / 全螢幕 {}）".format(
         sum(x[4] != "full" for x in layers), sum(x[4] == "full" for x in layers)) if layers else "（素材分頁沒有放任何素材）"), flush=True)
     if reframe:
@@ -555,7 +562,7 @@ def main(bl=False):
     bw = max(6, round(min(W, H) * 0.008))  # white border
     try:
         import automarks
-        n_auto = automarks.generate(job_path)
+        n_auto = 0 if reel else automarks.generate(job_path)
         if n_auto:
             print(f"  自動放上品牌標籤 {n_auto} 個（例如講到 A賞 就出現 A賞 標籤）", flush=True)
     except Exception as e:  # noqa: BLE001
@@ -563,6 +570,9 @@ def main(bl=False):
     sfx, txt = mark_layers(work, spans, style)
     imgs, intro_at = getattr(mark_layers, "images", []), getattr(mark_layers, "intro", None)
     imgs = [x for x in imgs if "m:" + os.path.relpath(x[2], os.path.join(BASE, "brands", bname or "")).replace("\\", "/") not in off]
+    if reel:
+        import reel as RL
+        sfx, txt, imgs = [(x["t"], ST.sound_path(sfx_root(style), x["p"]), .55) for x in reel.get("sfx", []) if not x.get("cta") and os.path.exists(ST.sound_path(sfx_root(style), x["p"]) or "")], [], []
     if imgs:
         print(f"  品牌標籤／圖片：{len(imgs)} 個", flush=True)
     for st, d, f, pos, pct, tf, m in imgs:
@@ -620,11 +630,15 @@ def main(bl=False):
                   f"enable='between(t,{st:.3f},{st + d:.3f})'[ao{n_}]")
         last = f"ao{n_}"
         nxt += 1
+    if reel:
+        last, nxt = RL.layers(reel, inputs, fc, last, nxt, W, H, fps)
+        print(f"  設計的畫面：{len(reel['gfx'])} 張，B 畫面：{len(reel.get('clips') or [])} 段", flush=True)
     for k, x in enumerate(fix):                          # 固定圖示：角落的 Logo、帳號
         inputs += ["-i", x["path"]]
         sc, at = fixed.overlay(x, W, H)
         fc.append(f"[{nxt}:v]{sc},format=rgba,colorchannelmixer=aa={x['op']}[fx{k}]")
-        fc.append(f"[{last}][fx{k}]overlay={at}[fo{k}]")
+        show = "" if not reel else ":enable='not(" + (ST.bsum([f"between(t,{g['s']},{g['e'] - .001:.3f})" for g in reel["gfx"] if g["full"]]) or "0") + ")'"      # 整個畫面是設計圖時不放角落的圖示
+        fc.append(f"[{last}][fx{k}]overlay={at}{show}[fo{k}]")
         last = f"fo{k}"
         nxt += 1
     if job.get("subtitles", True):
@@ -677,7 +691,7 @@ def main(bl=False):
         fc.append(f"{vsrc}{af0},volume={gain}dB[a{b}]")
     idx = nxt
     import insert
-    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, segs, W, H, fps, sfx_root(style), lambda x: print(x, flush=True), not short, bili.drops(work) if bl else ())]
+    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, segs, W, H, fps, sfx_root(style), lambda x: print(x, flush=True), not short, bili.drops(work) if bl else ())] if not reel else []
     if cuts:
         print(f"  插入片段：{len(cuts)} 個，成品多 {sum(x[2] for x in cuts):.1f} 秒", flush=True)
     ins_at = [(t, d, m) for t, _, d, m in cuts]
@@ -807,6 +821,9 @@ def main(bl=False):
     if short:
         outdir = os.path.join(outdir, "精華短片")
         out = os.path.join(outdir, ("B站版_" if bl else "") + R.re.sub(r'[\\/:*?"<>|\s]+', "_", short["title"]) + f"_{short['id']}.mp4")
+    if reel and preview:                                      # 試片：給 Claude 看的
+        outdir = RL.rdir(work, reel["id"])
+        out = os.path.join(outdir, "preview.mp4")
     os.makedirs(outdir, exist_ok=True)
     part = os.path.join(outdir, f"_輸出中_{'s' if short else 'f'}{'b' if bl else ''}.mp4")            # 先寫在旁邊，做好才換掉上一支，失敗也不會弄壞舊的成品
     print("[2/2] 加上品牌素材並輸出成品…", flush=True)
@@ -816,7 +833,7 @@ def main(bl=False):
     go = lambda c: encode(c, work, length, lambda f: pro("out", f, "合成字幕、素材、音樂"))  # noqa: E731
     code, why, files, snd = 1, "", [], ""
     order = [("b", *where[x]) if x in where else ("c", x, cardn[x]) for x in seq]
-    k = 1 if reframe else pieces.count(sum(x[2] - x[1] if x[0] == "b" else x[2] for x in order), fps, W, H, R.hw()["use"])
+    k = 1 if reframe or reel else pieces.count(sum(x[2] - x[1] if x[0] == "b" else x[2] for x in order), fps, W, H, R.hw()["use"])
     if k > 1:                                                 # 分成幾段同時合成
         try:
             todo = pieces.jobs(fc, inputs, b, bfps, fps, order, eb, segs, [(n_, x[0], x[0] + x[1]) for n_, x in enumerate(layers)], k, work)
@@ -868,7 +885,7 @@ def main(bl=False):
             ST._write(os.path.join(work, "qc.json"), q)
         for it in q["items"]:
             print(f"  {'✓' if it['ok'] else '⚠'} {it['msg']}" + (f"（{int(it['o'] // 60)}:{int(it['o'] % 60):02d}）" if "o" in it else ""), flush=True)
-        if short and not bl:
+        if short and not bl and not (reel and preview):
             sj = ST._read(os.path.join(work, "shorts.json"), {})
             for x in sj.get("items", []):
                 if x["id"] == short["id"]:

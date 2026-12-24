@@ -1134,6 +1134,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
             it.update(o=round(A, 1), dur=round(B, 1), text=" ".join(x["text"] for x in ctx["lines"] if A - .1 <= x["o"] < A + B)[:160])
             items.append(it)
         if items:
+            items += [x for x in ST._read(os.path.join(work, "shorts.json"), {}).get("items", []) if x.get("reel")]
             ST._write(os.path.join(work, "shorts.json"), {"items": items, "ai": True, "time": time.strftime("%m-%d %H:%M")})
     for o in ops:                                                # 整支的設定
         if o["op"] == "J":

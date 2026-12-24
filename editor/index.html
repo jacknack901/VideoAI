@@ -2723,13 +2723,14 @@ function cardMark(d, i) { return { id: `m${Date.now()}${i}a`, kind: 'text', c: d
 function sfxMark(d, i) { return { id: `m${Date.now()}${i}b`, kind: 'sfx', c: d.c, t: d.t, p: d.sfx || d.p, vol: .6 }; }
 
 const sameMsg = L => { const m = new Map(); L.forEach(x => { const k = m.get(x.msg); if (k) k.n++; else m.set(x.msg, { ...x, n: 1 }); }); return [...m.values()].map(x => x.n > 1 ? { ...x, msg: `${x.msg}（${x.n} 處）` } : x); };      // 一樣的提醒合成一行
+let rlSay = '', rlWide = false;      // 一鍵精華短影音
 function renderStudio() {
   if (!ST) return;
   const S = ST.set, O = ST.opt, j = ST.job || {}, busy = j.running, pane = $('#studioPane'), top = pane.scrollTop;
   const keepAsk = $('#askIn') ? $('#askIn').value : '';
   const shot = P.length ? (phraseStart(P[Math.floor(P.length / 3)].id) ?? 1) + .5 : 1;
   const opts = (key, map) => `<div class="opts" data-k="${key}">${Object.entries(map).map(([k, n]) => `<button data-v="${k}" class="${S[key] === k ? 'on' : ''}">${n.n || n}</button>`).join('')}</div>`;
-  const D = ST.director, H = ST.shorts, Q = ST.qc, C = ST.precheck;
+  const D = ST.director, H0 = ST.shorts, RL = ((H0 && H0.items) || []).filter(x => x.reel), HS = ((H0 && H0.items) || []).filter(x => !x.reel), H = HS.length || (H0 && !RL.length) ? { ...H0, items: HS } : null, Q = ST.qc, C = ST.precheck;
   const chk = (it, ok) => `<div>${ok === true ? '✓' : ok === 'info' ? '<i class="wd i"></i>' : '<i class="wd"></i>'} ${esc2(it.msg)}${it.c != null && it.t != null ? ` <a data-go="${it.c},${it.t}">跳到這裡</a>` : ''}${it.fix === 'dodge' ? ' <a data-dodge>一次移開</a>' : ''}</div>`;
   pane.innerHTML = `
   <div class="askbar" data-sec="ai"><textarea id="askIn" rows="3" placeholder="想怎麼改，直接打字告訴 Claude。它看得到畫面，說「這裡」就是你停著的地方">${esc2(keepAsk)}</textarea><button class="primary" id="askGo">送出</button></div>
@@ -2758,6 +2759,16 @@ function renderStudio() {
     ${S.bgm && !S.bgm_segs.length ? `<div class="strow"><span>配樂音量</span>${opts('bgm_vol', O.bgm_vols)}</div>` : ''}
     <div class="strow"><span>人聲處理</span>${opts('voice', O.voices)}</div></div>
 
+  <div class="stsec" data-sec="short"><h3>一鍵精華短影音</h3>
+    <p>Claude 看完整支影片，挑重點重新剪成 60 秒內：開頭抓人、商品和價格做成整頁畫面、直式滿版沒有黑邊，最後引導去 YouTube 看完整版。做好會自己看試片再修，大約 10～15 分鐘。</p>
+    <textarea id="rlSay" rows="2" placeholder="想強調什麼可以寫在這裡，不寫就讓 Claude 決定">${esc2(rlSay)}</textarea>
+    <div class="cr"><button class="primary" id="rlGo">${RL.length ? '再剪一支不同角度的' : '剪一支精華'}</button><div class="pills2" id="rlW" style="margin:0"><button data-rw="" class="${rlWide ? '' : 'on'}">直式滿版 9:16</button><button data-rw="1" class="${rlWide ? 'on' : ''}">橫式 16:9</button></div>${RL.some(x => x.file) ? '<button id="shOpen2">打開資料夾</button>' : ''}</div>
+    ${RL.length ? `<div class="rlgrid">${RL.map(x => { const q = ST.queue.indexOf(x.id), f = ST.failed[x.id]; return `<div class="shc" data-sh="${x.id}">
+      ${x.file && q < 0 ? `<video controls preload="metadata" src="/shortfile?id=${x.id}&v=${encodeURIComponent(x.done || '')}"></video>` : `<div class="rlwait">${q === 0 ? '輸出中…' : q > 0 ? '排隊中' : f ? '輸出沒有成功' : '還沒輸出'}</div>`}
+      <b>${esc2(x.title)}</b><small>${Math.round(x.dur)} 秒。${esc2(x.why)}</small>
+      ${f ? `<small style="color:var(--del)">${esc2(f.trim().split('\n').pop())}</small>` : ''}${x.qc && x.qc.length ? `<small style="color:#ffb84d"><i class="wd"></i>${esc2(x.qc.join('、'))}</small>` : ''}
+      <textarea rows="2" data-rlt placeholder="哪裡想改？例如：開頭更快、第二名放大一點"></textarea>
+      <div class="cr"><button data-rle>請 Claude 改</button><button data-shpost>寫文案</button>${q < 0 ? `<button data-shr>${x.file ? '重新輸出' : '輸出'}</button><button data-rld title="從清單拿掉，輸出好的影片會留在資料夾">拿掉</button>` : ''}</div></div>`; }).join('')}</div>` : ''}</div>
   <div class="stsec" data-sec="short"><h3>自動挑精華 <button data-run="shorts" ${busy ? 'disabled' : ''}>${H ? '重新找' : '找精華'}</button>${H && H.items.length ? '<button id="shAll">全部輸出</button><button id="shOpen">打開資料夾</button>' : ''}</h3>
     <p>從這支影片挑出最適合單獨發的片段，自動裁成直式、跟著臉走，字幕和標題都會放好。</p>
     ${H ? `<div class="shgrid">${H.items.map(x => { const q = ST.queue.indexOf(x.id), f = ST.failed[x.id]; return `<div class="shc" data-sh="${x.id}">
@@ -2796,7 +2807,12 @@ function bindStudio() {
       b.disabled = true; const l = []; sel.forEach((d, i) => { l.push(cardMark(d, i)); if (sf && d.sfx) l.push(sfxMark(d, i)); });
       await addPlanMarks(l); renderStudio(); toast(`已放上 ${sel.length} 張字卡，Ctrl+Z 可以一次復原`);
     }
-    else if (b = q('#shAll')) renderShorts(ST.shorts.items.map(x => x.id));
+    else if (b = q('#shAll')) renderShorts(ST.shorts.items.filter(x => !x.reel).map(x => x.id));
+    else if (b = q('#rlGo')) { runClaude('reel', JSON.stringify({ say: $('#rlSay').value, wide: rlWide })); }
+    else if (b = q('[data-rw]')) { rlSay = $('#rlSay').value; rlWide = !!b.dataset.rw; renderStudio(); }
+    else if (b = q('[data-rle]')) { const c = b.closest('[data-sh]'), t = c.querySelector('[data-rlt]').value.trim(); if (!t) return toast('先寫想改哪裡'); runClaude('reel', JSON.stringify({ id: c.dataset.sh, say: t })); }
+    else if (b = q('[data-rld]')) { if (!confirm('從清單拿掉這支？輸出好的影片會留在資料夾。')) return; await post2('/api/reel_del', { id: b.closest('[data-sh]').dataset.sh }); ST = await jget('/api/studio'); renderStudio(); }
+    else if (b = q('#shOpen2')) post2('/api/open_output', { what: 'shorts' });
     else if (b = q('#shOpen')) post2('/api/open_output', { what: 'shorts' });
     else if (b = q('[data-shr]')) renderShorts([b.closest('[data-sh]').dataset.sh]);
     else if (b = q('[data-shpost]')) poOpen(b.closest('[data-sh]').dataset.sh);
@@ -2807,6 +2823,7 @@ function bindStudio() {
   pane.onchange = async e => {
     const f = e.target.dataset.f;
     if (e.target.id === 'bgmSel') setStudio({ bgm: e.target.value }, '換背景音樂');
+    else if (e.target.id === 'rlSay') rlSay = e.target.value;
     else if (f) { const x = ST.shorts.items.find(y => y.id === e.target.closest('[data-sh]').dataset.sh); x[f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value.trim(); await post2('/api/short_edit', { id: x.id, [f]: x[f] }); }
   };
 }
@@ -2897,11 +2914,12 @@ async function runClaude(task, say) {
   if (!CL) await loadClaude(); if (!CL) return toast('請先按「立即更新剪輯器」'); if (!CL.st.ok && task !== 'music') { openTab('ai'); return toast(CL.st.installed ? '先登入 Claude，只要一次' : '先安裝 Claude Code，只要一次'); }
   await capSaving; v.pause(); await save(false, true);
   const r = await post2('/api/claude_run', { task, say, ...(task === 'ask' ? { at: nowD() } : {}) }); if (r.error) return toast(r.error);
-  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ music: '配樂', post: '寫文案', cover: '設計封面', cover_edit: '改封面', bili: '找導流的段落' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
+  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ music: '配樂', post: '寫文案', cover: '設計封面', cover_edit: '改封面', bili: '找導流的段落', reel: '剪短影音' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
   for (;;) {
     $('#clwS').textContent = `${Math.round((Date.now() - t0) / 1000)} 秒，長影片會久一點`; await new Promise(q => setTimeout(q, 800)); if (off) return;
     let j; try { j = await jget('/api/claude_job'); } catch (e) { continue; } if (j.running) { $('#clwT').textContent = j.msg || `Claude 正在${nm}`; continue; }
     $('#clwX').onclick = null; let err = j.error;
+    if (!err && task === 'reel') { W.style.display = 'none'; rlSay = ''; ST = await jget('/api/studio'); openTab('short'); renderStudio(); pollStudio(); toast('剪好了，正在輸出，可以繼續做別的'); return; }
     if (!err && task === 'bili') { W.style.display = 'none'; exVer = exVer === 'finish' ? 'finish_bili' : exVer; $('#bExport').click(); toast(j.n ? `找到 ${j.n} 段，勾起來就會剪掉` : '沒有找到導流的段落'); return; }
     if (!err && /^cover/.test(task)) { W.style.display = 'none'; cvSel = j.first; await loadCovers(); toast(task === 'cover' ? `設計好 ${j.n} 張` : '改好了，原本那張還在'); return; }
     if (!err && task === 'ask') {

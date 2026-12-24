@@ -537,6 +537,7 @@ def find_shorts(ctx, n=5, lo=22, hi=55, progress=lambda f, m: None):
     for it in items:
         if it["id"] in old and old[it["id"]].get("file"):
             it.update({k: old[it["id"]][k] for k in ("file", "title", "frame", "show_title") if k in old[it["id"]]})
+    items += [x for x in old.values() if x.get("reel")]          # Claude 剪的留著
     res = {"items": items, "ai": used_ai, "time": time.strftime("%m-%d %H:%M")}
     _write(os.path.join(ctx["work"], "shorts.json"), res)
     return res
@@ -544,6 +545,8 @@ def find_shorts(ctx, n=5, lo=22, hi=55, progress=lambda f, m: None):
 
 def slice_spans(spans, it):
     """整支影片的片段 → 只留精華短片這一段"""
+    if it.get("parts"):                                      # Claude 剪的精華（reel.py）：好幾段，順序可以跟原片不同
+        return [list(x) for x in it["parts"]]
     a, b = mark_time(spans, it["c0"], it["s0"]), out_time(spans, it["c1"], it["e1"] - 0.02)
     if b is None:                                            # 句尾被修掉一點 → 用前一個片段的結尾
         acc = 0.0
@@ -785,6 +788,13 @@ def qc(path, expect=None, spans=None, intro=0.0, vertical=None, quiet=(), files=
         add(False, "直式／橫式不對")
     if expect and abs(dur - expect) > max(1.0, expect * .01):
         add(False, f"長度和剪輯結果差 {abs(dur - expect):.1f} 秒")
+    for k in range(10):                                       # 四邊有沒有一條純色的線（解碼補邊沒裁掉會這樣）
+        t = dur * (k + .5) / 10
+        d = subprocess.run([FF, "-v", "error", "-ss", f"{t:.2f}", "-i", path, "-frames:v", "1", "-vf", "split[a][b];[a]crop=iw:8:0:ih-8,scale=64:2[c];[b]crop=8:ih:iw-8:0,scale=64:2[d];[c][d]vstack", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, stdin=subprocess.DEVNULL).stdout
+        px = [d[i:i + 3] for i in range(0, len(d) - 2, 3)]
+        if len(px) == 256 and any(all(q[1] - max(q[0], q[2]) > 45 for q in e) for e in (px[:128], px[128:])):
+            add(False, "畫面邊緣有一條綠線，請重新輸出", t)
+            break
     blacks = []
     for a, b in black:                                        # 剛好跨在兩段中間的接成一個
         if blacks and a - blacks[-1][1] < .15:

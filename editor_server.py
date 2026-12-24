@@ -582,6 +582,13 @@ def run_claude(jid, task, say, at=None):
             if alive():
                 CLJ.update(running=False, task=task, **(r or {}))
             return
+        if task == "reel":                                      # 一鍵精華短影音：剪好、看過試片，再排進輸出
+            q = json.loads(say or "{}")
+            r = fresh("reel").make(JOB, str(q.get("say") or ""), sound_library(), bool(q.get("wide")), msg, alive, q.get("id"))
+            if alive() and r:
+                queue_shorts([r["first"]])
+                CLJ.update(running=False, task=task, **r)
+            return
         if task == "bili":                                      # B 站版：找業配和導流的段落
             r = fresh("bili").find(JOB, msg)
             if alive():
@@ -611,6 +618,14 @@ def run_claude(jid, task, say, at=None):
         res = {"error": str(e)}
     if CLJ["id"] == jid:                     # 按過取消的就不理它
         CLJ.update(running=False, task=task, **res)
+
+
+def queue_shorts(ids):
+    start = not PIPE["queue"]
+    PIPE["failed"] = {k: v_ for k, v_ in PIPE.get("failed", {}).items() if k not in ids}
+    PIPE["queue"].extend(i for i in ids if i not in PIPE["queue"])
+    if start:
+        threading.Thread(target=run_short_queue, daemon=True).start()
 
 
 def run_short_queue():
@@ -1666,15 +1681,19 @@ class H(http.server.BaseHTTPRequestHandler):
                     x.update({k: body[k] for k in ("title", "frame", "show_title") if k in body})
             ST._write(sp, sj)
             return self._json({"ok": True})
+        if path == "/api/reel_del":                              # 只從清單拿掉，輸出好的影片留在資料夾
+            ST, i = fresh("studio"), str(body.get("id") or "")
+            sp = os.path.join(WORK, "shorts.json")
+            sj = ST._read(sp, {"items": []})
+            if re.fullmatch(r"r[0-9a-f]+", i) and i not in PIPE["queue"] and any(x["id"] == i and x.get("reel") for x in sj["items"]):
+                ST._write(sp, {**sj, "items": [x for x in sj["items"] if x["id"] != i]})
+                shutil.rmtree(os.path.join(WORK, "reels", i), ignore_errors=True)
+            return self._json({"ok": True})
         if path == "/api/short_render":
             p = render_proc["p"]
             if not PIPE["queue"] and p and p.poll() is None:
                 return self._json({"error": "正在輸出別的影片，等它完成再按一次"})
-            start = not PIPE["queue"]
-            PIPE["failed"] = {k: v_ for k, v_ in PIPE.get("failed", {}).items() if k not in body["ids"]}
-            PIPE["queue"].extend(i for i in body["ids"] if i not in PIPE["queue"])
-            if start:
-                threading.Thread(target=run_short_queue, daemon=True).start()
+            queue_shorts(body["ids"])
             return self._json({"ok": True})
         if path == "/api/open_output":
             d = os.path.join(PROJ, "output", "精華短片") if body.get("what") == "shorts" else os.path.join(PROJ, "output")

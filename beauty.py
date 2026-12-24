@@ -950,6 +950,22 @@ def note(work, name, text):
         pass
 
 
+def trim(f, W, H):
+    """顯示卡解出來的畫面會補到 32 的倍數（4K 是 2176 高），多的是綠色的補邊。寫進檔頭裁掉，不用重壓。改過回傳 True"""
+    j = json.loads(subprocess.run([ST.FP, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,codec_name", "-of", "json", f], capture_output=True, text=True, creationflags=NOWIN).stdout)["streams"][0]
+    x, y = j["width"] - W, j["height"] - H
+    if not x and not y:
+        return False
+    bsf = {"h264": "h264_metadata", "hevc": "hevc_metadata", "av1": ""}.get(j["codec_name"])
+    if x < 0 or y < 0 or not bsf:
+        raise RuntimeError(f"片段大小不對：{j['width']}x{j['height']}，應該是 {W}x{H}")
+    r = subprocess.run([ST.FF, "-v", "error", "-y", "-i", f, "-map", "0", "-c", "copy", "-bsf:v", f"{bsf}=crop_right={x}:crop_bottom={y}", f + ".fit.mp4"], stdin=subprocess.DEVNULL, capture_output=True, creationflags=NOWIN)
+    if r.returncode:
+        raise RuntimeError("裁掉補邊失敗：" + r.stderr.decode("utf-8", "replace")[-200:])
+    os.replace(f + ".fit.mp4", f)
+    return True
+
+
 def _work(x):
     """輪到才做：同時幾個由 render 看顯示卡記憶體決定"""
     if not _W.get("sem"):
@@ -981,6 +997,7 @@ def _work1(x):
                 note(pf[:-9], "beauty_prof.txt", f"\n==== {n} 格\n" + h.getvalue())
             else:
                 n, T = one(f, o + ".part.mp4", t0, tr, P, en, _beat, cut)
+            trim(o + ".part.mp4", cut["W"], cut["H"])
             os.replace(o + ".part.mp4", o)
             log(f"{n} 格　每格毫秒：等讀 {T[0] / n * 1000:.0f}　計算 {T[1] / n * 1000:.0f}　等寫 {T[2] / n * 1000:.0f}　{en[1]}{'　只搬臉' if cut.get('dec') else '　顯示卡解碼' if cut['hw'] else ''}{'' if lib() else '　（慢速版）'}")
             return ""
@@ -1033,6 +1050,18 @@ def render(spans, frames, sizes, fps, clips, work, beauty, enc, hw=(), say=print
         made.add(k + ".mp4")
         if not os.path.exists(out[i]):
             todo.append((frames[i], i, (f, out[i], t0, P, enc, dict(ss=s, n=frames[i], fps=fps, W=sizes[i][0], H=sizes[i][1], hw=[]))))
+    new = {x[2][1] for x in todo}                                # 2026-12-24 以前做的片段底下可能有綠色補邊，沿用之前先裁掉
+    ok = set(ST._read(os.path.join(od, "_fit.json"), []))
+    for i, f in out.items():
+        n = os.path.basename(f)
+        if f not in new and n not in ok:
+            try:
+                trim(f, *sizes[i])
+            except (RuntimeError, OSError, ValueError, KeyError, IndexError):
+                os.remove(f)
+                c, s, _ = spans[i]
+                todo.append((frames[i], i, (clips[c]["path"], f, offs[c] + s, P, enc, dict(ss=s, n=frames[i], fps=fps, W=sizes[i][0], H=sizes[i][1], hw=[]))))
+    ST._write(os.path.join(od, "_fit.json"), sorted(made))
     go1 = max(2, min(12 if (os.cpu_count() or 4) >= 20 else 8, (os.cpu_count() or 4) - 2))
     free = vram() if hw else 0
     dec = {}
@@ -1104,7 +1133,7 @@ def render(spans, frames, sizes, fps, clips, work, beauty, enc, hw=(), say=print
         del out[i]
     if bad:
         say(f"  ⚠ 有 {len(bad)} 段美顏沒做成，先用原本的畫面")
-    old = sorted((os.path.join(od, f) for f in os.listdir(od) if f not in made), key=os.path.getmtime)
+    old = sorted((os.path.join(od, f) for f in os.listdir(od) if f not in made and f != "_fit.json"), key=os.path.getmtime)
     for f in old[:-30]:                                          # 4K 一段好幾十 MB，不要留太多
         try:
             os.remove(f)

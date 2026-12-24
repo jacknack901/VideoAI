@@ -46,6 +46,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | music.py | 一鍵配樂：index 在本機聽每首的快慢強弱（記在 config\music_index.json），plan 請 Claude 分章節選曲（沒登入用 local），再用 dj.arrange 排成接得順的歌單；timeline、place 把章節換算成成品時間 |
 | dj.py | DJ 混音：study 抓拍子、重拍、調性、可重播的位置（記在 config\dj_index.json，改算法要把 VER 加 1），layout 排換歌點和變速，render 混成一條 work\mix\<代號>.m4a。預覽（/api/mix、/mixfile）和輸出（finish.py）都用這一條，代號由內容算出來，一樣就不重混 |
 | posts.py | 發佈文案：各平台的標題、內文、標籤、章節。字數和標籤上限在 PLAT，寫法在 RULES（平台改規定時改這裡）。結果在 work\post.json，固定內容在 config\post.json（依品牌）。介面在 ai.js 的 PO。B 站是 bl：全部簡體（cover.sc），標籤分開貼，cmt 是置頂留言（章節放這裡），zone 是建議分區，LEAD、ABS、BAIT_SC 是導流、絕對字眼、騙互動的檢查，畫面是 ai.js 的 poBili |
+| reel.py | 一鍵精華短影音：Claude 挑句子、排順序、設計每張畫面（HTML）→ look 量排版 → film 拍成透明動畫（只拍前 1.4 秒，之後停住）→ finish.py --short <id> --preview 出試片 → Claude 看試片再修 → 排進輸出。每支在 work\reels\<代號>，清單在 shorts.json（reel 是真，parts 是好幾段原片時間）。總長 58 秒內（YouTube 規定超過 1 分鐘又收到音樂版權聲明會被封鎖）。_gaze 找人沒看鏡頭的句子（work\reel_face.json），那些地方一定要蓋住。finish.py 看到 reel 就不用長片的字卡、素材、插入、片頭和結尾卡，layers 疊畫面，結尾引導是 _ins_cta.mp4 |
 | bili.py | 輸出 B 站版影片：finish.py --bili（--both 是原版做完接著做 B 站版），成品是 output\B站版_*.mp4，不動原版。begin() 把 cover.LOC.sc 設成 "c"，之後字卡、動畫都用簡體字型，只換字不換詞。帳號圖示、結尾卡、IG 圖片預設不放，選擇記在 config\bili.json（依品牌）。只在 B 站版剪掉的話記在 work\bili.json 的 skip（原片時間，輸出時加進 edl 的 cuts），ads 是 Claude 找到的導流段落（find）。動畫重做成簡體放在 work\motion\bili。新增會畫字的功能時，文字要過 cover.loc，字型要有簡體的 |
 | B 站封面 | layout 是 bili：cover.render 一次出 16:9 和 4:3（檔名多 _43，cover.pair43）。版型兩張各自排版，Claude 設計的是從中間裁，規則在 cover_ai 的 BILI、SAFE。畫的時候 cover.LOC.sc 是真，字型換成 cover_pro.FONTS_SC、eyes.FONT_SC（原本的粗明、饅頭黑、手寫都缺簡體字），版型裡寫死的字用 cover.loc 轉 |
 | color.py | 調色：風格在 LOOKS（一行一種）；PACK 是別人調好的色彩表，順序對應 fx\looks.bin，授權在 fx\LICENSES.txt（CC BY-SA 4.0，來源要留著），每種算成 33 格色彩表。預覽（/lut）和輸出（work\_look.cube）用同一份。suggest 看畫面推薦，fix 自動校正，都不用 AI。使用者的 .cube 在素材庫\LUT，代號 u:檔名 |
@@ -136,6 +137,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 站長這台是 i7-13700K，但記憶體 DDR4-2400 只有 16 GB/s，一個程式就能用滿。4K 的速度看的是「搬幾次畫面」，不是開幾個程式。套色彩表（lut3d）每格要搬三百多 MB，是最後合成最慢的一步。
 - 美顏的快速路徑在 beauty.one 的 roi：rd 用 cuvid 只解出臉的範圍，wr 用 overlay_cuda 貼回去，整張畫面不出顯示卡。FFmpeg 要先用 setparams 把色彩標記寫成一樣，不然會自動插一個轉換就失敗。顯示卡記憶體塞滿會慢上百倍，所以 render 先開 2 個、量完再放行其他的（sem）。VIDEOAI_ROI=cpu 可以在沒有顯示卡的電腦測這條路。
 - 讀 concat.txt 一定要加 -reinit_filter 0，不然片段的色彩標記不同時濾鏡會重建，setpts 的 N 歸零，整段掉格。pieces.make 會核對每段的格數。
+- 顯示卡解碼的畫面會補到 32 的倍數（4K 變 2176 高），多的是綠色。beauty.trim 每段做完都核對大小、寫進檔頭裁掉；studio.qc 會檢查四邊有沒有綠線。
 - 查輸出哪裡慢：在 work 放一個有內容的 _profile 檔，紀錄在 beauty_time.txt、beauty_prof.txt、graph.txt。寫紀錄一律用 beauty.note（寫不進去就跳過）。
 - 預覽的插入：主影片播到片段結尾由 tick 呼叫 insHit，不可以先跳到下一段。insVid 先載好下兩個插入，insShow 等畫面真的出來才蓋上去，insDone 等主影片轉到下一段才拿掉。
 - 合成的片段要跟原片同一套顏色：ffmpeg 轉 JPG 再用 OpenCV 讀，BT.709 會被當成 BT.601，畫面會偏綠。接點前後的平均顏色要量過。
