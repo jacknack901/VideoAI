@@ -16,6 +16,7 @@ sys.path.insert(0, BASE)
 import roughcut as R  # noqa: E402
 import cards
 import beauty  # noqa: E402
+import bili  # noqa: E402
 import color  # noqa: E402
 import onejob  # noqa: E402
 import pieces  # noqa: E402
@@ -120,7 +121,7 @@ def asset_layers(work, phrases, spans, W, H, fps, vertical):
             continue
         d = min(float(p.get("dur") or 4), total - st)
         if d > 0.4:
-            path, typ = a["path"], "alpha" if a.get("alpha") or a.get("cutv") else a["type"]
+            path, typ = bili.motion(a, work, lambda m: print(m, flush=True)) if bili.on() else a["path"], "alpha" if a.get("alpha") or a.get("cutv") else a["type"]
             if typ == "image" and not a.get("keep_bg"):
                 try:
                     import assets as AS
@@ -298,7 +299,8 @@ def text_card_png(text, style, W, H, vertical, path, scale=1.0):
     """字卡 / 重點字 image (Mantou Sans, same look as the subtitles)."""
     from PIL import Image, ImageDraw, ImageFilter
     text = text.rstrip(" ,，、") or text                       # 從字幕帶過來的逗號不要印在字卡上
-    fp = os.path.join(BASE, "fonts", "MantouSans-Regular.ttf")
+    text = bili.zh(text) if bili.on() else text
+    fp = os.path.join(BASE, "fonts", bili.FONT if bili.on() else "MantouSans-Regular.ttf")
     from PIL import ImageFont
     px = int(((W * 0.12) if vertical else (H * 0.10)) * max(0.3, min(4.0, scale or 1.0)))
     maxw = int(W * (safe.CW if vertical else 0.88))
@@ -385,7 +387,8 @@ def swap(part, out):
     return part
 
 
-def main():
+def main(bl=False):
+    """bl：B 站版"""
     job_path = os.path.abspath(sys.argv[1])
     preview = "--preview" in sys.argv
     short_id = sys.argv[sys.argv.index("--short") + 1] if "--short" in sys.argv else None   # 精華短片：只輸出這一段、改成直式
@@ -415,6 +418,12 @@ def main():
     cfg, brand, style = settings(job, kind)
     bname = job.get("brand")
     t0 = time.time()
+    off = set()
+    if bl:
+        bili.begin()
+        L_ = bili.choices(bname, work, kind, brand)
+        off = {x["id"] for x in L_ if not x["keep"]}
+        print("B 站版：字幕、字卡換成簡體" + (f"，不放{'、'.join(x['n'] for x in L_ if not x['keep'])}" if off else ""), flush=True)
     print(f"品牌：{bname or '（未指定）'}　類型：{'短影音' if kind == 'short' else '長片'}", flush=True)
 
     # 1) edit decisions -> spans (same as the rough cut)
@@ -471,12 +480,12 @@ def main():
 
     # 3) brand package
     import fixed
-    fix = fixed.active(bname, work, kind, brand)
+    fix = [x for x in fixed.active(bname, work, kind, brand) if "f:" + x["id"] not in off]
     intro = asset(bname, (brand.get("intro") or {}).get(kind))
-    endcard = asset(bname, (brand.get("endcard") or {}).get(kind))
+    endcard = None if "end" in off else asset(bname, (brand.get("endcard") or {}).get(kind))
     end_sec = (cfg.get("end_card") or {}).get("seconds", 3)
     missing = [n for n, v in (("intro", (brand.get("intro") or {}).get(kind) and not intro),
-                              ("endcard", (brand.get("endcard") or {}).get(kind) and not endcard)) if v]
+                              ("endcard", (brand.get("endcard") or {}).get(kind) and not endcard and "end" not in off)) if v]
     yn = lambda x: "有" if x else "無"  # noqa: E731
     zh = {"intro": "片頭", "endcard": "結尾卡"}
     print(f"  固定圖示：{len(fix)} 個　片頭：{yn(intro)}　結尾卡：{yn(endcard)}" +
@@ -549,6 +558,7 @@ def main():
         print("  品牌自動標籤略過：", e, flush=True)
     sfx, txt = mark_layers(work, spans, style)
     imgs, intro_at = getattr(mark_layers, "images", []), getattr(mark_layers, "intro", None)
+    imgs = [x for x in imgs if "m:" + os.path.relpath(x[2], os.path.join(BASE, "brands", bname or "")).replace("\\", "/") not in off]
     if imgs:
         print(f"  品牌標籤／圖片：{len(imgs)} 個", flush=True)
     for st, d, f, pos, pct, tf, m in imgs:
@@ -624,12 +634,13 @@ def main():
             except Exception:  # noqa: BLE001
                 pass
             ch = SB.apply_overrides(SB.chunks(ph2, job, (SB.style_for(kind) or {}).get("max_chars_per_line", 16), spans, None if reframe else SB.breaks(work)), work)
-            n_sub = SB.write_ass(ch, spans, kind, os.path.join(work, "_subs.ass"), out_time)
+            n_sub = SB.write_ass(ch, spans, kind, os.path.join(work, "_subs.ass"), out_time, *((bili.zh, bili.FAMILY) if bl else ()))
             os.makedirs(os.path.join(work, "_fonts"), exist_ok=True)
-            shutil.copy(os.path.join(BASE, "fonts", "MantouSans-Regular.ttf"), os.path.join(work, "_fonts", "MantouSans-Regular.ttf"))
+            sf = bili.FONT if bl else "MantouSans-Regular.ttf"
+            shutil.copy(os.path.join(BASE, "fonts", sf), os.path.join(work, "_fonts", sf))
             fc.append(f"[{last}]subtitles=_subs.ass:fontsdir=_fonts[vsub]")
             last = "vsub"
-            print(f"  字幕：{n_sub} 行（饅頭黑體，重點句黃色）", flush=True)
+            print(f"  字幕：{n_sub} 行（{'簡體，思源黑體' if bl else '饅頭黑體'}，重點句黃色）", flush=True)
         except Exception as e:  # noqa: BLE001
             print("  字幕略過：", e, flush=True)
     else:
@@ -788,12 +799,12 @@ def main():
     nv = R.hw()["use"] != "cpu"
     venc = R.venc_for(23 if preview else 18, short_side, fps)
     title = R.re.sub(r'[\\/:*?"<>|]+', "_", job.get("title") or "成品")
-    out = os.path.join(outdir, f"成品{'_預覽' if preview else ''}_{title}.mp4")
+    out = os.path.join(outdir, f"{'B站版' if bl else '成品'}{'_預覽' if preview else ''}_{title}.mp4")
     if short:
         outdir = os.path.join(outdir, "精華短片")
-        out = os.path.join(outdir, R.re.sub(r'[\\/:*?"<>|\s]+', "_", short["title"]) + f"_{short['id']}.mp4")
+        out = os.path.join(outdir, ("B站版_" if bl else "") + R.re.sub(r'[\\/:*?"<>|\s]+', "_", short["title"]) + f"_{short['id']}.mp4")
     os.makedirs(outdir, exist_ok=True)
-    part = os.path.join(outdir, f"_輸出中_{'s' if short else 'f'}.mp4")            # 先寫在旁邊，做好才換掉上一支，失敗也不會弄壞舊的成品
+    part = os.path.join(outdir, f"_輸出中_{'s' if short else 'f'}{'b' if bl else ''}.mp4")            # 先寫在旁邊，做好才換掉上一支，失敗也不會弄壞舊的成品
     print("[2/2] 加上品牌素材並輸出成品…", flush=True)
     cmd = [FF, "-y", "-loglevel", "error", *inputs, "-filter_complex", ";".join(fc), "-map", "[vc]", "-map", "[ao]",
            *venc, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", part]
@@ -849,11 +860,11 @@ def main():
             off += d_
         out = swap(part, out)
         q = ST.qc(out, body_len + sum(clen.values()), qs, clen.get(intro, 0.0) if at_start else 0.0, vertical, quiet, files, snd)
-        if not short:
+        if not short and not bl:
             ST._write(os.path.join(work, "qc.json"), q)
         for it in q["items"]:
             print(f"  {'✓' if it['ok'] else '⚠'} {it['msg']}" + (f"（{int(it['o'] // 60)}:{int(it['o'] % 60):02d}）" if "o" in it else ""), flush=True)
-        if short:
+        if short and not bl:
             sj = ST._read(os.path.join(work, "shorts.json"), {})
             for x in sj.get("items", []):
                 if x["id"] == short["id"]:
@@ -864,14 +875,21 @@ def main():
     pieces.clean(work)
     if os.path.exists(part):
         out = swap(part, out)
-    msg = f"成品完成！花了 {time.time() - t0:.0f} 秒\n檔案：{out}"
+    msg = f"{'B 站版' if bl else ''}成品完成！花了 {time.time() - t0:.0f} 秒\n檔案：{out}"
     open(os.path.join(work, "FINISH_DONE.txt"), "w", encoding="utf-8").write(msg + "\n")
     print(msg, flush=True)
 
 
 if __name__ == "__main__":
     try:
-        main()
+        if "--both" in sys.argv:
+            P_ = onejob.Progress
+            P_.part, P_.tag = (0, .5), "（1/2 原版）"
+            main()
+            P_.part, P_.tag = (.5, 1), "（2/2 B 站版）"
+            main(True)
+        else:
+            main("--bili" in sys.argv)
     except Exception as e:  # noqa: BLE001
         import traceback
         traceback.print_exc()

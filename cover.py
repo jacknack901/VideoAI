@@ -83,9 +83,16 @@ def sc(t):
     return t.replace("\ue000", "么")
 
 
+def chars(t):
+    """繁體字 → 簡體字，只換字不換詞（B 站版的字幕要跟講的話一樣）"""
+    sc("")
+    return sc.f[1]((t or "").replace("么", "\ue000")).replace("\ue000", "么") if hasattr(sc, "f") else t or ""
+
+
 def loc(t):
-    """版型裡寫死的字（售價、實測）畫 B 站封面時也要變簡體"""
-    return sc(t) if getattr(LOC, "sc", 0) else t
+    """版型裡寫死的字（售價、實測）畫 B 站封面時也要變簡體。LOC.sc 是 "c" 時（B 站版影片）只換字"""
+    m = getattr(LOC, "sc", 0)
+    return chars(t) if m == "c" else sc(t) if m else t
 
 
 def font(size):
@@ -384,6 +391,7 @@ def text_layer(size, text, px, style, stroke_ratio=0.15, skew=0.0, max_w=None):
 
 def tag_layer(text, px):
     from PIL import Image, ImageDraw
+    text = loc(text)
     f = font(px)
     d = ImageDraw.Draw(Image.new("L", (1, 1)))
     l, t, r, b = d.textbbox((0, 0), text, font=f)

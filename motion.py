@@ -49,6 +49,7 @@ def _bg(W, H):
 def _text(text, px, color, maxw, stroke=0):
     from PIL import Image, ImageDraw
     import cover
+    text = cover.loc(text)
     while True:
         f = cover.font(px)
         b = ImageDraw.Draw(Image.new("L", (1, 1))).textbbox((0, 0), text or " ", font=f, stroke_width=stroke)

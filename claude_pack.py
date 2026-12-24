@@ -1101,7 +1101,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
             fp = motion.make(o["f"][1], o["f"][2:], *((1080, 1920) if vert else (1920, 1080)), sec, os.path.join(d, f"動畫{i + 1}_{o['id']}_{int(time.time())}.mp4"))
             a = AS.add_file(proj, fp, "動畫 " + (o["f"][2] or o["f"][3])[:14], "broll")
             c2 = ST._read(os.path.join(work, "assets.json"), {})
-            c2[a["key"]]["motion"] = True
+            c2[a["key"]].update(motion=True, mo={"k": o["f"][1], "f": o["f"][2:], "size": [1080, 1920] if vert else [1920, 1080], "sec": sec})      # 留著內容，輸出 B 站版時要重做成簡體
             ST._write(os.path.join(work, "assets.json"), c2)
             pls.append({**pos, "key": a["key"], "mode": "full", "dur": sec})
         except Exception as e:  # noqa: BLE001

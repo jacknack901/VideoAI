@@ -272,7 +272,7 @@ def output_state():
     import onejob
     edl_t = os.path.getmtime(EDL) if os.path.exists(EDL) else 0
     res = {}
-    for key, pat in (("rough", "粗剪_預覽_*.mp4"), ("final", "成品_*.mp4")):
+    for key, pat in (("rough", "粗剪_預覽_*.mp4"), ("final", "成品_*.mp4"), ("bili", "B站版_*.mp4")):
         fs = [f for f in __import__("glob").glob(os.path.join(out, pat)) if "_預覽_" not in f or key == "rough"]
         if fs:
             t = max(os.path.getmtime(f) for f in fs)
@@ -1162,6 +1162,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
+        elif path == "/api/bili":
+            self._json(fresh("bili").state(JOB))
         elif path == "/api/render_status":
             p = export_now() or render_proc["p"]
             log = open(render_proc["log"], encoding="utf-8", errors="replace").read()[-1500:] \
@@ -1487,6 +1489,9 @@ class H(http.server.BaseHTTPRequestHandler):
                     o[k] = body[k]
             ov[body["id"]] = o
             dump_json(ov, sp)
+            return self._json({"ok": True})
+        if path == "/api/bili_keep":
+            fresh("bili").keep(job.get("brand"), body.get("id"), body.get("v"))
             return self._json({"ok": True})
         if path == "/api/out_spec":
             return self._json(ST0.set_out_spec(body))
@@ -1856,8 +1861,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 if p or PIPE["queue"]:
                     return self._json({"ok": True, "render": "already running"})
                 log = open(render_proc["log"], "w", encoding="utf-8")
-                script = "finish.py" if body.get("render") == "finish" else "roughcut.py"
-                render_proc["p"] = run_export([sys.executable, os.path.join(BASE, script), JOB], log)
+                script = "finish.py" if str(body.get("render")).startswith("finish") else "roughcut.py"
+                more = {"finish_bili": ["--bili"], "finish_both": ["--both"]}.get(body.get("render"), [])
+                render_proc["p"] = run_export([sys.executable, os.path.join(BASE, script), JOB, *more], log)
             self._json({"ok": True, "outputs": output_state()})
         else:
             self.send_error(404)

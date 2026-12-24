@@ -455,7 +455,7 @@ def _col(hexc, alpha=0):
     return f"&H{alpha:02X}{h[4:6]}{h[2:4]}{h[0:2]}"
 
 
-def write_ass(ch, spans, kind, path, out_time):
+def write_ass(ch, spans, kind, path, out_time, conv=None, font=None):
     """ASS on the edited timeline. out_time(spans, c, t) maps source -> edited time (None = cut)."""
     s = style_for(kind)
     pw, ph = (1080, 1920) if kind == "short" else (1920, 1080)
@@ -465,7 +465,7 @@ def write_ass(ch, spans, kind, path, out_time):
     white = _col(s.get("color", "#FFFFFF"))
     yellow = _col(((s.get("keyword_highlight") or {}).get("colors") or ["#FFF200"])[0])
     black = _col("#000000")
-    font = s.get("font", "Mantou Sans")
+    font = font or s.get("font", "Mantou Sans")
     hdr = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {pw}
@@ -511,6 +511,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         txt = it["text"].replace("{", "(").replace("}", ")")
         k = fit(txt, kind, s)
         big = f"\\fs{size * k:.1f}" if k < 1 else ""
+        txt = conv(txt) if conv else txt                      # B 站版：換成簡體。字數一樣，寬度用原本的算
         lines.append(f"Dialogue: 0,{ts(a)},{ts(b)},{'Key' if it['key'] else 'Sub'},,0,0,0,,{{\\an5\\pos({x},{y}){big}}}{txt}\n")
     open(path, "w", encoding="utf-8-sig").writelines(lines)
     return len(ev)

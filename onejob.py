@@ -131,6 +131,8 @@ def found(work):
 
 
 class Progress:
+    part, tag = (0, 1), ""                                        # 一次輸出兩個版本時，各占多少
+
     """每一步的進度都換算成整體的百分比，還有大概要多久。介面讀「進度 N% 說明」這行"""
 
     def __init__(self, parts):
@@ -145,7 +147,7 @@ class Progress:
     def __call__(self, k, f, msg):
         a, w = self.at[k]
         f = max(0.0, min(1.0, f))
-        n = int((a + w * f) * 100)
+        n = int((self.part[0] + (a + w * f) * (self.part[1] - self.part[0])) * 100)
         now = time.time()
         t0, f0 = self.t.setdefault(k, (now, f))
         if n == self.last[0] and now - self.last[1] < 15:
@@ -155,4 +157,4 @@ class Progress:
         if f - f0 > .03 and now - t0 > 8 and f < 1:
             s = (now - t0) / (f - f0) * (1 - f)
             left = f"，這一步還要約 {round(s / 60)} 分鐘" if s > 90 else f"，這一步還要約 {max(10, round(s / 10) * 10)} 秒"
-        print(f"進度 {min(99, n)}% {msg}{left}", flush=True)
+        print(f"進度 {min(99, n)}% {self.tag}{msg}{left}", flush=True)

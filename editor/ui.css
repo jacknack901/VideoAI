@@ -199,4 +199,4 @@ header h1 { font-size:13.5px; font-weight:600; }
 .cchat .ai { max-width:96%; color:var(--text); } .cchat .ai small { display:block; color:var(--faint); font-size:12px; }
 .cvai { margin:0 0 14px; } .cvai textarea, textarea.cvt { width:100%; padding:9px 11px; font:inherit; font-size:13.5px; line-height:1.5; color:var(--text); background:var(--bg); border:1px solid var(--line2); border-radius:8px; resize:vertical; }
 .cvai .cr { display:flex; gap:10px; align-items:center; margin-top:8px; } .cvai small { color:var(--faint); }
-#exSpec { display:flex; gap:10px; align-items:center; margin:12px 0 0; color:var(--dim); } #exSpec small { color:var(--faint); }
+#exVer { margin:12px 0 0; } #exBl { font-size:12.5px; color:var(--dim); } #exBl p { margin:10px 0 6px; } #exBl label.chk { display:flex; gap:7px; align-items:center; margin:5px 0; color:var(--text); } #exBl a { color:var(--accent); cursor:pointer; } #exSpec { display:flex; gap:10px; align-items:center; margin:12px 0 0; color:var(--dim); } #exSpec small { color:var(--faint); }

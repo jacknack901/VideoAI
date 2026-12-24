@@ -17,10 +17,12 @@ BLACK, WHITE = (12, 12, 14, 255), (255, 255, 255, 255)
 
 
 def _f(name, px):
-    return ImageFont.truetype(os.path.join(BASE, "fonts", name), px)
+    import cover
+    return ImageFont.truetype(os.path.join(BASE, "fonts", "NotoSansSC-Black.ttf" if getattr(cover.LOC, "sc", 0) else name), px)      # B 站版：原本兩種字型缺簡體字
 
 
 def _size(text, f, sw=0):
+    text = _loc(text)
     return ImageDraw.Draw(Image.new("L", (1, 1))).textbbox((0, 0), text, font=f, stroke_width=sw)
 
 
@@ -33,7 +35,13 @@ def _fit(text, name, px, maxw):
         px = int(px * .94)
 
 
+def _loc(t):
+    import cover
+    return cover.loc(t)
+
+
 def _mask(text, f, size, org, sw=0):
+    text = _loc(text)
     m = Image.new("L", size, 0)
     ImageDraw.Draw(m).text(org, text, font=f, fill=255, stroke_width=sw, stroke_fill=255)
     return m

@@ -888,7 +888,7 @@ function poDraw() {
   B.querySelectorAll('.poti textarea').forEach(poFit);
 }
 function poBili(d) {                     // B 站投稿頁：標籤一個一個貼，分區、聲明、置頂留言
-  const sp = [['類型', '自制', '自己拍、自己剪的選這個'], ['分區', d.zone || '—', '建議的，名稱以投稿頁為準。送出後不能改'], ['聲明', (PO.ai || []).length ? '含AI生成内容' : '不用勾', (PO.ai || []).length ? `這支用了 AI ${PO.ai.join('、')}` : '有用 AI 做的畫面或配音才要勾'], ['商業推廣', '看情況', '幫別人宣傳商品要做商業聲明'], ['封面', '4:3 和 16:9', '封面分頁按「做 B 站版」，兩張一起存好']];
+  const sp = [['類型', '自制', '自己拍、自己剪的選這個'], ['分區', d.zone || '—', '建議的，名稱以投稿頁為準。送出後不能改'], ['聲明', (PO.ai || []).length ? '含AI生成内容' : '不用勾', (PO.ai || []).length ? `這支用了 AI ${PO.ai.join('、')}` : '有用 AI 做的畫面或配音才要勾'], ['商業推廣', '看情況', '幫別人宣傳商品要做商業聲明'], ['封面', '4:3 和 16:9', '封面分頁按「做 B 站版」，兩張一起存好'], ['影片', 'B站版_…', '右上角「輸出影片」選 B 站版：字幕換簡體，拿掉帳號和二維碼']];
   return `<div class="blt">${d.tags.map((x, i) => `<button data-blt="${i}" title="點一下複製"><b>${i + 1}</b>${esc2(x)}</button>`).join('')}</div><small class="blh">點一個複製一個，貼上後按 Enter。照順序貼，最精準的在前面</small>
     <h4 class="grp">置頂留言<small>發佈後自己留言再置頂，時間可以點</small></h4><textarea id="poC" rows="3">${esc2(d.cmt || '')}</textarea>${(d.chap || []).length ? `<label class="chk poch"><input type="checkbox" id="poN" ${d.nochap ? '' : 'checked'}> 加上時間點</label>${d.nochap ? '' : `<pre class="poc">${esc2(d.chap.join('\n'))}</pre>`}` : ''}<button data-po="cc" class="pocp">複製置頂留言</button>
     <h4 class="grp">投稿頁要選的</h4><table class="blv">${sp.map(([a, b, c]) => `<tr><td>${a}</td><td><b>${esc2(b)}</b><small>${esc2(c)}</small></td></tr>`).join('')}</table>`;

@@ -79,6 +79,8 @@ PRO = ("slab", "rise", "film", "halves", "swipe", "chap", "topn", "hang", "sale"
 SRC = ("anim.css", "anim.js", "anim_pro.js", "gsap.min.js")
 FONTS = ("MantouSans-Regular.ttf", "NotoSansTC-Black.otf", "NotoSerifTC-Black.ttf", "Iansui-Regular.ttf", "Anton-Regular.ttf")
 
+FONTS_SC = {"MantouSans-Regular.ttf": "NotoSansSC-Black.ttf", "NotoSansTC-Black.otf": "NotoSansSC-Black.ttf", "NotoSerifTC-Black.ttf": "NotoSerifSC-Black.ttf", "Iansui-Regular.ttf": "MaShanZheng-Regular.ttf"}
+
 
 def catalog():
     return {"colors": COLORS, "items": [{"kind": k, "name": n, "pro": k in PRO, "size": s, "dur": d, "fields": [{"k": a, "label": b, "eg": c} for a, b, c in f],
@@ -111,17 +113,23 @@ def page(kind, p, sec, k=1.0, live=False, base="", still=False):
 <script>const A={data};const tl=vaiBuild(A.kind,A.p,A.D,A.size,A.k);{tail}</script></body></html>"""
 
 
-def render(cmd, kind, p, sec, out, k=1.0, fps=30, log=None):
-    """cmd：hyperframes 的執行方式（ai_tools 給的）。輸出透明 WebM。"""
+def render(cmd, kind, p, sec, out, k=1.0, fps=30, log=None, sc=False):
+    """cmd：hyperframes 的執行方式（ai_tools 給的）。輸出透明 WebM。sc：B 站版，換成簡體字型（檔名不變），寫死的字也換"""
     p = clean(kind, p)
     sec = max(1.0, min(20.0, float(sec)))
     d = tempfile.mkdtemp(prefix="vai_hf_")
     try:
         for f in SRC:
             shutil.copy(os.path.join(TDIR, f), d)
+            if sc and f.startswith("anim") and f.endswith(".js"):
+                import cover
+                with open(os.path.join(d, f), encoding="utf-8") as h:
+                    t = cover.chars(h.read())
+                with open(os.path.join(d, f), "w", encoding="utf-8") as h:
+                    h.write(t)
         for f in FONTS if kind in PRO else FONTS[:1]:
             if os.path.exists(os.path.join(BASE, "fonts", f)):
-                shutil.copy(os.path.join(BASE, "fonts", f), d)
+                shutil.copy(os.path.join(BASE, "fonts", FONTS_SC.get(f, f) if sc else f), os.path.join(d, f))
         with open(os.path.join(d, "index.html"), "w", encoding="utf-8") as f:
             f.write(page(kind, p, sec, k))
         tmp = os.path.join(d, "out.webm")

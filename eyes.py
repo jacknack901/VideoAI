@@ -216,13 +216,13 @@ def safe_html(body, W, H, bg="#000", sc=False):
 READY = "document.fonts.ready.then(()=>Promise.all([...document.images].map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r})))).then(()=>1)"
 
 
-def film(html, W, H, sec, out, ff, fps=30, k=1.0):
+def film(html, W, H, sec, out, ff, fps=30, k=1.0, sc=False):
     """CSS 動畫 → 透明 WebM。一格一格停在準確的時間截圖，不會掉格。"""
     d = tempfile.mkdtemp(prefix="videoai_film_")
     try:
         p = os.path.join(d, "a.html")
         with open(p, "w", encoding="utf-8") as f:
-            f.write(safe_html(html, W, H, "transparent"))
+            f.write(safe_html(html, W, H, "transparent", sc))
         n = max(2, round(sec * fps))
         with Eye(W, H, k) as e:
             e.go(file_url(p))

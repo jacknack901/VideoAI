@@ -622,6 +622,7 @@
 <div id="expDlg"><div class="box">
   <h3>輸出影片<span style="flex:1"></span><button class="icon ghost" id="exX">✕</button></h3>
   <div id="exInfo"></div>
+  <div class="pills2" id="exVer"><button data-ver="finish">原版</button><button data-ver="finish_bili">B 站版</button><button data-ver="finish_both">兩個都要</button></div><div id="exBl"></div>
   <div id="exSpec"></div>
   <div id="exChk"></div>
   <p id="exFail" class="warn" style="display:none;word-break:break-all"></p><p id="exStep" style="display:none;margin:8px 0 0"></p><div id="exBar"><i></i></div>
@@ -1250,7 +1251,7 @@ async function save(render, quiet) {
   catch (err) { $('#sDirty').textContent = '儲存失敗，剪輯器的黑色視窗是不是關掉了？'; $('#sDirty').style.color = 'var(--del)'; return; }
   if (r.outputs) showOutputs(r.outputs);
   if (r.ok && quiet) { loadSubs(); dirty = false; paint(); $('#sDirty').textContent = '✓ 已自動儲存'; $('#sDirty').style.color = '#8fd18f'; return; }
-  if (r.ok) { dirty = false; paint(); toast(render === 'finish' ? '已儲存，開始輸出成品（原始解析度，需要一些時間）…' : render ? '已儲存，開始輸出粗剪…' : '已儲存'); }
+  if (r.ok) { dirty = false; paint(); toast(String(render).startsWith('finish') ? '已儲存，開始輸出成品（原始解析度，需要一些時間）…' : render ? '已儲存，開始輸出粗剪…' : '已儲存'); }
   if (render) pollRender();
 }
 $('#bSave').onclick = () => save(false);
@@ -1270,7 +1271,7 @@ async function pollRender() {
     $('#bRender').disabled = false; $('#bFinish').disabled = false;
     const okR = r.log.includes('粗剪完成') || r.log.includes('成品完成');
     if (okR) {
-      await loadStudio(TAB === 'studio'); const bad = r.log.includes('成品完成') && ST && ST.qc ? ST.qc.bad : 0;
+      await loadStudio(TAB === 'studio'); const bad = r.log.includes('成品完成') && !r.log.includes('B 站版成品完成') && ST && ST.qc ? ST.qc.bad : 0;
       toast(bad ? `輸出完成，但檢查到 ${bad} 個地方要看一下（在「AI 製作」分頁）` : '輸出完成！檔案在 output 資料夾');
     } else if (r.log.includes('已取消')) toast('已取消輸出，上一支成品還在');
     else if (r.ok === false) { const why = r.log.trim().split('\n').filter(x => /失敗|Error|錯誤/.test(x)).pop() || r.log.trim().split('\n').pop() || '程式中斷了'; $('#expDlg').style.display = 'flex'; $('#exFail').textContent = why.slice(0, 300); $('#exFail').style.display = 'block'; toast('沒有輸出成功'); }
@@ -3567,15 +3568,27 @@ async function drawSpec() {
   $('#exSpec').innerHTML = `<span>畫質</span>${sel('exSz', s.sizes, s.size)}<span>格數</span>${sel('exFp', s.fpss, s.fps)}<small>每支影片都用這個設定</small>`;
   const set = () => post2('/api/out_spec', { size: $('#exSz').value, fps: $('#exFp').value }); $('#exSz').onchange = $('#exFp').onchange = set;
 }
+let exVer = 'finish'; try { exVer = localStorage.getItem('va_ver') || 'finish'; } catch (e) { }
+async function drawVer() {                 // 原版、B 站版（簡體字，拿掉導流的東西）
+  document.querySelectorAll('#exVer button').forEach(b => b.classList.toggle('on', b.dataset.ver === exVer)); const B = $('#exBl');
+  if (exVer === 'finish') { B.innerHTML = ''; return; }
+  if (!B.innerHTML) B.innerHTML = '<small>看一下要換掉什麼…</small>';
+  const d = await jget('/api/bili').catch(() => null); if (exVer === 'finish') return; if (!d || !d.items) { B.innerHTML = '<small>這個功能需要新版剪輯器，請按上方的「立即更新剪輯器」。</small>'; return; }
+  const f = OUT && OUT.bili;
+  B.innerHTML = `<p>同一份剪輯，字幕、字卡、動畫的字換成簡體，另外存成「B站版_…」。${f ? (f.outdated ? '上次的 B 站版是舊的，需要重新輸出。' : '目前的 B 站版已經是最新的。') : ''}</p>${d.items.length ? `<p>勾起來的才會放。帳號和二維碼在 B 站算導流，先幫你拿掉：</p>${d.items.map(x => `<label class="chk"><input type="checkbox" data-blk="${esc2(x.id)}" ${x.keep ? 'checked' : ''}> ${esc2(x.n)}</label>`).join('')}` : ''}${d.talk.length ? `<p>講話提到這些，發佈前聽一下要不要剪掉：</p>${d.talk.map(x => `<div><i class="wd"></i>${fmt(x.o)}　${esc2(x.w)} <a data-go="${x.c},${x.t}">去看</a></div>`).join('')}` : ''}`;
+}
+$('#exVer').onclick = e => { const b = e.target.closest('[data-ver]'); if (!b) return; exVer = b.dataset.ver; try { localStorage.setItem('va_ver', exVer); } catch (x) { } drawVer(); };
+$('#exBl').onchange = e => { if (e.target.dataset.blk) post2('/api/bili_keep', { id: e.target.dataset.blk, v: e.target.checked }); };
+$('#exBl').onclick = e => { const a = e.target.closest('[data-go]'); if (a) { const [c, t] = a.dataset.go.split(','); $('#expDlg').style.display = 'none'; goCT(+c, +t); } };
 $('#bExport').onclick = async () => {
   $('#expDlg').style.display = 'flex'; $('#bExport').blur(); const f = OUT && OUT.final;
   $('#exInfo').innerHTML = `長度 ${fmt(outLen())}，${$('#brandSel').value ? '品牌「' + esc2($('#brandSel').value) + '」' : '<b style="color:#ffb84d">還沒選品牌，不會加 Logo 和結尾卡</b>'}，${$('#subOn').checked ? '有字幕' : '不上字幕'}${f ? `<br>${f.outdated ? '上次輸出之後你又改過，需要重新輸出。' : '目前的成品已經是最新的。'}` : ''}`;
-  drawSpec(); expSync(); if ($('#bFinish').disabled) return; $('#exChk').innerHTML = '<span class="dimt">檢查中…</span>';
+  drawSpec(); drawVer(); expSync(); if ($('#bFinish').disabled) return; $('#exChk').innerHTML = '<span class="dimt">檢查中…</span>';
   try { if (!ST) await loadStudio(); await runStudio('precheck'); const L = sameMsg((ST.precheck.items || []).filter(x => x.lv !== 'info')); $('#exChk').innerHTML = L.length ? `<div class="chkl">${L.map(x => `<div><i class="wd"></i>${esc2(x.msg)}${x.c != null && x.t != null ? ` <a data-go="${x.c},${x.t}">去看</a>` : ''}${x.fix === 'dodge' ? ' <a data-dodge>一次移開</a>' : ''}</div>`).join('')}</div>` : '<span style="color:var(--ok)">檢查過了，沒有問題</span>'; } catch (e) { $('#exChk').textContent = ''; }
 };
 $('#exChk').onclick = e => { const a = e.target.closest('[data-go]'); if (a) { const [c, t] = a.dataset.go.split(','); $('#expDlg').style.display = 'none'; goCT(+c, +t); } };
 $('#exX').onclick = () => $('#expDlg').style.display = 'none'; $('#expDlg').onclick = e => { if (e.target.id === 'expDlg') $('#expDlg').style.display = 'none'; };
-$('#exOpen').onclick = () => post2('/api/open_output', {}); $('#exStop').onclick = async () => { if (!confirm('取消這次輸出？已經完成的上一支成品不受影響。')) return; $('#exStop').disabled = true; await post2('/api/render_cancel', {}); }; $('#exGo').onclick = () => { $('#exFail').style.display = 'none'; save('finish'); $('#exGo').disabled = true; $('#exGo').textContent = '輸出中…'; };
+$('#exOpen').onclick = () => post2('/api/open_output', {}); $('#exStop').onclick = async () => { if (!confirm('取消這次輸出？已經完成的上一支成品不受影響。')) return; $('#exStop').disabled = true; await post2('/api/render_cancel', {}); }; $('#exGo').onclick = () => { $('#exFail').style.display = 'none'; save(exVer); $('#exGo').disabled = true; $('#exGo').textContent = '輸出中…'; };
 function expSync() { const on = $('#bFinish').disabled, log = $('#log').textContent, m = [...log.matchAll(/進度 (\d+)% (.*)/g)].pop(), pc = m ? +m[1] : 1; $('#exStop').style.display = on ? '' : 'none'; if (!on) $('#exStop').disabled = false; $('#exGo').disabled = on; $('#exGo').textContent = on ? `輸出中 ${pc}%` : '開始輸出'; $('#exStep').style.display = on ? '' : 'none'; $('#exStep').textContent = m ? m[2] : '準備中'; $('#exBar').style.display = on ? 'block' : 'none'; $('#exBar i').style.width = Math.max(2, pc) + '%'; $('#bExport').textContent = on ? `輸出中 ${pc}%` : '輸出影片'; }
 const _poll = pollRender; pollRender = async function () { await _poll(); expSync(); };
 
