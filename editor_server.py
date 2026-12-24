@@ -276,7 +276,7 @@ def output_state():
         fs = [f for f in __import__("glob").glob(os.path.join(out, pat)) if "_預覽_" not in f or key == "rough"]
         if fs:
             t = max(os.path.getmtime(f) for f in fs)
-            res[key] = {"time": time.strftime("%m/%d %H:%M", time.localtime(t)), "outdated": t < (edl_t if key == "rough" else onejob.edited(WORK))}
+            res[key] = {"time": time.strftime("%m/%d %H:%M", time.localtime(t)), "outdated": t < (edl_t if key == "rough" else max(onejob.edited(WORK), os.path.getmtime(os.path.join(WORK, "bili.json")) if key == "bili" and os.path.exists(os.path.join(WORK, "bili.json")) else 0))}
     return res
 
 
@@ -581,6 +581,11 @@ def run_claude(jid, task, say, at=None):
             r = fresh("edit_ai").run(JOB, f"http://127.0.0.1:{port}/", say, sound_library(), at, msg, alive, refresh_subtitles_soon)
             if alive():
                 CLJ.update(running=False, task=task, **(r or {}))
+            return
+        if task == "bili":                                      # B 站版：找業配和導流的段落
+            r = fresh("bili").find(JOB, msg)
+            if alive():
+                CLJ.update(running=False, task=task, **r)
             return
         if task in ("cover", "cover_edit"):                     # 封面
             q, CA = json.loads(say or "{}"), fresh("cover_ai")
@@ -1491,7 +1496,10 @@ class H(http.server.BaseHTTPRequestHandler):
             dump_json(ov, sp)
             return self._json({"ok": True})
         if path == "/api/bili_keep":
-            fresh("bili").keep(job.get("brand"), body.get("id"), body.get("v"))
+            if body.get("r"):
+                fresh("bili").skip(WORK, body["r"], bool(body.get("v")))
+            else:
+                fresh("bili").keep(job.get("brand"), body.get("id"), body.get("v"))
             return self._json({"ok": True})
         if path == "/api/out_spec":
             return self._json(ST0.set_out_spec(body))

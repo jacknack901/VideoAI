@@ -86,7 +86,7 @@ def sc(t):
 def chars(t):
     """繁體字 → 簡體字，只換字不換詞（B 站版的字幕要跟講的話一樣）"""
     sc("")
-    return sc.f[1]((t or "").replace("么", "\ue000")).replace("\ue000", "么") if hasattr(sc, "f") else t or ""
+    return sc.f[1]((t or "").replace("么", "\ue000").replace("鑛", "矿")).replace("\ue000", "么") if hasattr(sc, "f") else t or ""
 
 
 def loc(t):

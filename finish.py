@@ -429,6 +429,10 @@ def main(bl=False):
     # 1) edit decisions -> spans (same as the rough cut)
     phrases = R.fix_phrases(work)
     edl = json.load(open(os.path.join(work, "edl_final.json"), encoding="utf-8"))
+    more = bili.skips(work) if bl else []
+    if more:                                                  # 只有 B 站版要剪掉的話
+        edl["cuts"] = list(edl.get("cuts") or []) + more
+        print(f"只在 B 站版剪掉：{len(more)} 段，共 {sum(e - s for _, s, e in more):.0f} 秒", flush=True)
     R.apply_edl(phrases, edl)
     spans = R.final_spans(phrases, clips, work, edl)
     if not spans:

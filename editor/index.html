@@ -2897,11 +2897,12 @@ async function runClaude(task, say) {
   if (!CL) await loadClaude(); if (!CL) return toast('請先按「立即更新剪輯器」'); if (!CL.st.ok && task !== 'music') { openTab('ai'); return toast(CL.st.installed ? '先登入 Claude，只要一次' : '先安裝 Claude Code，只要一次'); }
   await capSaving; v.pause(); await save(false, true);
   const r = await post2('/api/claude_run', { task, say, ...(task === 'ask' ? { at: nowD() } : {}) }); if (r.error) return toast(r.error);
-  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ music: '配樂', post: '寫文案', cover: '設計封面', cover_edit: '改封面' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
+  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ music: '配樂', post: '寫文案', cover: '設計封面', cover_edit: '改封面', bili: '找導流的段落' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
   for (;;) {
     $('#clwS').textContent = `${Math.round((Date.now() - t0) / 1000)} 秒，長影片會久一點`; await new Promise(q => setTimeout(q, 800)); if (off) return;
     let j; try { j = await jget('/api/claude_job'); } catch (e) { continue; } if (j.running) { $('#clwT').textContent = j.msg || `Claude 正在${nm}`; continue; }
     $('#clwX').onclick = null; let err = j.error;
+    if (!err && task === 'bili') { W.style.display = 'none'; exVer = exVer === 'finish' ? 'finish_bili' : exVer; $('#bExport').click(); toast(j.n ? `找到 ${j.n} 段，勾起來就會剪掉` : '沒有找到導流的段落'); return; }
     if (!err && /^cover/.test(task)) { W.style.display = 'none'; cvSel = j.first; await loadCovers(); toast(task === 'cover' ? `設計好 ${j.n} 張` : '改好了，原本那張還在'); return; }
     if (!err && task === 'ask') {
       if (!j.applied) { W.style.display = 'none'; $('#askIn') && ($('#askIn').value = ''); CL = await jget('/api/claude'); renderClaude(true); showPlan(); return; }
@@ -3574,12 +3575,12 @@ async function drawVer() {                 // 原版、B 站版（簡體字，�
   if (exVer === 'finish') { B.innerHTML = ''; return; }
   if (!B.innerHTML) B.innerHTML = '<small>看一下要換掉什麼…</small>';
   const d = await jget('/api/bili').catch(() => null); if (exVer === 'finish') return; if (!d || !d.items) { B.innerHTML = '<small>這個功能需要新版剪輯器，請按上方的「立即更新剪輯器」。</small>'; return; }
-  const f = OUT && OUT.bili;
-  B.innerHTML = `<p>同一份剪輯，字幕、字卡、動畫的字換成簡體，另外存成「B站版_…」。${f ? (f.outdated ? '上次的 B 站版是舊的，需要重新輸出。' : '目前的 B 站版已經是最新的。') : ''}</p>${d.items.length ? `<p>勾起來的才會放。帳號和二維碼在 B 站算導流，先幫你拿掉：</p>${d.items.map(x => `<label class="chk"><input type="checkbox" data-blk="${esc2(x.id)}" ${x.keep ? 'checked' : ''}> ${esc2(x.n)}</label>`).join('')}` : ''}${d.talk.length ? `<p>講話提到這些，發佈前聽一下要不要剪掉：</p>${d.talk.map(x => `<div><i class="wd"></i>${fmt(x.o)}　${esc2(x.w)} <a data-go="${x.c},${x.t}">去看</a></div>`).join('')}` : ''}`;
+  const f = OUT && OUT.bili; drawVer.talk = d.talk;
+  B.innerHTML = `<p>同一份剪輯，字幕、字卡、動畫的字換成簡體，另外存成「B站版_…」。${f ? (f.outdated ? '上次的 B 站版是舊的，需要重新輸出。' : '目前的 B 站版已經是最新的。') : ''}</p>${d.items.length ? `<p>勾起來的才會放。帳號和二維碼在 B 站算導流，先幫你拿掉：</p>${d.items.map(x => `<label class="chk"><input type="checkbox" data-blk="${esc2(x.id)}" ${x.keep ? 'checked' : ''}> ${esc2(x.n)}</label>`).join('')}` : ''}${d.talk.length ? `<p>${d.ai ? 'Claude 找到這些導流的段落' : '講話提到帳號、網站或賣場'}。勾起來就只在 B 站版剪掉，原版不會動：</p>${d.talk.map((x, i) => `<label class="chk"><input type="checkbox" data-bls="${i}" ${x.off ? 'checked' : ''}> <span><b>${fmt(e2d(x.o))}</b>　${x.sec} 秒　${esc2(x.why)}<small>${esc2(x.text)}</small></span> <a data-go="${x.c},${x.t}">去看</a></label>`).join('')}` : d.ai ? '<p>Claude 看過了，沒有導流的段落。</p>' : ''}<button id="exFind">${d.ai ? '請 Claude 再找一次' : '請 Claude 找出整段的業配和導流'}</button>`;
 }
 $('#exVer').onclick = e => { const b = e.target.closest('[data-ver]'); if (!b) return; exVer = b.dataset.ver; try { localStorage.setItem('va_ver', exVer); } catch (x) { } drawVer(); };
-$('#exBl').onchange = e => { if (e.target.dataset.blk) post2('/api/bili_keep', { id: e.target.dataset.blk, v: e.target.checked }); };
-$('#exBl').onclick = e => { const a = e.target.closest('[data-go]'); if (a) { const [c, t] = a.dataset.go.split(','); $('#expDlg').style.display = 'none'; goCT(+c, +t); } };
+$('#exBl').onchange = e => { if (e.target.dataset.bls) post2('/api/bili_keep', { r: drawVer.talk[+e.target.dataset.bls].r, v: e.target.checked }); if (e.target.dataset.blk) post2('/api/bili_keep', { id: e.target.dataset.blk, v: e.target.checked }); };
+$('#exBl').onclick = async e => { if (e.target.id === 'exFind') { $('#expDlg').style.display = 'none'; return runClaude('bili', ''); } const a = e.target.closest('[data-go]'); if (a) { e.preventDefault(); const [c, t] = a.dataset.go.split(','); $('#expDlg').style.display = 'none'; goCT(+c, +t); } };
 $('#bExport').onclick = async () => {
   $('#expDlg').style.display = 'flex'; $('#bExport').blur(); const f = OUT && OUT.final;
   $('#exInfo').innerHTML = `長度 ${fmt(outLen())}，${$('#brandSel').value ? '品牌「' + esc2($('#brandSel').value) + '」' : '<b style="color:#ffb84d">還沒選品牌，不會加 Logo 和結尾卡</b>'}，${$('#subOn').checked ? '有字幕' : '不上字幕'}${f ? `<br>${f.outdated ? '上次輸出之後你又改過，需要重新輸出。' : '目前的成品已經是最新的。'}` : ''}`;

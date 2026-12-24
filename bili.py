@@ -13,7 +13,7 @@ import studio as ST
 
 CONF = os.path.join(ST.BASE, "config", "bili.json")
 FONT, FAMILY = "NotoSansSC-Black.ttf", "Noto Sans SC Black"      # 饅頭黑體缺簡體字。這個字型的字級算法和饅頭黑體一樣，大小不會變
-TALK = re.compile(r"(?<![a-z])(?:ig|line|fb|qr\s*code)(?![a-z])|instagram|臉書|粉專|賣場|官網|網址|社群|蝦皮|私訊|掃碼|掃描|加\s*賴|連結", re.I)
+TALK = re.compile(r"(?<![a-z])(?:ig|line|fb|qr\s*code)(?![a-z])|instagram|tiktok|抖音|臉書|粉專|賣場|官網|官方網站|網站|網址|社群|蝦皮|私訊|掃碼|掃描|加\s*賴|連結|下單", re.I)
 
 
 def begin():
@@ -68,10 +68,94 @@ def keep(name, i, v):
 
 def state(job_path):
     """輸出視窗要的：會拿掉什麼、講話有沒有提到帳號或賣場"""
+    ctx = ST.context(job_path)
+    L, d = ctx["lines"], ST._read(os.path.join(ctx["work"], "bili.json"), {})
+    cut, talk = skips(ctx["work"]), []
+    if "ads" in d:                                               # Claude 找過的。存的是原片時間，之後再剪也對得上
+        for x in d["ads"]:
+            ls = [y for y in L if any(y["ac"] == c and s - .1 <= y["at"] < e - .05 for c, s, e in x["r"])]
+            if ls:
+                talk.append({**_talk(ls), "r": x["r"], "why": x["why"]})
+    else:
+        runs = []
+        for x in L:                                              # 一口氣講完的算一段
+            if x["st"] or not runs:
+                runs.append([])
+            runs[-1].append(x)
+        for i, g in enumerate(runs):
+            t = "".join(x["text"] for x in g)
+            if TALK.search(t):
+                talk.append({**_talk(g), "r": _src(ctx["spans"], g[0]["o"], runs[i + 1][0]["o"] if i + 1 < len(runs) else ctx["total"]), "why": "、".join(dict.fromkeys(m.group(0) for m in TALK.finditer(t)))})
+    for x in talk:
+        x["off"] = bool(x["r"]) and all(any(c == q[0] and s <= q[1] + .05 and e >= q[2] - .05 for c, s, e in cut) for q in x["r"])
+    return {"items": choices(ctx["job"].get("brand"), ctx["work"], ctx["kind"]), "talk": talk[:12], "ai": "ads" in d}
+
+
+def _talk(ls):
+    t = "".join(x["text"] for x in ls)
+    return {"c": ls[0]["ac"], "t": ls[0]["at"], "o": ls[0]["o"], "sec": round(ls[-1]["oe"] - ls[0]["o"]), "text": t if len(t) < 64 else t[:34] + "…" + t[-26:]}
+
+
+ASK = """這支影片要另外剪一個 B 站（中國大陸）版本。B 站會處罰導流：叫觀眾去站外的網站、賣場、實體店，加社群、追蹤別的平台帳號，或掃碼、私訊。
+找出逐字稿裡整段都在做這件事的地方（自家店的廣告、結尾叫人追蹤 IG…），這些在 B 站版會整段剪掉。
+- 從頭到尾要完整，剪掉之後前後要接得起來。前後跟主題有關的話不要一起剪；「影片就到這邊」「拜拜」這種收尾要留著。
+- 只是提到商品、價格、別的店，沒有叫人去買或去加，不算。
+- 沒有就給空的清單。
+
+逐字稿（行號 時間 內容）
+{text}
+
+只輸出 ```json 區塊：[[從第幾行, 到第幾行, "10 字內的說明"], …]"""
+
+
+def find(job_path, say=lambda m: None):
+    """請 Claude 找出業配和導流的段落"""
+    import claude_call as CC
     import music
     ctx = ST.context(job_path)
-    talk = [{"c": s["c"], "t": s["t"], "o": s["o"], "w": "、".join(dict.fromkeys(m.group(0) for m in TALK.finditer(s["text"])))} for s in music.sentences(ctx) if TALK.search(s["text"])]
-    return {"items": choices(ctx["job"].get("brand"), ctx["work"], ctx["kind"]), "talk": talk[:8]}
+    L = ctx["lines"]
+    if not L:
+        raise RuntimeError("影片裡還沒有字幕")
+    say("Claude 正在找導流的段落…")
+    ans, use = CC.call(ASK.format(text="\n".join(f"{i + 1} {music.mmss(x['o'])} {x['text']}" for i, x in enumerate(L))), "B 站版找導流", system="你是影片剪輯師。只輸出使用者要求的 JSON，不要解釋。")
+    m = re.search(r"\[.*\]", re.sub(r"```(?:json)?", "", ans), re.S)
+    try:
+        al = json.loads(m.group(0))
+        al = [(int(a), int(b), str(w)[:20]) for a, b, w in al]
+    except (AttributeError, ValueError, TypeError):
+        raise RuntimeError("Claude 的回答格式不對，請再按一次") from None
+    ads = []
+    for a, b, w in al:
+        if 1 <= a <= b <= len(L):
+            r = _src(ctx["spans"], L[a - 1]["o"], L[b]["o"] if b < len(L) else ctx["total"])
+            if r:
+                ads.append({"r": r, "why": w})
+    p = os.path.join(ctx["work"], "bili.json")
+    ST._write(p, {**ST._read(p, {}), "ads": ads})
+    return {"n": len(ads), "use": use}
+
+
+def _src(spans, a, b):
+    """成品時間 a～b → 原片的範圍 [[第幾段, 開始, 結束]]"""
+    out, at = [], 0.0
+    for c, s, e in spans:
+        x, y = max(a, at), min(b, at + e - s)
+        if y - x > .02:
+            out.append([c, round(s + x - at, 3), round(s + y - at, 3)])
+        at += e - s
+    return out
+
+
+def skips(work):
+    """只有 B 站版要剪掉的範圍（原片時間），記在 work\\bili.json"""
+    return [x for x in ST._read(os.path.join(work, "bili.json"), {}).get("skip", []) if len(x) == 3]
+
+
+def skip(work, r, off):
+    r = [[int(c), float(s), float(e)] for c, s, e in r]
+    old = [x for x in skips(work) if not any(x[0] == c and x[1] < e - .02 and x[2] > s + .02 for c, s, e in r)]
+    p = os.path.join(work, "bili.json")
+    ST._write(p, {**ST._read(p, {}), "skip": old + (r if off else [])})
 
 
 # ------------------------------------------------------------------ 動畫裡的字
