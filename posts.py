@@ -217,7 +217,7 @@ def tidy(plat, x, said, sents):
     out = {"titles": titles, "pick": 0, "body": body, "tags": tags, "keywords": kw, "warn": warn, "time": time.strftime("%m-%d %H:%M")}
     if plat == "bl":
         out.update(cmt=cmt, zone=s(x.get("zone"))[:20])
-    if plat == "yt":
+    if plat == "yt" or x.get("chapters"):
         ch = []
         for c in x.get("chapters") or []:
             try:
@@ -227,6 +227,27 @@ def tidy(plat, x, said, sents):
             if 0 <= i < len(sents) and n:
                 ch.append({"c": sents[i]["c"], "t": sents[i]["t"], "n": n})
         out["chapters"] = ch
+    return out
+
+
+def spoken(t):
+    """講出來的中文數字 → 阿拉伯數字：兩萬四千 → 24000、2萬4 → 24000、5.5萬 → 55000"""
+    D, U, out = {c: i for i, c in enumerate("零一二三四五六七八九")}, {"十": 10, "百": 100, "千": 1000}, set()
+    D.update({"兩": 2, "两": 2, "〇": 0})
+    for m in re.findall(r"[零〇一二兩两三四五六七八九十百千萬万\d.]{2,}", re.sub(r"(?<=\d)[,，](?=\d)", "", t)):
+        tot, sec, n, last = 0, 0, None, 1
+        for x in re.findall(r"\d+(?:\.\d+)?|[^\d.]", m):
+            if x in D:
+                n = D[x]
+                last = 1 if n == 0 else last                     # 零後面的不是省略單位
+            elif x[0].isdigit():
+                n = float(x)
+            elif x in U:
+                sec += (1 if n is None else n) * U[x]
+                n, last = None, U[x]
+            else:                                                # 萬
+                tot, sec, n, last = (sec + (n or 0) or 1) * 10000, 0, None, 10000
+        out.add(str(round(tot + sec + (n or 0) * (last // 10 if last > 1 and (n or 0) < 10 else 1))))
     return out
 
 
@@ -256,6 +277,8 @@ def make(job_path, tid="main", plats=None, hint="", say=lambda m: None):
     pr = PROMPT.format(rules="\n".join(RULES[p] for p in pl), hint=f"這次特別要求：{hint.strip()[:300]}\n\n" if hint.strip() else "", title=t["s"]["title"] if t.get("s") else job.get("title", ""),
                        kind="長片" if t["kind"] != "short" else "短影音", total=music.mmss(total), brand=f"　頻道：{job['brand']}" if job.get("brand") else "", text=text,
                        shape=",\n".join(SHAPE.get(p) or f'"{p}":{{"titles":["","",""],"body":"","tags":[""]}}' for p in pl))
+    if "bl" in pl and t["kind"] != "short" and "yt" not in pl and not ((ST._read(_p(ctx["work"]), {}).get(tid) or {}).get("yt") or {}).get("chapters"):
+        pr += '\nbl 再多給一個 "chapters":[[1,"名称"]]，3～8 個，用逐字稿的行號標出每個主題開始的地方，第一個是第 1 行，相隔至少 20 秒，名稱 12 字內。'
     ans, use = CC.call(pr, "發佈文案", system="你是資深社群編輯。只輸出使用者要求的 JSON，不要解釋。")
     m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", ans, re.S) or re.search(r"(\{.*\})", ans, re.S)
     try:
@@ -263,7 +286,8 @@ def make(job_path, tid="main", plats=None, hint="", say=lambda m: None):
     except (AttributeError, ValueError):
         raise ValueError("Claude 的回答格式不對，請再按一次") from None
     said = set(re.findall(r"\d+", re.sub(r"(?<=\d)[,，\s](?=\d)", "", " ".join(s["text"] for s in sents) + " " + (job.get("title") or ""))))
-    said |= set(re.findall(r"\d+", " ".join(s["text"] for s in sents)))
+    raw = " ".join(s["text"] for s in sents)
+    said |= set(re.findall(r"\d+", raw)) | spoken(raw)
     al = ST._read(_p(ctx["work"]), {})
     n = 0
     for p in pl:

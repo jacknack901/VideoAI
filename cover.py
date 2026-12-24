@@ -57,16 +57,30 @@ def pair43(p):
 
 
 def sc(t):
-    """台灣繁體 → 簡體，順便換成大陸用詞（影片 → 视频）"""
+    """台灣繁體 → 簡體，順便換成大陸用詞（影片 → 视频）。本來就是簡體的只補漏掉的繁體字，不換詞（不然 什么 → 什幺、程序 → 进程）"""
+    t = t or ""
     if not hasattr(sc, "f"):
         try:
             import opencc
-            sc.f = opencc.OpenCC("tw2sp").convert
+            sc.f = [opencc.OpenCC(k).convert for k in ("tw2sp", "tw2s", "s2t")]
         except Exception as e:  # noqa: BLE001
             print("簡體轉換略過：", e, flush=True)
             sc.bad = 1
-            return t or ""
-    return sc.f(t or "")
+            return t
+    ph, ch, back = sc.f
+
+    def simp(c):                                             # 只有簡體才有的字
+        try:
+            c.encode("big5")
+            return False
+        except UnicodeEncodeError:
+            return back(c) != c
+    t = t.replace("么", "\ue000")
+    if any(simp(c) for c in t):
+        t = "".join(c if c in "乾著徵" else ch(c) for c in t)
+    else:
+        t = ph(t)
+    return t.replace("\ue000", "么")
 
 
 def loc(t):
