@@ -106,11 +106,15 @@ let BRANDS = [], pending = [];
 let UP = null;
 async function upCheck(f) { try { UP = await (await fetch('/api/update' + (f ? '?force=1' : ''))).json(); } catch (e) { UP = null; } const b = document.querySelector('#bUp'); b.textContent = UP && UP.new ? '有新版' : '檢查更新'; b.classList.toggle('hasnew', !!(UP && UP.new)); return UP; }
 const upShow = h => { const d = document.querySelector('#upDlg'); d.style.display = h ? 'flex' : 'none'; d.firstElementChild.innerHTML = h || ''; };
-document.addEventListener('DOMContentLoaded', () => setTimeout(upCheck, 1500)); setInterval(upCheck, 3600e3);
+const upAsk = () => upShow(`<h2>有新版可以更新</h2><div style="max-height:48vh;overflow:auto">${UP.log.map(x => `<h4>${esc(x.v)}</h4><ul>${x.n.map(y => y.startsWith('- ') ? `<li style="margin-left:16px">${esc(y.slice(2))}</li>` : `<li>${esc(y)}</li>`).join('')}</ul>`).join('')}</div><p>工作台會先關掉，更新完自動打開，通常一兩分鐘。專案、品牌、設定、素材庫都不會動。</p><div class="end"><button class="ghost" id="upNo">之後再說</button><button class="primary" id="upGo">更新</button></div>`);
+// 打開工作台時有新版就直接問。按「之後再說」一天內不再問同一版；遠端連線的畫面不問，因為更新會關掉主電腦的工作台
+const upLater = v => { try { if (v) localStorage.setItem('upLater', JSON.stringify({ v, t: Date.now() })); return JSON.parse(localStorage.getItem('upLater') || '{}'); } catch (e) { return {}; } };
+async function upAuto() { await upCheck(); if (!UP || !UP.new || !['localhost', '127.0.0.1'].includes(location.hostname)) return; const q = upLater(); if (q.v === UP.new && Date.now() - q.t < 864e5) return; upAsk(); }
+document.addEventListener('DOMContentLoaded', () => setTimeout(upAuto, 1500)); setInterval(upCheck, 3600e3);
 document.addEventListener('click', async e => {
-  const t = e.target; if (t.id === 'upDlg' || t.id === 'upNo') return upShow('');
+  const t = e.target; if (t.id === 'upDlg' || t.id === 'upNo') { if (UP && UP.new && document.querySelector('#upGo')) upLater(UP.new); return upShow(''); }
   if (t.id === 'bUp') { if (!UP || !UP.new) { t.textContent = '檢查中…'; await upCheck(true); } if (!UP) return toast('工作台沒有回應，請重新打開'); if (!UP.new) return toast(UP.err || '已經是最新版');
-    upShow(`<h2>有新版可以更新</h2>${UP.log.map(x => `<h4>${esc(x.v)}</h4><ul>${x.n.map(y => `<li>${esc(y)}</li>`).join('')}</ul>`).join('')}<p>工作台會先關掉，更新完自動打開，通常一兩分鐘。專案、品牌、設定、素材庫都不會動。</p><div class="end"><button class="ghost" id="upNo">之後再說</button><button class="primary" id="upGo">更新</button></div>`); }
+    upAsk(); }
   if (t.id === 'upGo') { t.disabled = true; let r; try { r = await (await fetch('/api/update', { method: 'POST', headers: { 'X-VA': '1' }, body: '{}' })).json(); } catch (x) { r = { error: '沒有開始更新，請再試一次' }; } if (r.error) { t.disabled = false; return toast(r.error); }
     upShow('<h2>更新中</h2><p>進度在新開的黑色視窗。更新完這一頁會自己重新整理。</p>'); let off = false; const k = setInterval(async () => { try { await fetch('/api/sys', { cache: 'no-store' }); if (off) { clearInterval(k); location.reload(); } } catch (x) { off = true; } }, 1500); }
 });
