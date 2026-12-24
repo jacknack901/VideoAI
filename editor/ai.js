@@ -852,16 +852,18 @@ const poOpen = id => { PO = { ...(PO || {}), id }; openTab('post'); };
 const poT = () => PO.targets.find(t => t.id === PO.id), poD = () => (PO.data[PO.id] || {})[PO.pl];
 async function poGot(use) { openTab('post'); await poLoad(); toast(`文案寫好了，約 ${((use.in + use.out) / 1000).toFixed(1)}k token`); }
 function poText(k, d) {                 // 要貼到平台的整段內文
-  const P_ = PO.plats[k], ft = (PO.foot[k] || '').trim(), L = []; if (!P_.title) L.push(d.titles[d.pick || 0] + (d.body ? '\n' + d.body : '')); else L.push(d.body);
+  const P_ = PO.plats[k], ft = (PO.foot[k] || '').trim(), L = []; if (k === 'bl') return [d.body, ft].filter(Boolean).join('\n\n'); if (!P_.title) L.push(d.titles[d.pick || 0] + (d.body ? '\n' + d.body : '')); else L.push(d.body);
   if (k === 'yt' && !d.nochap && (d.chap || []).length) L.push('章節\n' + d.chap.join('\n')); if (ft) L.push(ft); if (d.tags.length) L.push(d.tags.map(t => '#' + t).join(' ')); return L.filter(Boolean).join('\n\n');
 }
+const poCmt = d => [d.cmt, !d.nochap && (d.chap || []).length ? '时间点\n' + d.chap.join('\n') : ''].filter(Boolean).join('\n\n');      // B 站置頂留言：留言裡的時間可以點
 function poCheck(k, d) {                 // [等級, 說明]：ok、warn、err
-  const P_ = PO.plats[k], t = d.titles[d.pick || 0] || '', all = poText(k, d), o = [], n = t.length, ht = (all.match(/#[^\s#]+/g) || []).length;
+  const P_ = PO.plats[k], t = d.titles[d.pick || 0] || '', all = poText(k, d), o = [], n = t.length, ht = k === 'bl' ? d.tags.length : (all.match(/#[^\s#]+/g) || []).length;
   o.push(n > P_.tmax ? ['err', `${P_.title ? '標題' : '第一句'} ${n} 字，超過 ${P_.tmax} 字`] : n > P_.tgood ? ['warn', `${P_.title ? '標題' : '第一句'} ${n} 字，手機上可能看不完，建議 ${P_.tgood} 字內`] : ['ok', `${P_.title ? '標題' : '第一句'} ${n} 字`]);
   o.push(all.length > P_.bmax ? ['err', `內文 ${all.length} 字，超過 ${P_.bmax} 字`] : ['ok', `內文 ${all.length} 字，上限 ${P_.bmax}`]); o.push(ht > P_.hmax ? ['err', `標籤 ${ht} 個，最多 ${P_.hmax} 個`] : ['ok', `標籤 ${ht} 個`]);
-  if (!P_.link && /https?:\/\/|www\./i.test(all)) o.push(['warn', 'Facebook 說沒有連結的說明表現比較好，連結可以改放留言']);
+  if (!P_.link && /https?:\/\/|www\./i.test(all)) o.push(k === 'bl' ? ['err', 'B 站把導流的連結當成違規推廣，請拿掉'] : ['warn', 'Facebook 說沒有連結的說明表現比較好，連結可以改放留言']);
   if (P_.title && /[<>]/.test(t + all)) o.push(['err', 'YouTube 不能用 < 和 >']); if (k === 'yt') o.push(d.nochap ? ['ok', '沒有放章節'] : (d.chap || []).length ? ['ok', `章節 ${d.chap.length} 個，時間對得上成品`] : ['warn', '章節不到 3 個，YouTube 不會顯示']);
-  (d.warn || []).forEach(x => o.push(['warn', x])); return o;
+  if (k === 'bl') { const lg = d.tags.filter(x => x.length > 20); if (lg.length) o.push(['err', `標籤太長（20 字內）：${lg.join('、')}`]); }
+  const now = [t, all, d.cmt, d.tags].join(' '); (d.warn || []).forEach(x => { const w = x.includes('：') && x.split('：').pop().split('、'); if (!w || w.some(q => now.replace(/(\d)[,，](?=\d)/g, '$1').includes(q))) o.push(['warn', x]); }); return o;      // 已經改掉的字就不再提醒
 }
 const poChk = (k, d) => poCheck(k, d).map(([l, m]) => `<div class="${l}">${l === 'ok' ? '✓' : '<i class="wd"></i>'} ${esc2(m)}</div>`).join('');
 function poDraw() {
@@ -875,29 +877,37 @@ function poDraw() {
     <div class="poti">${d.titles.map((x, i) => `<div class="${i === (d.pick || 0) ? 'on' : ''}" data-ti="${i}"><textarea rows="1" data-pt="${i}">${esc2(x)}</textarea><small>${x.length}</small></div>`).join('')}</div>
     ${P_.title ? '<button data-po="ct" class="pocp">複製標題</button>' : ''}
     <h4 class="grp">${P_.title ? '說明' : '內文'}</h4><textarea id="poB" rows="${k === 'yt' ? 11 : 6}">${esc2(d.body)}</textarea>
-    ${k === 'yt' && (d.chap || []).length ? `<label class="chk poch"><input type="checkbox" id="poN" ${d.nochap ? '' : 'checked'}> 放章節</label>${d.nochap ? '' : `<pre class="poc">${esc2(d.chap.join('\n'))}</pre>`}` : ''}
-    <h4 class="grp">標籤<small>用空格分開</small></h4><input type="text" id="poG" value="${esc2(d.tags.map(x => '#' + x).join(' '))}" style="width:100%">
+    ${k !== 'bl' && k === 'yt' && (d.chap || []).length ? `<label class="chk poch"><input type="checkbox" id="poN" ${d.nochap ? '' : 'checked'}> 放章節</label>${d.nochap ? '' : `<pre class="poc">${esc2(d.chap.join('\n'))}</pre>`}` : ''}
+    <h4 class="grp">標籤<small>用空格分開</small></h4><input type="text" id="poG" value="${esc2(d.tags.map(x => k === 'bl' ? x : '#' + x).join(' '))}" style="width:100%">
+    ${k === 'bl' ? poBili(d) : ''}
     <details class="poft" ${PO.ftOpen ? 'open' : ''}><summary>每次都要放的內容${(PO.foot[k] || '').trim() ? '' : '（還沒設定）'}</summary><textarea id="poF" rows="3" placeholder="例如賣場連結、頻道介紹。${PO.brand ? `「${esc2(PO.brand)}」` : ''}的每支影片都會自動加在最後">${esc2(PO.foot[k] || '')}</textarea></details>
-    <button class="primary poall" data-po="ca">複製${P_.title ? '說明' : '整篇'}（含${k === 'yt' && (d.chap || []).length && !d.nochap ? '章節、' : ''}標籤）</button>
+    <button class="primary poall" data-po="ca">${k === 'bl' ? '複製簡介' : `複製${P_.title ? '說明' : '整篇'}（含${k === 'yt' && (d.chap || []).length && !d.nochap ? '章節、' : ''}標籤）`}</button>
     <div class="cr pobt"><button data-po="open">打開 ${P_.n.split(' ')[0]}</button><button data-po="one">只重寫這個平台</button></div>
     ${P_.title && d.keywords && d.keywords.length ? `<h4 class="grp">後台的「標籤」欄<small>影響很小，順手貼就好</small></h4><div class="pokw"><span>${esc2(d.keywords.join(', '))}</span><button data-po="ck">複製</button></div>` : ''}
     <h4 class="grp">檢查</h4><div class="pock">${poChk(k, d)}</div>`}`;
   B.querySelectorAll('.poti textarea').forEach(poFit);
 }
+function poBili(d) {                     // B 站投稿頁：標籤一個一個貼，分區、聲明、置頂留言
+  const sp = [['類型', '自制', '自己拍、自己剪的選這個'], ['分區', d.zone || '—', '建議的，名稱以投稿頁為準。送出後不能改'], ['聲明', (PO.ai || []).length ? '含AI生成内容' : '不用勾', (PO.ai || []).length ? `這支用了 AI ${PO.ai.join('、')}` : '有用 AI 做的畫面或配音才要勾'], ['商業推廣', '看情況', '幫別人宣傳商品要做商業聲明'], ['封面', '4:3 和 16:9', '封面分頁按「做 B 站版」，兩張一起存好']];
+  return `<div class="blt">${d.tags.map((x, i) => `<button data-blt="${i}" title="點一下複製"><b>${i + 1}</b>${esc2(x)}</button>`).join('')}</div><small class="blh">點一個複製一個，貼上後按 Enter。照順序貼，最精準的在前面</small>
+    <h4 class="grp">置頂留言<small>發佈後自己留言再置頂，時間可以點</small></h4><textarea id="poC" rows="3">${esc2(d.cmt || '')}</textarea>${(d.chap || []).length ? `<label class="chk poch"><input type="checkbox" id="poN" ${d.nochap ? '' : 'checked'}> 加上時間點</label>${d.nochap ? '' : `<pre class="poc">${esc2(d.chap.join('\n'))}</pre>`}` : ''}<button data-po="cc" class="pocp">複製置頂留言</button>
+    <h4 class="grp">投稿頁要選的</h4><table class="blv">${sp.map(([a, b, c]) => `<tr><td>${a}</td><td><b>${esc2(b)}</b><small>${esc2(c)}</small></td></tr>`).join('')}</table>`;
+}
 const poFit = x => { x.style.height = 'auto'; x.style.height = x.scrollHeight + 2 + 'px'; };
 async function poCopy(t, m) { try { await navigator.clipboard.writeText(t); } catch (e) { const x = document.createElement('textarea'); x.value = t; document.body.appendChild(x); x.select(); document.execCommand('copy'); x.remove(); } toast(m); }
-function poSave() { const id = PO.id, plat = PO.pl, d = poD(); clearTimeout(poTm); poTm = setTimeout(() => post2('/api/post_save', { id, plat, d: { titles: d.titles, pick: d.pick, body: d.body, tags: d.tags, keywords: d.keywords, nochap: !!d.nochap } }), 500); const c = $('#postPane .pock'); if (c) c.innerHTML = poChk(plat, d); }
+function poSave() { const id = PO.id, plat = PO.pl, d = poD(); clearTimeout(poTm); poTm = setTimeout(() => post2('/api/post_save', { id, plat, d: { titles: d.titles, pick: d.pick, body: d.body, tags: d.tags, keywords: d.keywords, nochap: !!d.nochap, ...(plat === 'bl' ? { cmt: d.cmt || '' } : {}) } }), 500); const c = $('#postPane .pock'); if (c) c.innerHTML = poChk(plat, d); }
 function poRun(plats) { if (Object.keys(PO.data[PO.id] || {}).some(k => !plats || plats.includes(k)) && !confirm('會蓋掉現在的文案，包含你改過的字。要重寫嗎？')) return; runClaude('post', JSON.stringify({ id: PO.id, plats, hint: poHint[PO.id] || '' })); }
 $('#postPane').addEventListener('click', e => {
   let b; const d = PO && poD(); if (b = e.target.closest('[data-pl]')) { PO.pl = b.dataset.pl; return poDraw(); }
   if (b = e.target.closest('[data-ti]')) { const i = +b.dataset.ti; if (d.pick !== i) { d.pick = i; document.querySelectorAll('.poti > div').forEach((x, k) => x.classList.toggle('on', k === i)); poSave(); } return; }
+  if (b = e.target.closest('[data-blt]')) { b.classList.add('ok'); return poCopy(d.tags[+b.dataset.blt], '標籤複製好了'); }
   if (!(b = e.target.closest('[data-po]'))) return; const w = b.dataset.po;
-  if (w === 'go') poRun(); else if (w === 'one') poRun([PO.pl]); else if (w === 'ct') poCopy(d.titles[d.pick || 0], '標題複製好了'); else if (w === 'ca') poCopy(poText(PO.pl, d), '複製好了，到平台貼上'); else if (w === 'ck') poCopy(d.keywords.join(', '), '複製好了'); else if (w === 'open') window.open(PO.plats[PO.pl].url, '_blank', 'noopener');
+  if (w === 'go') poRun(); else if (w === 'one') poRun([PO.pl]); else if (w === 'ct') poCopy(d.titles[d.pick || 0], '標題複製好了'); else if (w === 'ca') poCopy(poText(PO.pl, d), '複製好了，到平台貼上'); else if (w === 'cc') poCopy(poCmt(d), '置頂留言複製好了'); else if (w === 'ck') poCopy(d.keywords.join(', '), '複製好了'); else if (w === 'open') window.open(PO.plats[PO.pl].url, '_blank', 'noopener');
 });
 $('#postPane').addEventListener('input', e => {
   const x = e.target, d = poD(); if (x.id === 'poH') { poHint[PO.id] = x.value; return; }
   if (x.dataset.pt !== undefined) { x.value = x.value.replace(/\n/g, ''); d.titles[+x.dataset.pt] = x.value; x.nextElementSibling.textContent = x.value.length; poFit(x); poSave(); }
-  else if (x.id === 'poB') { d.body = x.value; poSave(); } else if (x.id === 'poG') { d.tags = x.value.split(/[\s,，#＃]+/).filter(Boolean); poSave(); }
+  else if (x.id === 'poC') { d.cmt = x.value; poSave(); } else if (x.id === 'poB') { d.body = x.value; poSave(); } else if (x.id === 'poG') { d.tags = x.value.split(/[\s,，#＃]+/).filter(Boolean); poSave(); }
   else if (x.id === 'poF') { PO.foot[PO.pl] = x.value; clearTimeout(poSave.f); poSave.f = setTimeout(() => post2('/api/post_foot', { brand: PO.brand, foot: PO.foot }), 600); const c = $('#postPane .pock'); if (c) c.innerHTML = poChk(PO.pl, d); }
 });
 $('#postPane').addEventListener('change', e => { if (e.target.id === 'poId') { PO.id = e.target.value; PO.pl = null; poDraw(); } else if (e.target.id === 'poN') { poD().nochap = !e.target.checked; poSave(); poDraw(); } });

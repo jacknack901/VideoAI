@@ -1932,8 +1932,8 @@ let CV_ST = null, cvSel = null, cvTimer = null;
 $('#tCover').onclick = () => { showTab('cover'); loadCovers(); };
 const cimg = (f, tm) => '/cimg/' + encodeURI(f.replace(/\\/g, '/').replace(/^covers\//, '')) + '?t=' + Math.round((tm || 0) * 1000);
 async function loadCovers() {
-  const saved = CV_ST && CV_ST.saved;
-  CV_ST = await (await fetch('/api/covers')).json(); CV_ST.saved = saved;
+  const saved = CV_ST && CV_ST.saved, bili = CV_ST && CV_ST.bili;
+  CV_ST = await (await fetch('/api/covers')).json(); CV_ST.saved = saved; CV_ST.bili = bili;
   if (!cvSel && CV_ST.variants.length) cvSel = CV_ST.variants[0].id;
   if (cvSel && !CV_ST.variants.find(v => v.id === cvSel)) cvSel = CV_ST.variants.length ? CV_ST.variants[0].id : null;
   renderCovers(); steps();
@@ -1942,18 +1942,19 @@ function renderCovers() {
   const S = CV_ST, g = S.gen || {}, sel = S.variants.find(v => v.id === cvSel);
   const short = (sel ? sel.spec.layout : S.layout) === 'short';
   let h = `<div class="cvai"><textarea id="cvSay" rows="2" placeholder="想要什麼感覺？不寫也可以，Claude 會看完影片自己想。例如：質感一點、表情要大、像電影海報">${esc2($('#cvSay') ? $('#cvSay').value : '')}</textarea>
-    <div class="cr"><button id="cAI" class="primary">讓 Claude 設計 3 張</button><small>看過畫面和內容，從頭設計，畫完自己再檢查一次</small></div></div>
+    <div class="cr"><button id="cAI" class="primary">讓 Claude 設計 3 張</button><div class="pills2" id="cFor" style="margin:0"><button data-for="" class="${CV_ST.bili ? '' : 'on'}">${S.layout === 'short' ? '短影音' : 'YouTube'}</button><button data-for="bili" class="${CV_ST.bili ? 'on' : ''}">B 站</button></div><small>看過畫面和內容，從頭設計，畫完自己再檢查一次</small></div></div>
     <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <button id="cGen" ${g.running ? 'disabled' : ''}>${S.variants.length ? '重新套版型' : '套現成版型'}</button>
     <span style="font-size:13px;color:${g.running ? 'var(--accent)' : 'var(--dim)'}">${g.running ? `${g.pct}%　${esc2(g.msg)}` : esc2(g.msg || '')}</span></div>
     <div style="font-size:12.5px;color:var(--faint);margin-top:6px">一次排出十幾種固定版型給你挑。標題由 Claude 想，用量很少。</div>`;
   if (!S.variants.length) { $('#coverPane').innerHTML = h + (g.running ? '' : '<div class="miss" style="background:#14232a;border-color:#1f4a5a">還沒有封面。第一次會先安裝免費的去背工具。</div>'); bindCover(); return; }
-  h += `<div class="cgrid ${short ? 'short' : ''}">` + S.variants.map(v => `<div class="cv ${v.id === cvSel ? 'on' : ''}" data-id="${v.id}"><img src="${cimg(v.file, v.time)}"><button class="x" data-del="${v.id}" title="刪除這個">✕</button></div>`).join('') + '</div>';
+  h += `<div class="cgrid ${short ? 'short' : ''}">` + S.variants.map(v => `<div class="cv ${v.id === cvSel ? 'on' : ''}" data-id="${v.id}"><img src="${cimg(v.file, v.time)}">${v.spec.layout === 'bili' ? '<span class="bl">B 站</span>' : ''}<button class="x" data-del="${v.id}" title="刪除這個">✕</button></div>`).join('') + '</div>';
   if (sel) {
     const sp = sel.spec;
     h += `<div class="ced"><div><img class="big ${sp.layout === 'short' ? 'short' : ''}" id="cBig" src="${cimg(sel.file, sel.time)}">
+      ${sp.layout === 'bili' ? `<div class="c43"><img id="c43" src="${cimg(sel.file.replace(/\.jpg$/, '_43.jpg'), sel.time)}"><small>4:3 這張給首頁和列表，上面 16:9 給播放頁，投稿頁可以分開換。<br>最下面一條在列表會蓋上播放數，重要的字不要放那裡。</small></div>` : ''}
       <div class="row" style="display:flex;gap:8px;margin-top:10px;align-items:center">
-        <button id="cSave" class="primary">存成封面</button><button id="cDup">複製一份來改</button>
+        <button id="cSave" class="primary">存成封面</button><button id="cDup">複製一份來改</button>${sp.layout === 'bili' ? '' : `<button id="cBili" title="簡體字、4:3 和 16:9 各一張${sp.ai ? '，Claude 會重新排過' : ''}">做 B 站版</button>`}
         <span id="cMsg" style="font-size:12.5px;color:var(--dim)"></span></div></div>
       <div>
         <div class="cvai"><textarea id="cvFix" rows="2" placeholder="${sp.ai ? '哪裡要改，直接說。例如：人再大一點、背景換暗、主標改兩行' : '說你想怎麼改，Claude 會照這張的字重新設計'}"></textarea><div class="cr"><button id="cFix">請 Claude 改這張</button></div></div>
@@ -1970,7 +1971,7 @@ function renderCovers() {
         <label>商品圖</label><div class="pills2" id="cProd"><button data-p="" class="${sp.product ? '' : 'on'}">不放</button>${(S.products || []).map(p => `<button data-p="${esc2(p.path)}" class="${p.path === sp.product ? 'on' : ''}">${esc2(p.title.slice(0, 14))}</button>`).join('')}</div>
         ${(S.products || []).length ? '' : '<div style="font-size:11.5px;color:var(--faint);margin-top:4px">把商品照片放進素材資料夾、按「AI 辨識」後就能選</div>'}
         <label ${(S.pro || []).includes(sp.tpl) ? 'style="display:none"' : ''}>字的顏色</label><div class="pills2" id="cStyle" ${(S.pro || []).includes(sp.tpl) ? 'style="display:none"' : ''}>${Object.entries(S.styles || {}).map(([k, n]) => `<button data-s="${k}" class="${k === sp.style ? 'on' : ''}">${n}</button>`).join('')}</div>
-        <label>尺寸</label><div class="pills2" id="cLay"><button data-l="long" class="${sp.layout === 'long' ? 'on' : ''}">長影音 16:9</button><button data-l="short" class="${sp.layout === 'short' ? 'on' : ''}">短影音 9:16</button></div>
+        <label>尺寸</label><div class="pills2" id="cLay"><button data-l="long" class="${sp.layout === 'long' ? 'on' : ''}">長影音 16:9</button><button data-l="short" class="${sp.layout === 'short' ? 'on' : ''}">短影音 9:16</button><button data-l="bili" class="${sp.layout === 'bili' ? 'on' : ''}">B 站 4:3＋16:9</button></div>
       </div></div>`}`;
   }
   $('#coverPane').innerHTML = h; bindCover();
@@ -1986,7 +1987,7 @@ async function reRender(spec, newId) {
   cvSel = r.variant.id; CV_ST.saved = false;
   const big = $('#cBig');
   if (big && !newId && $('#cMain') && document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) {   // keep typing focus
-    big.src = cimg(r.variant.file, r.variant.time);
+    big.src = cimg(r.variant.file, r.variant.time); if ($('#c43')) $('#c43').src = cimg(r.variant.file.replace(/\.jpg$/, '_43.jpg'), r.variant.time);
     const th = document.querySelector(`.cv[data-id="${cvSel}"] img`); if (th) th.src = big.src;
     if (m) m.textContent = '';
   } else renderCovers();
@@ -1997,13 +1998,15 @@ function bindCover() {
     await post2('/api/cover_gen'); cvSel = null;
     for (;;) { await new Promise(r => setTimeout(r, 1500)); await loadCovers(); if (!CV_ST.gen.running) { toast(CV_ST.gen.msg); break; } }
   });
-  on('#cAI', 'click', () => runClaude('cover', JSON.stringify({ say: $('#cvSay').value })));
+  on('#cAI', 'click', () => runClaude('cover', JSON.stringify({ say: $('#cvSay').value, ...(CV_ST.bili ? { layout: 'bili' } : {}) })));
+  on('#cBili', 'click', () => { const sp = curSpec(); if (sp.ai) return runClaude('cover_edit', JSON.stringify({ id: cvSel, to: 'bili', say: $('#cvFix').value.trim() })); reRender({ ...sp, layout: 'bili' }, true); });
   on('#cFix', 'click', () => { const t = $('#cvFix').value.trim(); if (!t) return $('#cvFix').focus(); runClaude('cover_edit', JSON.stringify({ id: cvSel, say: t })); });
   document.querySelectorAll('[data-cvt]').forEach(x => x.oninput = () => { clearTimeout(cvTimer); cvTimer = setTimeout(() => { const sp = curSpec(); sp.texts = Object.fromEntries([...document.querySelectorAll('[data-cvt]')].map(y => [y.dataset.cvt, y.value])); reRender(sp); }, 900); });
   const pane = $('#coverPane');
   pane.onclick = async e => {
     const del = e.target.closest('[data-del]');
     if (del) { e.stopPropagation(); await post2('/api/cover_delete', { id: del.dataset.del }); if (cvSel === del.dataset.del) cvSel = null; return loadCovers(); }
+    const fo = e.target.closest('[data-for]'); if (fo) { CV_ST.bili = fo.dataset.for === 'bili'; document.querySelectorAll('#cFor button').forEach(x => x.classList.toggle('on', x === fo)); return; }
     const c = e.target.closest('.cv'); if (c) { cvSel = c.dataset.id; return renderCovers(); }
     const sp = curSpec(); if (!sp) return;
     const t = e.target.closest('[data-ti]'); if (t) { Object.assign(sp, CV_ST.titles[+t.dataset.ti]); return reRender(sp); }
@@ -2032,7 +2035,7 @@ function bindCover() {
   on('#cSave', 'click', async () => {
     const r = await post2('/api/cover_export', { id: cvSel, open: true });
     if (r.error) return toast(r.error);
-    CV_ST.saved = true; steps(); toast('已存到 output 資料夾：' + r.name);
+    CV_ST.saved = true; steps(); toast(/B站/.test(r.name) ? '4:3 和 16:9 兩張都存到 output 資料夾了' : '已存到 output 資料夾：' + r.name);
   });
 }
 

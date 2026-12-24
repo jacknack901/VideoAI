@@ -1,5 +1,8 @@
 Copyright 2017-2024 Adobe (http://www.adobe.com/). NotoSerifTC-Black.ttf is a static instance of Noto Serif TC.
 Copyright 2025 The Iansui Project Authors (https://github.com/ButTaiwan/iansui)
+Copyright 2014-2021 Adobe (http://www.adobe.com/). NotoSansSC-Black.ttf and NotoSerifSC-Black.ttf are static, subset instances of Noto Sans SC and Noto Serif SC.
+Copyright 2018 The ZCOOL KuaiLe Project Authors (https://github.com/googlefonts/zcool-kuaile). Subset.
+Copyright 2018 The Ma Shan Zheng Project Authors (https://github.com/googlefonts/mashanzheng). Subset.
 Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)
 
 Copyright 2023, Mant0u (https://github.com/mant0u0/MantouSans),

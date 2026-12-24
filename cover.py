@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -24,7 +25,7 @@ FONT_CANDIDATES = [os.path.join(BASE, "fonts", "NotoSansTC-Black.otf"),
                    r"C:\Windows\Fonts\msjhbd.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Black.ttc"]
 STYLES = {"yg": "黃綠漸層", "yellow": "亮黃", "white": "白字", "red": "紅白"}
 TPLS = {**CP.NAMES, "burst": "爆炸大臉", "drama": "暗色故事", "price": "天價數字", "rank": "排行榜", "versus": "二選一對決", "circle": "紅圈箭頭", "variety": "綜藝色塊", "classic": "原本的版型"}
-SIZES = {"long": (1920, 1080), "short": (1080, 1920)}
+SIZES = {"long": (1920, 1080), "short": (1080, 1920), "bili": (1920, 1080)}      # bili 是 B 站：16:9 之外另外有一張 4:3（pair43）
 EXPORT = {"long": (1280, 720), "short": (1080, 1920)}
 
 TITLE_PROMPT = """你是台灣 YouTube 頻道的封面標題專家。依照影片逐字稿，寫 4 組「封面標題」。
@@ -47,7 +48,41 @@ PICK_PROMPT = """這張圖拼了同一支 YouTube 影片的 {n} 個截圖，左�
 
 
 # ---------------------------------------------------------------- helpers
+LOC = threading.local()                                       # LOC.sc：現在畫的是 B 站封面，要用簡體字型
+
+
+def pair43(p):
+    """B 站封面的 4:3 那張"""
+    return re.sub(r"\.jpg$", "_43.jpg", p)
+
+
+def sc(t):
+    """台灣繁體 → 簡體，順便換成大陸用詞（影片 → 视频）"""
+    if not hasattr(sc, "f"):
+        try:
+            import opencc
+            sc.f = opencc.OpenCC("tw2sp").convert
+        except Exception as e:  # noqa: BLE001
+            print("簡體轉換略過：", e, flush=True)
+            sc.bad = 1
+            return t or ""
+    return sc.f(t or "")
+
+
+def loc(t):
+    """版型裡寫死的字（售價、實測）畫 B 站封面時也要變簡體"""
+    return sc(t) if getattr(LOC, "sc", 0) else t
+
+
 def font(size):
+    p = os.path.join(BASE, "fonts", "NotoSansSC-Black.ttf")
+    if getattr(LOC, "sc", 0) and os.path.exists(p):
+        from PIL import ImageFont
+        return ImageFont.truetype(p, size)
+    return _font_tc(size)
+
+
+def _font_tc(size):
     from PIL import ImageFont
     for f in FONT_CANDIDATES:
         if os.path.exists(f):
@@ -290,6 +325,7 @@ def make_titles(job, sents, log):
 # ---------------------------------------------------------------- 3) render
 def text_layer(size, text, px, style, stroke_ratio=0.15, skew=0.0, max_w=None):
     """big title text: gradient fill + thick black stroke + drop shadow, returned as RGBA image."""
+    text = loc(text)
     import numpy as np
     from PIL import Image, ImageDraw, ImageFilter
     f = font(px)
@@ -879,6 +915,19 @@ def render_tpl(tpl, W, H, frame, person, prods, spec):
 
 
 def render(proj, spec, out_path):
+    """spec.layout 是 bili 時一次出兩張：16:9 和 4:3"""
+    if spec.get("ai") or spec.get("layout") != "bili":
+        return _render(proj, spec, out_path)
+    s = {**spec, "layout": "long", **{k: sc(spec.get(k)) for k in ("main", "top", "tag", "num")}}
+    LOC.sc = not hasattr(sc, "bad")                          # 轉換工具壞掉時用繁體字型，不要缺字
+    try:
+        _render(proj, s, pair43(out_path), (1440, 1080))
+        return _render(proj, s, out_path)
+    finally:
+        LOC.sc = 0
+
+
+def _render(proj, spec, out_path, size=None):
     """spec: {layout, frame(file rel. to work), tag, top, main, style, product(path|None)}"""
     from PIL import Image
     if spec.get("ai"):                                       # Claude 設計的
@@ -886,7 +935,7 @@ def render(proj, spec, out_path):
         return cover_ai.render(proj, spec, out_path)
     work = os.path.join(proj, "work")
     layout = spec.get("layout", "long")
-    W, H = SIZES[layout]
+    W, H = size or SIZES[layout]
     spec = {**spec, "frame": spec["frame"].replace("\\", "/")}
     frame = Image.open(os.path.join(work, spec["frame"])).convert("RGB")
     key = os.path.splitext(os.path.basename(spec["frame"]))[0]
@@ -1002,9 +1051,14 @@ def export(proj, spec, src_img, job):
     os.makedirs(out, exist_ok=True)
     layout = spec.get("layout", "long")
     title = re.sub(r'[\\/:*?"<>|]+', "_", job.get("title") or "封面")
-    name = f"封面_{'長影音' if layout == 'long' else '短影音'}_{title}.jpg"
-    im = Image.open(src_img).convert("RGB").resize(EXPORT[layout], Image.LANCZOS)
-    p = os.path.join(out, name)
+    if layout == "bili":                                     # 投稿頁有兩個封面位置
+        _jpg(Image.open(pair43(src_img)).convert("RGB"), os.path.join(out, f"封面_B站_4比3_{title}.jpg"))
+        return _jpg(Image.open(src_img).convert("RGB"), os.path.join(out, f"封面_B站_16比9_{title}.jpg"))
+    return _jpg(Image.open(src_img).convert("RGB").resize(EXPORT[layout], Image.LANCZOS), os.path.join(out, f"封面_{'長影音' if layout == 'long' else '短影音'}_{title}.jpg"))
+
+
+def _jpg(im, p):
+    """存成 2 MB 以內（YouTube 和 B 站都是這個上限）"""
     q = 92
     while True:
         im.save(p, quality=q, optimize=False)
@@ -1085,7 +1139,7 @@ def run(job_path, progress=None):
             variants.append({"id": f"v{k + 1}", "spec": spec, "file": os.path.relpath(f, work), "time": time.time()})
         except Exception as e:  # noqa: BLE001
             log(f"排版失敗 v{k + 1}：{e!r}")
-    st["variants"] = [v for v in load_state(proj).get("variants", []) if v["spec"].get("ai")] + variants      # Claude 設計的留著
+    st["variants"] = [v for v in load_state(proj).get("variants", []) if v["spec"].get("ai") or v["spec"].get("layout") == "bili"] + variants      # Claude 設計的和 B 站版留著
     save_state(proj, st)
     prog(1.0, f"完成：{len(variants)} 個封面")
     log(f"完成：畫面 {len(frames)}、標題 {len(titles)}、封面 {len(variants)}")

@@ -190,7 +190,10 @@ def file_url(p):
 FONT_CSS = [("超粗黑", "NotoSansTC-Black.otf"), ("粗明", "NotoSerifTC-Black.ttf"), ("饅頭黑", "MantouSans-Regular.ttf"), ("手寫", "Iansui-Regular.ttf"), ("Anton", "Anton-Regular.ttf")]
 
 
-def safe_html(body, W, H, bg="#000"):
+FONT_SC = {"超粗黑": "NotoSansSC-Black.ttf", "粗明": "NotoSerifSC-Black.ttf", "饅頭黑": "ZCOOLKuaiLe-Regular.ttf", "手寫": "MaShanZheng-Regular.ttf"}      # 簡體版面用，名稱不變，換成有簡體字的字型
+
+
+def safe_html(body, W, H, bg="#000", sc=False):
     """只留畫面：拿掉程式碼、外部網址；圖片只能用同一個資料夾裡的"""
     import re
     d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
@@ -205,8 +208,8 @@ def safe_html(body, W, H, bg="#000"):
         return m.group(1) + (u if ok else "data:,") + m.group(3)
     b = re.sub(r"(?i)((?:src|href)\s*=\s*[\"'])([^\"']*)([\"'])", url, b)
     b = re.sub(r"(?i)(url\(\s*[\"']?)([^\"')]*)([\"']?\s*\))", url, b)
-    face = "".join(f"@font-face{{font-family:'{n}';src:url('{file_url(os.path.join(d, f))}')}}" for n, f in FONT_CSS if os.path.exists(os.path.join(d, f)))
-    return (f"<!doctype html><html lang=\"zh-Hant\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src file: data:; font-src file:; style-src 'unsafe-inline'\">"
+    face = "".join(f"@font-face{{font-family:'{n}';src:url('{file_url(os.path.join(d, f))}')}}" for n, f in ((n, FONT_SC.get(n, f) if sc else f) for n, f in FONT_CSS) if os.path.exists(os.path.join(d, f)))
+    return (f"<!doctype html><html lang=\"{'zh-Hans' if sc else 'zh-Hant'}\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src file: data:; font-src file:; style-src 'unsafe-inline'\">"
             f"<style>{face}*{{box-sizing:border-box}}html,body{{margin:0;padding:0;width:{W}px;height:{H}px;overflow:hidden;background:{bg};font-family:'超粗黑','Microsoft JhengHei',sans-serif}}</style></head><body>{b}</body></html>")
 
 

@@ -584,7 +584,7 @@ def run_claude(jid, task, say, at=None):
             return
         if task in ("cover", "cover_edit"):                     # 封面
             q, CA = json.loads(say or "{}"), fresh("cover_ai")
-            f = (lambda: CA.make(JOB, str(q.get("say") or ""), q.get("layout"), 3, lambda _, m: msg(m), alive)) if task == "cover" else (lambda: CA.revise(JOB, str(q.get("id")), str(q.get("say") or ""), lambda _, m: msg(m), alive))
+            f = (lambda: CA.make(JOB, str(q.get("say") or ""), q.get("layout"), 3, lambda _, m: msg(m), alive)) if task == "cover" else (lambda: CA.revise(JOB, str(q.get("id")), str(q.get("say") or ""), "bili" if q.get("to") == "bili" else None, lambda _, m: msg(m), alive))
             r = f()
             if alive():
                 CLJ.update(running=False, task=task, **(r or {}))
@@ -1722,6 +1722,8 @@ class H(http.server.BaseHTTPRequestHandler):
             C = CV()
             spec = body["spec"]
             vid = body.get("id") or f"c{int(time.time() * 1000)}"
+            if spec.get("layout") == "bili" and not spec.get("ai"):      # 介面上直接看到、改到簡體字
+                spec.update({k: C.sc(spec[k]) for k in ("main", "top", "tag", "num") if spec.get(k)})
             out = os.path.join(WORK, "covers", f"{vid}.jpg")
             try:
                 C.need_libs()

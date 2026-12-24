@@ -40,10 +40,19 @@ FORMAT = """輸出格式：每一張一個區塊，區塊外不用寫別的：
 - 每一段看得到的文字都放在自己的元素裡，加 data-t="名稱"（例如 <div data-t="主標">），元素裡只放文字和 <br>，不要再包別的標籤，剪輯師才能直接改字。要換色的字就拆成另一個元素。
 - 字會自動換行就會破版：主標加 white-space:nowrap，字級要算過（中文字寬大約等於字級）。
 {safe}"""
-SAFE = {"long": "- YouTube 右下角會蓋上影片長度：x 1660～1920、y 960～1080 不要放字。", "short": "- 直式封面在個人頁會裁成中間 3:4：重要的字和臉放在 y 240～1500 之間；右邊 120px 會被按鈕蓋住。"}
+BILI = """
+
+這張是給中國大陸的 B 站（哔哩哔哩）用的，跟上面 YouTube 的習慣不同的地方以這裡為準：
+- 全部用簡體字和大陸的說法（影片→视频、公仔→手办、滑鼠→鼠标、品質→质量）。作品名、角色名用大陸通行的譯名。日幣、台幣的金額要把幣別寫出來（日元、新台币），不然會被當成人民幣；數字不要換算。
+- 主標 4～8 個字，最多兩行。B 站首頁一排好幾張、手機上很小，只留一個主角和一句話，最多三個重點。
+- 要有內容感和一點個性，像 UP 主認真做的影片，不要像廣告或電商圖。不放價格促銷字樣、二維碼、網址、賣場名稱。
+- 標題黨和跟內容不符的封面會被處罰、觀眾也會馬上退出，封面說的影片裡一定要有。不用「最便宜」「全网第一」「国家级」這類絕對的廣告字眼。"""
+SAFE = {"bili": "- 這張會出兩個版本：完整的 16:9，和只留中間的 4:3（左右各切掉 240px）。字、臉、主角全部放在 x 270～1650 之間；兩側只放背景，切掉也完整。\n- 下面那一條會蓋上播放數和影片長度：y 930 以下不要放字。",
+        "long": "- YouTube 右下角會蓋上影片長度：x 1660～1920、y 960～1080 不要放字。", "short": "- 直式封面在個人頁會裁成中間 3:4：重要的字和臉放在 y 240～1500 之間；右邊 120px 會被按鈕蓋住。"}
 CHECK = """(()=>{const W=innerWidth,H=innerHeight,o=[];document.querySelectorAll('[data-t]').forEach(e=>{const n=e.dataset.t,r=document.createRange();r.selectNodeContents(e);const b=r.getBoundingClientRect(),f=parseFloat(getComputedStyle(e).fontSize);
 if(!e.textContent.trim())return;if(b.left<-4||b.top<-4||b.right>W+4||b.bottom>H+4)o.push(`「${n}」超出畫面（左${Math.round(b.left)} 上${Math.round(b.top)} 右${Math.round(b.right)} 下${Math.round(b.bottom)}）`);
-if(f<W*.02)o.push(`「${n}」只有 ${Math.round(f)}px，縮圖看不到`);if(W>H&&b.right>1660&&b.bottom>960)o.push(`「${n}」會被影片長度蓋住`)});
+if(f<W*.02)o.push(`「${n}」只有 ${Math.round(f)}px，縮圖看不到`);if(window._bili){if(b.left<246||b.right>1674)o.push(`「${n}」在 4:3 版會被切掉（左${Math.round(b.left)} 右${Math.round(b.right)}，要在 270～1650）`);if(b.bottom>950)o.push(`「${n}」會被下面的播放數蓋住`)}
+else if(W>H&&b.right>1660&&b.bottom>960)o.push(`「${n}」會被影片長度蓋住`)});
 [...document.images].forEach(i=>{if(!i.naturalWidth)o.push('有一張圖的檔名不對：'+i.getAttribute('src'))});return o})()"""
 TEXTS = "[...document.querySelectorAll('[data-t]')].map((e,i)=>[i+':'+e.dataset.t,e.innerHTML.replace(/<br[^>]*>/gi,'\\n').replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&nbsp;/g,' ').replace(/[ \\t]*\\n[ \\t]*/g,'\\n').trim()])"
 
@@ -55,18 +64,25 @@ def _dir(work, rid):
 def draw(e, work, spec, out, scale=None):
     """一張封面 → 圖片。回傳 (字, 問題)"""
     W, H = CV.SIZES[spec["layout"]]
+    bili = spec["layout"] == "bili"
     src = os.path.join(work, spec["html"].replace("\\", "/"))
     tmp = os.path.join(os.path.dirname(src), "_show.html")
     with open(tmp, "w", encoding="utf-8") as f:
-        f.write(eyes.safe_html(open(src, encoding="utf-8").read(), W, H, "#111"))
+        f.write(eyes.safe_html(open(src, encoding="utf-8").read(), W, H, "#111", bili))
     e.size(W, H)
     if not e.go(eyes.file_url(tmp)):
         raise RuntimeError("封面畫不出來")
     if spec.get("texts"):
         e.js(f"(()=>{{const T={json.dumps(spec['texts'], ensure_ascii=False)};document.querySelectorAll('[data-t]').forEach((x,i)=>{{const v=T[i+':'+x.dataset.t];if(v==null)return;x.textContent='';v.split('\\n').forEach((l,k)=>{{if(k)x.append(document.createElement('br'));x.append(l)}})}})}})()")
     e.js(eyes.READY)
+    e.js(f"window._bili={int(bili)}")
     texts, bad = e.js(TEXTS), e.js(CHECK)
     e.shot(out, q=94)
+    if bili:
+        from PIL import Image
+        im = Image.open(out).convert("RGB")
+        k = round(im.height * 4 / 3)
+        im.crop(((im.width - k) // 2, 0, (im.width + k) // 2, im.height)).save(CV.pair43(out), quality=94)
     return dict(texts or []), bad or []
 
 
@@ -112,7 +128,7 @@ def gather(proj, st, layout, d, say):
         cells.append((big, a))
         if i < 5:
             try:
-                CV.person_crop(im, work, key, layout)
+                CV.person_crop(im, work, key, "short" if layout == "short" else "long")
                 cut = Image.open(os.path.join(work, "covers", "cut", key + ".png")).convert("RGBA")
                 bb = cut.split()[3].point(lambda v: 255 if v > 40 else 0).getbbox()
                 if bb and (bb[2] - bb[0]) * (bb[3] - bb[1]) > .02 * im.width * im.height:
@@ -188,13 +204,13 @@ def make(job_path, say="", layout=None, n=3, prog=lambda f, m: None, alive=lambd
     if not st.get("frames"):
         prog(.05, "找表情最好的畫面…")
         st["frames"] = CV.pick_frames(proj, CV.AS.sentences(proj), lambda m: None, lambda f, m: prog(f * .3, m), ai=False)      # Claude 等一下自己會看圖挑，不用先問一次
-        st["layout"], st["products"] = layout, CV.products(proj)
+        st["layout"], st["products"] = "long" if layout == "bili" else layout, CV.products(proj)
         CV.save_state(proj, st)
     rid = "a" + format(int(time.time() * 10), "x")[-7:]
     d = _dir(work, rid)
     pics = gather(proj, st, layout, d, lambda m: prog(.3, m))
     W, H = CV.SIZES[layout]
-    base = about(job_path) + "\n\n可以用的圖（先用 Read 打開「圖片總覽.jpg」看，想看清楚哪一張就再打開那一張）：\n" + pics + "\n\n" + FORMAT.format(W=W, H=H, safe=SAFE[layout])
+    base = about(job_path) + "\n\n可以用的圖（先用 Read 打開「圖片總覽.jpg」看，想看清楚哪一張就再打開那一張）：\n" + pics + "\n\n" + FORMAT.format(W=W, H=H, safe=SAFE[layout]) + (BILI if layout == "bili" else "")
     want = f"\n\n剪輯師想要的感覺（最重要）：{say.strip()[:600]}" if say.strip() else ""
     old = [v["spec"].get("name") for v in st.get("variants", []) if v["spec"].get("ai")][-9:]
     how = {**CC.best(), "tools": ("Read",), "system": SYSTEM, "cwd": d}
@@ -217,7 +233,8 @@ def make(job_path, say="", layout=None, n=3, prog=lambda f, m: None, alive=lambd
     use = _polish(work, d, items, base, want, how, use, prog, alive)
     st = CV.load_state(proj)                                      # 等的時候可能改過別張
     st["variants"] = items + st.get("variants", [])
-    st["layout"] = st.get("layout") or layout
+    if layout != "bili":
+        st["layout"] = st.get("layout") or layout
     CV.save_state(proj, st)
     return {"n": len(items), "first": items[0]["id"], "use": use}
 
@@ -234,6 +251,8 @@ def _show(work, d, items):
             im = Image.open(out)
             big, sm = im.copy(), im.copy()
             big.thumbnail((1100, 1100))
+            if v["spec"]["layout"] == "bili":                    # B 站首頁看到的是 4:3
+                sm = Image.open(CV.pair43(out))
             sm.thumbnail((300, 300))                             # 旁邊放手機縮圖的大小
             S = Image.new("RGB", (big.width + sm.width + 24, big.height), (24, 24, 26))
             S.paste(big, (0, 0))
@@ -250,7 +269,7 @@ def _polish(work, d, items, base, want, how, use, prog, alive):
     prog(.8, "Claude 正在看成品、修細節…")
     src = "\n\n".join(f"第 {v['id'].split('_')[-1]} 張的原始碼：\n```html {v['spec']['name']}|{v['spec']['why']}\n" + open(os.path.join(work, v["spec"]["html"]), encoding="utf-8").read() + "\n```" for v in items)
     try:
-        text, u = CC.call(base + want + "\n\n這些封面是你剛剛設計的，已經畫出來了（左邊大圖，右邊是手機縮圖的大小）：\n" + "\n".join(note) + "\n\n" + src
+        text, u = CC.call(base + want + "\n\n這些封面是你剛剛設計的，已經畫出來了（左邊大圖，右邊是手機縮圖的大小" + ("，也就是裁成 4:3 的樣子" if items[0]["spec"]["layout"] == "bili" else "") + "）：\n" + "\n".join(note) + "\n\n" + src
                           + "\n\n用 Read 打開每一張看，像很挑剔的藝術總監：人有沒有懸空或被切得奇怪、字有沒有蓋到臉、超出、太擠、縮圖看不清楚、對比不夠、構圖沒有重點、看起來像套版。"
                             "需要改的那幾張輸出改好的完整區塊，名稱不變；已經夠好的不用輸出，全部都好就只回「好」。", "修封面細節", **how)
     except RuntimeError as e:                                    # 用量到了之類：第一版還是留著
@@ -272,8 +291,8 @@ def _polish(work, d, items, base, want, how, use, prog, alive):
     return use
 
 
-def revise(job_path, vid, say, prog=lambda f, m: None, alive=lambda: True):
-    """選一張，用講的叫 Claude 改。改好的是新的一張，原本那張留著"""
+def revise(job_path, vid, say, to=None, prog=lambda f, m: None, alive=lambda: True):
+    """選一張，用講的叫 Claude 改。改好的是新的一張，原本那張留著。to='bili' 是改做成 B 站版"""
     from PIL import Image
     proj = os.path.dirname(os.path.abspath(job_path))
     work = os.path.join(proj, "work")
@@ -281,10 +300,13 @@ def revise(job_path, vid, say, prog=lambda f, m: None, alive=lambda: True):
     if not v:
         raise RuntimeError("找不到這張封面")
     sp = v["spec"]
+    if to == "bili":
+        say = ("把這張改做成 B 站版：保留概念、主角和配色，字改成簡體和大陸觀眾會點的說法，字太多就刪，構圖全部收進 4:3 的範圍。" + say).strip()
+    lay = to or sp["layout"]
     if not sp.get("ai"):                                         # 版型做的封面：拿它當參考，重新設計一張
         d = os.path.join(work, "covers", "ai", "_ref")
         os.makedirs(d, exist_ok=True)
-        return make(job_path, f"以這個封面的文案和畫面為基礎（主標「{sp.get('main', '')}」、上標「{sp.get('top', '')}」、標籤「{sp.get('tag', '')}」），照這個要求重新設計：{say}", sp.get("layout"), 1, prog, alive)
+        return make(job_path, f"以這個封面的文案和畫面為基礎（主標「{sp.get('main', '')}」、上標「{sp.get('top', '')}」、標籤「{sp.get('tag', '')}」），照這個要求重新設計：{say}", to or sp.get("layout"), 1, prog, alive)
     prog(.2, "Claude 正在改封面…")
     src = os.path.join(work, sp["html"])
     d, rid = os.path.dirname(src), os.path.basename(os.path.dirname(src))
@@ -292,9 +314,9 @@ def revise(job_path, vid, say, prog=lambda f, m: None, alive=lambda: True):
     big.thumbnail((1200, 1200))
     big.save(os.path.join(d, "現在.jpg"), quality=88)
     k = max([int(x[1:-5]) for x in os.listdir(d) if re.fullmatch(r"c\d+\.html", x)] + [0]) + 1
-    W, H = CV.SIZES[sp["layout"]]
+    W, H = CV.SIZES[lay]
     pics = "\n".join(f"pic/{x}　{'×'.join(map(str, Image.open(os.path.join(d, 'pic', x)).size))}" for x in sorted(os.listdir(os.path.join(d, "pic"))))
-    base = about(job_path) + "\n\n可以用的圖（看「圖片總覽.jpg」）：\n" + pics + "\n\n" + FORMAT.format(W=W, H=H, safe=SAFE[sp["layout"]])
+    base = about(job_path) + "\n\n可以用的圖（看「圖片總覽.jpg」）：\n" + pics + "\n\n" + FORMAT.format(W=W, H=H, safe=SAFE[lay]) + (BILI if lay == "bili" else "")
     want = f"\n\n剪輯師的要求：{say.strip()[:800]}"
     tx = "；".join(f"{a.split(':', 1)[1]}＝{b}".replace("\n", " ／ ") for a, b in (sp.get("texts") or {}).items())
     how = {**CC.best(), "tools": ("Read",), "system": SYSTEM, "cwd": d}
@@ -306,7 +328,7 @@ def revise(job_path, vid, say, prog=lambda f, m: None, alive=lambda: True):
     f = os.path.join(d, f"c{k}.html")
     with open(f, "w", encoding="utf-8") as fh:
         fh.write(B[0][2])
-    it = {"id": f"{rid}_{k}", "spec": {**sp, "html": os.path.relpath(f, work).replace("\\", "/"), "name": sp["name"], "why": say.strip()[:60]}}
+    it = {"id": f"{rid}_{k}", "spec": {**sp, "layout": lay, "html": os.path.relpath(f, work).replace("\\", "/"), "name": sp["name"] + (" B站" if to == "bili" and "B站" not in sp["name"] else ""), "why": "B 站版" if to == "bili" else say.strip()[:60]}}
     if not alive():
         return None
     prog(.6, "畫出來…")

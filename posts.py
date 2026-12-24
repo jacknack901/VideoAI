@@ -1,5 +1,5 @@
 """發佈文案：依各平台的規定寫標題、內文、標籤、章節。
-長片 → YouTube；短影音 → YouTube Shorts、Instagram、Facebook、TikTok。
+長片 → YouTube、B 站；短影音 → YouTube Shorts、Instagram、Facebook、TikTok、B 站。
 結果在 work\\post.json：{影片代號（main 或精華短片的 id）: {平台: {titles, pick, body, tags, keywords, chapters, warn}}}
 每次都要放的固定內容（賣場連結、頻道介紹）依品牌記在 config\\post.json。
 
@@ -8,6 +8,9 @@
 - Instagram（@creators 2025-12）：每篇最多 5 個標籤
 - Facebook 創作者部落格：不放連結、少用大寫、不超過 5 個標籤的說明表現最好；騙互動的寫法會降觸及
 - TikTok：App 內最多 5 個標籤（2025-08 起）
+- B 站（代號 bl，全部簡體）：標題 80 字、標籤 10 個、分區投稿後不能改（客服投稿常見問題）；簡介 250 字是開放平台的上限，網頁有時比較寬，照嚴的算。
+  社區公約：導流的連結、二維碼算違規推廣；第三方商業推廣要做商業聲明；標題跟內容嚴重不符會被限制。
+  「投幣、收藏、完播比較重要」「前 3 個標籤權重高」是創作者的整理，官方沒有公布比例
 """
 import json
 import os
@@ -24,21 +27,23 @@ PLAT = {
     "yts": {"n": "YouTube Shorts", "title": True, "tmax": 100, "tgood": 40, "bmax": 5000, "hmax": 15, "hgood": 3, "link": True, "url": "https://studio.youtube.com"},
     "ig": {"n": "Instagram", "title": False, "tmax": 60, "tgood": 30, "bmax": 2200, "hmax": 5, "hgood": 5, "link": True, "url": "https://www.instagram.com"},
     "fb": {"n": "Facebook", "title": False, "tmax": 60, "tgood": 30, "bmax": 2200, "hmax": 5, "hgood": 3, "link": False, "url": "https://www.facebook.com/reels/create"},
+    "bl": {"n": "B站", "title": True, "tmax": 80, "tgood": 28, "bmax": 250, "hmax": 10, "hgood": 10, "link": False, "url": "https://member.bilibili.com/platform/upload/video/frame"},
     "tt": {"n": "TikTok", "title": False, "tmax": 60, "tgood": 30, "bmax": 2200, "hmax": 5, "hgood": 4, "link": True, "url": "https://www.tiktok.com/tiktokstudio/upload"},
 }
-LONG, SHORT = ("yt",), ("yts", "ig", "fb", "tt")
+LONG, SHORT = ("yt", "bl"), ("yts", "ig", "fb", "tt", "bl")
 RULES = {
     "yt": "yt（YouTube 長片）：titles 每個 20～40 字，觀眾會搜尋的詞放最前面 15 字內，後半給想點進來的理由。body 前兩行是最重要的（搜尋結果和展開前只看得到這裡）：用完整句子講清楚影片內容，自然帶到主要關鍵字；空一行後用 3～6 個短段落或重點寫影片裡真的有的內容，最後一句問觀眾一個具體問題。不要寫時間碼，不要堆關鍵字。tags 3 個。keywords 是後台標籤欄，8～15 個，放作品名、商品名、常見的別名和錯字。chapters 3～10 個，用逐字稿的行號標出每個主題開始的地方，第一個一定是第 1 行，相隔至少 20 秒，名稱 12 字內、要讓人想點。",
     "yts": "yts（YouTube Shorts）：titles 每個 12～35 字，關鍵詞放前面，一眼看懂這支在講什麼。body 2～3 句，講清楚內容、帶到關鍵詞。tags 3 個。keywords 5～10 個。",
     "ig": "ig（Instagram Reels）：titles 是內文的第一句，15～30 字，沒展開只看得到這句，要讓人停下來。body 接在後面 2～5 行短句，用大家會搜尋的詞描述內容，最後問一個跟內容有關、好回答的問題。tags 3～5 個，要具體（作品名、商品類型、愛好圈），不要 #viral #fyp 這種。",
     "fb": "fb（Facebook Reels）：titles 是第一句，15～30 字。body 1～3 句，像在跟朋友講話，補充影片沒講清楚的背景，最後可以問一個開放的問題。不放任何連結。tags 0～3 個。",
     "tt": "tt（TikTok）：titles 是第一句，12～25 字，直接講主題，用觀眾會搜尋的說法。body 1～2 句。tags 3～5 個，具體的主題，不要 #fyp #foryou #熱門。",
+    "bl": "bl（B站，中國大陸）：這一份全部用簡體字和大陸的說法（影片→视频、公仔→手办、頻道→UP主），作品名、角色名用大陸通行的譯名，不要只是把別的平台轉成簡體，要重新寫給 B 站觀眾看。titles 每個 15～28 字，觀眾會搜尋的作品名或商品名放最前面，後半講清楚看完會得到什麼（結果、對比、實測、完整流程），可以有個人觀點，像 UP 主自己在講話；不能是標題黨，標題說的影片前 30 秒就要看得到。日圓、台幣要寫出幣別（日元、新台币），不然會被當成人民幣，數字不要換算。body 80～200 字：第一句講這支影片有什麼，再列 2～4 個影片裡真的有的重點，不放連結、帳號、聯絡方式、賣場名稱。tags 8～10 個，每個 10 字內，順序很重要：前 3 個放最精準的（作品名、商品名、內容類型），後面放大一點的圈子和同義詞，不要蹭無關的熱門詞。zone 是建議的分區，寫一個最接近的（例如 动画、游戏、知识、生活、科技数码、美食、时尚美妆、影视）。cmt 是置頂留言，1～3 句，補一個影片裡沒講完的細節，再問一個有人會想長篇回答的具體問題。不要用「最便宜」「全网第一」「国家级」「100%」這類絕對的廣告字眼，不要拿地區、國家做比較或開玩笑。",
 }
 PROMPT = """你是台灣的社群編輯，替下面這支影片寫發佈文案。寫完整、可以直接貼上的內容。
 
 寫法：
 - 只寫影片裡真的有的內容。價格、數量、名次照逐字稿，不能誇大、不能自己編。標題答應的東西，影片裡一定要看得到（標題不符會讓觀眾馬上離開，也違反平台規定）。
-- 台灣繁體中文，像真人講話。不要用「揭密」「震驚」「你絕對想不到」這種老套，不要整句驚嘆號，不要連續問句，表情符號全篇最多 1 個、不需要就不放。
+- 台灣繁體中文（只有 bl 用簡體），像真人講話。不要用「揭密」「震驚」「你絕對想不到」這種老套，不要整句驚嘆號，不要連續問句，表情符號全篇最多 1 個、不需要就不放。
 - 不能騙互動：不寫「留言 +1」「tag 朋友」「按讚分享才能」「看到最後有驚喜」這類的話，平台會降低觸及。
 - 不同平台要分開寫，不要複製同一段。
 - 同一個平台的 3 個 titles 要用不同角度（例如：數字或結果、疑問、觀點），第 1 個放你最推薦的。
@@ -54,7 +59,10 @@ PROMPT = """你是台灣的社群編輯，替下面這支影片寫發佈文案�
 
 只輸出一個 ```json 區塊，格式：
 {{{shape}}}"""
-SHAPE = {"yt": '"yt":{"titles":["","",""],"body":"","tags":[""],"keywords":[""],"chapters":[[1,"名稱"]]}', "yts": '"yts":{"titles":["","",""],"body":"","tags":[""],"keywords":[""]}'}
+SHAPE = {"bl": '"bl":{"titles":["","",""],"body":"","tags":[""],"zone":"","cmt":""}', "yt": '"yt":{"titles":["","",""],"body":"","tags":[""],"keywords":[""],"chapters":[[1,"名稱"]]}', "yts": '"yts":{"titles":["","",""],"body":"","tags":[""],"keywords":[""]}'}
+BAIT_SC = re.compile(r"(?:点赞|关注|转发|投币|三连|评论).{0,8}(?:才能|就能|就送|抽奖|领取|解锁)|看到最后有")
+LEAD = re.compile(r"https?://|www\.|[\w-]+\.(?:com|tw|cn|net|shop)\b|微信|vx|加群|群号|QQ|\bline\b|telegram|whats|蝦皮|虾皮|淘宝|闲鱼|私信(?:我|领)|扫码|二维码|電話|电话", re.I)
+ABS = re.compile(r"国家级|全网最|全网第一|史上最|最便宜|最低价|最好的|第一品牌|100[%％]|百分之百|绝对正品|顶级")
 BAIT = re.compile(r"留言\s*[「\"]?\s*[+＋]\s*1|留言.{0,4}(?:就送|領取|抽獎)|(?:tag|標記|標註)\s*(?:一個|你的|三個|\d個)?.{0,4}(?:朋友|好友)|(?:按讚|分享|追蹤|訂閱).{0,6}(?:才能|就能|就可以|即可|就送)|看到最後有", re.I)
 
 
@@ -135,16 +143,36 @@ def state(job_path):
     ctx = ST.context(job_path)
     data = ST._read(_p(ctx["work"]), {})
     for t in data.values():
-        if t.get("yt"):
-            t["yt"]["chap"] = chapters(ctx, t["yt"].get("chapters"))
-    return {"plats": PLAT, "targets": [{k: v for k, v in t.items() if k != "s"} for t in targets(ctx)], "data": data, "foot": foot(ctx["job"].get("brand")), "brand": ctx["job"].get("brand") or ""}
+        for p in ("yt", "bl"):
+            if t.get(p):                                         # B 站沒有自己的章節就沿用 YouTube 的，放在置頂留言
+                ch = t[p].get("chapters") or (t.get("yt") or {}).get("chapters")
+                t[p]["chap"] = [_sc(x) if p == "bl" else x for x in chapters(ctx, ch)]
+    return {"plats": PLAT, "targets": [{k: v for k, v in t.items() if k != "s"} for t in targets(ctx)], "data": data, "foot": foot(ctx["job"].get("brand")), "brand": ctx["job"].get("brand") or "", "ai": used_ai(ctx["work"])}
+
+
+def used_ai(work):
+    """影片裡有沒有 AI 產生的配音、畫面 → 投稿要不要勾聲明"""
+    out = []
+    if ST._read(os.path.join(work, "voice.json"), {}).get("patches"):
+        out.append("配音")
+    al = ST._read(os.path.join(work, "assets.json"), {})
+    ks = [m.get("key") for m in ST._read(os.path.join(work, "marks.json"), []) if m.get("kind") == "insert"]
+    ks += [p.get("key") for p in ST._read(os.path.join(work, "placements.json"), []) if p.get("source") != "removed"]
+    if any(os.path.basename((al.get(k) or {}).get("path") or "").startswith("AI_") for k in ks):
+        out.append("圖片或影片")
+    return out
+
+
+def _sc(t):
+    import cover
+    return cover.sc(t)
 
 
 def save(job_path, tid, plat, d):
     p = _p(os.path.join(os.path.dirname(os.path.abspath(job_path)), "work"))
     al = ST._read(p, {})
     cur = al.setdefault(tid, {}).setdefault(plat, {})
-    cur.update({k: d[k] for k in ("titles", "pick", "body", "tags", "keywords", "nochap") if k in d})
+    cur.update({k: d[k] for k in ("titles", "pick", "body", "tags", "keywords", "nochap", "zone", "cmt") if k in d})
     ST._write(p, al)
 
 
@@ -153,6 +181,8 @@ def tidy(plat, x, said, sents):
     """Claude 的回答 → 符合規定的內容。超過上限的直接改掉，拿不準的列在 warn"""
     P, warn = PLAT[plat], []
     s = lambda v: re.sub(r"[<>]", "", str(v or "")).strip()  # noqa: E731   YouTube 不收角括號
+    if plat == "bl":                                             # 保險：漏掉的繁體字一起換掉
+        x = {k: [_sc(str(i)) for i in v] if isinstance(v, list) and k != "chapters" else _sc(v) if isinstance(v, str) else v for k, v in x.items()}
     titles = [t for t in (re.sub(r"\s*#[^\s#，。！？、,!?]+", "", s(t)).replace("\n", " ") for t in x.get("titles") or []) if t]
     titles = [t if len(t) <= P["tmax"] else t[:P["tmax"]].rstrip("，、 ") for t in titles][:3]
     if not titles:
@@ -162,7 +192,7 @@ def tidy(plat, x, said, sents):
     if not P["link"]:
         body = re.sub(r"https?://\S+|www\.\S+", "", body).strip()
     clean = lambda al, n: list(dict.fromkeys(t for t in (re.sub(r"[\s#＃,，。.!！?？/&-]+", "", s(t)) for t in al or []) if t and not re.fullmatch(r"fyp|foryou|foryoupage|viral|熱門|推薦", t, re.I)))[:n]  # noqa: E731
-    tags = clean(x.get("tags"), min(P["hmax"], 5))
+    tags = clean(x.get("tags"), 10 if plat == "bl" else min(P["hmax"], 5))
     kw, n = [], 0
     for k in dict.fromkeys(re.sub(r"[,，<>#]", " ", s(k)).strip() for k in x.get("keywords") or []):
         if k and n + len(k) + 1 <= 480:                          # 後台標籤欄合計 500 字
@@ -174,7 +204,19 @@ def tidy(plat, x, said, sents):
         warn.append("這些數字影片裡沒聽到，發佈前確認一下：" + "、".join(miss[:6]))
     if BAIT.search(" ".join(titles) + body):
         warn.append("有像在騙互動的寫法，平台可能會降低觸及")
+    if plat == "bl":
+        cmt = re.sub(r"https?://\S+|www\.\S+", "", s(x.get("cmt"))).strip()[:500]
+        tags = [t for t in tags if len(t) <= 20]
+        a = " ".join(titles) + body + cmt
+        if len(body) > P["bmax"]:                                # 在句子結尾切
+            body = re.match(r".*[。！？\n]|.*", body[:P["bmax"]], re.S).group(0).strip()
+        for rx, m in ((LEAD, "有連結、帳號或賣場的字，B 站會當成導流：{}"), (ABS, "廣告法不能用的絕對字眼，建議換掉：{}"), (BAIT_SC, "像在騙互動的寫法：{}")):
+            hit = list(dict.fromkeys(h.group(0) for h in rx.finditer(a)))
+            if hit:
+                warn.append(m.format("、".join(hit[:4])))
     out = {"titles": titles, "pick": 0, "body": body, "tags": tags, "keywords": kw, "warn": warn, "time": time.strftime("%m-%d %H:%M")}
+    if plat == "bl":
+        out.update(cmt=cmt, zone=s(x.get("zone"))[:20])
     if plat == "yt":
         ch = []
         for c in x.get("chapters") or []:

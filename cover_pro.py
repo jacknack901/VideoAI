@@ -15,6 +15,7 @@ PAL = {"cream": ("米白", (243, 237, 224), (22, 22, 22), (218, 42, 28)), "yello
 DEF = {"depth": "yellow", "split": "yellow", "poster": "red", "bignum": "black", "tagp": "cream", "shelf": "blue", "headline": "red", "search": "cream",
        "prints": "green", "cinema": "black", "doc": "yellow", "note": "yellow", "inspect": "yellow"}
 FONTS = {"sans": "NotoSansTC-Black.otf", "serif": "NotoSerifTC-Black.ttf", "hand": "Iansui-Regular.ttf", "num": "Anton-Regular.ttf"}
+FONTS_SC = {"sans": "NotoSansSC-Black.ttf", "serif": "NotoSerifSC-Black.ttf", "hand": "MaShanZheng-Regular.ttf"}      # B 站封面：上面三種缺簡體字
 NEED_NUM = ("bignum", "tagp")
 NEED_PROD = ("poster", "tagp", "shelf", "inspect")
 MANY = {"shelf": 6, "prints": 3}                              # 需要比較多商品的版型
@@ -23,14 +24,15 @@ MANY = {"shelf": 6, "prints": 3}                              # 需要比較多�
 def fnt(kind, px):
     import cover
     from PIL import ImageFont
-    p = os.path.join(cover.BASE, "fonts", FONTS[kind])
+    p = os.path.join(cover.BASE, "fonts", (getattr(cover.LOC, "sc", 0) and FONTS_SC.get(kind)) or FONTS[kind])
     return ImageFont.truetype(p, int(px)) if os.path.exists(p) else cover.font(int(px))
 
 
 def T(text, px, col, kind="sans", max_w=None, track=0.0, max_h=None):
     """平塗的字，裁掉四周空白。track 是字距（字高的比例）"""
     from PIL import Image, ImageDraw
-    text = text or " "
+    import cover
+    text = cover.loc(text) or " "
     d0 = ImageDraw.Draw(Image.new("L", (1, 1)))
     while True:
         f = fnt(kind, px)
@@ -242,7 +244,8 @@ def t_poster(X):                                             # 單一底色，�
         hero = X.man(W * .5, H * .95) if X.long else X.man(W * .95, H * .56)
     if X.long:
         m = W * .04
-        t = X.title(H * .34, X.ink, "sans", W * .62, .12, "l", -.03, max_h=H * .66)
+        room = max(W * .34, W * .775 - hero.width / 2 - m) if hero and X.prods else W * .62      # 商品很寬時標題縮一點，不要疊在一起
+        t = X.title(H * .34, X.ink, "sans", min(W * .62, room), .12, "l", -.03, max_h=H * .66)
         X.put(t, m, H * .54, 0, .5)
         if X.top:
             X.put(T(X.top, H * .06, X.ink, "sans", W * .52), m, H * .10, 0, .5)
