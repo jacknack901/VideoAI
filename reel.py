@@ -285,7 +285,8 @@ def build(ctx, R, vids, songs, snds, W, H, gz=None):
         if not 1 <= a <= b <= n:
             bad.append(f"parts 的 {x} 不是有效的行號")
             continue
-        o0, o1 = max(0.0, L[a - 1]["o"] - .04), min(L[b - 1]["oe"] + .12, L[b]["o"] if b < n else ctx["total"])
+        o0, o1 = max(0.0, L[a - 1]["o"] - .04, L[a - 2]["oe"] + .01 if a > 1 and L[a - 2]["oe"] <= L[a - 1]["o"] + .005 else 0.0), min(      # 前一句緊接著的話不能多留，字幕會帶到前一句的尾字
+            L[b - 1]["oe"] + .12, L[b]["o"] if b < n else ctx["total"])
         if any(i in where for i in range(a, b + 1)):
             bad.append(f"第 {a}～{b} 行有重複用到，一行只能出現一次")
             continue
