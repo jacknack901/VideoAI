@@ -47,6 +47,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | dj.py | DJ 混音：study 抓拍子、重拍、調性、可重播的位置（記在 config\dj_index.json，改算法要把 VER 加 1），layout 排換歌點和變速，render 混成一條 work\mix\<代號>.m4a。預覽（/api/mix、/mixfile）和輸出（finish.py）都用這一條，代號由內容算出來，一樣就不重混 |
 | posts.py | 發佈文案：各平台的標題、內文、標籤、章節。字數和標籤上限在 PLAT，寫法在 RULES（平台改規定時改這裡）。結果在 work\post.json，固定內容在 config\post.json（依品牌）。介面在 ai.js 的 PO。B 站是 bl：全部簡體（cover.sc），標籤分開貼，cmt 是置頂留言（章節放這裡），zone 是建議分區，LEAD、ABS、BAIT_SC 是導流、絕對字眼、騙互動的檢查，畫面是 ai.js 的 poBili |
 | reel.py | 一鍵精華短影音：Claude 挑句子、排順序、設計每張畫面（HTML）→ look 量排版 → film 拍成透明動畫（只拍前 1.4 秒，之後停住）→ finish.py --short <id> --preview 出試片 → Claude 看試片再修 → 排進輸出。每支在 work\reels\<代號>，清單在 shorts.json（reel 是真，parts 是好幾段原片時間）。總長 58 秒內（YouTube 規定超過 1 分鐘又收到音樂版權聲明會被封鎖）。_gaze 找人沒看鏡頭的句子（work\reel_face.json），那些地方一定要蓋住。finish.py 看到 reel 就不用長片的字卡、素材、插入、片頭和結尾卡，layers 疊畫面，結尾引導是 _ins_cta.mp4 |
+| reel_edit.py、editor/reel.js | 精華短影音的編輯器（左邊「精華」→ 編輯），都在本機算，不用 AI。open_ 把 shorts.json 的 parts 攤成一句一句（cur 是現在用的範圍、words 是整句的字），save 存回 shorts.json 和 plan.json 並記 edited（第一次改之前的樣子在 orig.json），畫面等輸出時才拍（finish.py 呼叫 ready，拍過的不重拍），做好記 fresh。sync 把改過的結果換回行號和 trim，之後請 Claude 改才接得上。前端的畫面是 sandbox iframe，時間用動畫的 currentTime 控制；位置和大小寫在元素的 translate、scale。字幕改字只存在這支的 fix |
 | bili.py | 輸出 B 站版影片：finish.py --bili（--both 是原版做完接著做 B 站版），成品是 output\B站版_*.mp4，不動原版。begin() 把 cover.LOC.sc 設成 "c"，之後字卡、動畫都用簡體字型，只換字不換詞。帳號圖示、結尾卡、IG 圖片預設不放，選擇記在 config\bili.json（依品牌）。只在 B 站版剪掉的話記在 work\bili.json 的 skip（原片時間，輸出時加進 edl 的 cuts），ads 是 Claude 找到的導流段落（find）。動畫重做成簡體放在 work\motion\bili。新增會畫字的功能時，文字要過 cover.loc，字型要有簡體的 |
 | B 站封面 | layout 是 bili：cover.render 一次出 16:9 和 4:3（檔名多 _43，cover.pair43）。版型兩張各自排版，Claude 設計的是從中間裁，規則在 cover_ai 的 BILI、SAFE。畫的時候 cover.LOC.sc 是真，字型換成 cover_pro.FONTS_SC、eyes.FONT_SC（原本的粗明、饅頭黑、手寫都缺簡體字），版型裡寫死的字用 cover.loc 轉 |
 | color.py | 調色：風格在 LOOKS（一行一種）；PACK 是別人調好的色彩表，順序對應 fx\looks.bin，授權在 fx\LICENSES.txt（CC BY-SA 4.0，來源要留著），每種算成 33 格色彩表。預覽（/lut）和輸出（work\_look.cube）用同一份。suggest 看畫面推薦，fix 自動校正，都不用 AI。使用者的 .cube 在素材庫\LUT，代號 u:檔名 |
@@ -65,7 +66,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | vcut.py | 影片去背（key 綠幕純色、person 真人 RVM、object 和 anime ISNet）。用另一個程式跑，顯示卡版 onnxruntime 裝在 tools\ort_gpu，模型在 models\vcut。結果是透明 webm，在 work\asset_cut。讀素材檔案要先過 vcut.live()，去背過的會多 cutv。介面是 ai.js 的 vcRow、vcSet |
 | bgmskip.py | 背景音樂避開的地方。ranges 算成品時間的範圍（插入和蓋上去的影片有聲音、studio.json 的 bgm_mute），filt 給 ffmpeg，預覽是 ai.js 的 bsRanges、bsGate，要一起改。heard 量素材有沒有聲音，記在 work\bgm_skip.json。scan 用 fx\music.onnx（CED-tiny）找原片的音樂，只在使用者按按鈕時跑 |
 | quick.py | 讓剪輯器順的部分：狀態快取（cached）、去背圖小圖、超過 760p 影片的預覽小影片（work\asset_pv，網址加 pv=1）。輸出一律用原檔。每個請求都會跑到的地方不要直接查硬碟或 AI 狀態 |
-| editor/ui.css、ui.js | 介面的統一樣式和骨架，最後載入。顏色、按鈕、間距的規則寫在 ui.css 開頭，新功能要照著用，不要另外寫顏色。左邊 7 組和每組的切換在 ui.js 的 GROUPS，新分頁加進適合的組，不要再加到最外層 |
+| editor/ui.css、ui.js | 介面的統一樣式和骨架，最後載入。顏色、按鈕、間距的規則寫在 ui.css 開頭，新功能要照著用，不要另外寫顏色。左邊 8 組和每組的切換在 ui.js 的 GROUPS，新分頁加進適合的組，不要再加到最外層 |
 | editor/ai.js | 上面這些功能的介面（素材的 AI 產生、動畫、配音、AI 作曲），在 index.html 之後載入 |
 
 ## 遠端連線（remote.py、editor/remote.js）

@@ -456,7 +456,7 @@
   .acard .bin { display:flex; gap:4px; flex-wrap:wrap; } .acard .bin button { height:26px; padding:0 8px; font-size:12px; }
   .sgd2 { margin-top:18px; } .sgd2 > summary { font-size:14px; color:var(--text); font-weight:700; margin-bottom:8px; }
   #studioPane > * { display:none; } #stJob { margin:0 !important; }
-  #studioPane[data-sec=ai] > [data-sec~=ai], #studioPane[data-sec=music] > [data-sec~=music], #studioPane[data-sec=look] > [data-sec~=look], #studioPane[data-sec=short] > [data-sec~=short], #studioPane[data-sec=check] > [data-sec~=check] { display:block; }
+  #studioPane[data-sec=ai] > [data-sec~=ai], #studioPane[data-sec=music] > [data-sec~=music], #studioPane[data-sec=look] > [data-sec~=look], #studioPane[data-sec=reel] > [data-sec~=reel], #studioPane[data-sec=short] > [data-sec~=short], #studioPane[data-sec=check] > [data-sec~=check] { display:block; }
   #studioPane[data-sec=ai] > .askbar, #studioPane[data-sec=ai] > .askex { display:flex; }
   .stsec { margin-top:0; margin-bottom:22px; } .clops { columns:1; } .strow { grid-template-columns:1fr; gap:6px; }
   .ditem { grid-template-columns:20px 40px minmax(0,1fr) auto; } .ditem > img { display:none; }
@@ -2737,7 +2737,7 @@ function renderStudio() {
   <div class="askex" data-sec="ai">${['看完整支，幫我把最弱的地方改好', '這裡設計一個有質感的動畫', '開頭不夠抓人，幫我改', '你覺得這支片哪裡不好'].map(x => `<button data-ex="${x}">${x}</button>`).join('')}</div>
   <div id="askOut" data-sec="ai"></div>
   <div class="clbox" id="clBox" data-sec="ai"></div>
-  <div id="stJob" data-sec="ai short check" style="color:var(--accent);font-size:13px;margin-top:8px;min-height:20px">${busy ? esc2(j.msg) + ' ' + j.pct + '%' : ''}</div>
+  <div id="stJob" data-sec="ai reel short check" style="color:var(--accent);font-size:13px;margin-top:8px;min-height:20px">${busy ? esc2(j.msg) + ' ' + j.pct + '%' : ''}</div>
 
   <div class="stsec locai" data-sec="ai"><h3>AI 找重點 <button data-run="direct" ${busy ? 'disabled' : ''}>${D ? '重新建議' : '幫我找重點'}</button></h3>
     <p>讀完整篇字幕，建議哪裡放大字卡、配什麼音效。勾選後按採用才會放進影片。${ST.ai ? '' : '（還沒登入 Claude，目前只用規則找）'}</p>
@@ -2759,16 +2759,15 @@ function renderStudio() {
     ${S.bgm && !S.bgm_segs.length ? `<div class="strow"><span>配樂音量</span>${opts('bgm_vol', O.bgm_vols)}</div>` : ''}
     <div class="strow"><span>人聲處理</span>${opts('voice', O.voices)}</div></div>
 
-  <div class="stsec" data-sec="short"><h3>一鍵精華短影音</h3>
-    <p>Claude 看完整支影片，挑重點重新剪成 60 秒內：開頭抓人、商品和價格做成整頁畫面、直式滿版沒有黑邊，最後引導去 YouTube 看完整版。做好會自己看試片再修，大約 10～15 分鐘。</p>
+  <div class="stsec" data-sec="reel"><h3>一鍵精華短影音</h3>
+    <p>Claude 看完整支影片，挑重點重新剪成 60 秒內：開頭抓人、商品和價格做成整頁畫面、直式滿版沒有黑邊，最後引導去 YouTube 看完整版。做好會自己看試片再修，大約 10～15 分鐘。做好之後按「編輯」可以自己改，不花用量。</p>
     <textarea id="rlSay" rows="2" placeholder="想強調什麼可以寫在這裡，不寫就讓 Claude 決定">${esc2(rlSay)}</textarea>
     <div class="cr"><button class="primary" id="rlGo">${RL.length ? '再剪一支不同角度的' : '剪一支精華'}</button><div class="pills2" id="rlW" style="margin:0"><button data-rw="" class="${rlWide ? '' : 'on'}">直式滿版 9:16</button><button data-rw="1" class="${rlWide ? 'on' : ''}">橫式 16:9</button></div>${RL.some(x => x.file) ? '<button id="shOpen2">打開資料夾</button>' : ''}</div>
     ${RL.length ? `<div class="rlgrid">${RL.map(x => { const q = ST.queue.indexOf(x.id), f = ST.failed[x.id]; return `<div class="shc" data-sh="${x.id}">
       ${x.file && q < 0 ? `<video controls preload="metadata" src="/shortfile?id=${x.id}&v=${encodeURIComponent(x.done || '')}"></video>` : `<div class="rlwait">${q === 0 ? '輸出中…' : q > 0 ? '排隊中' : f ? '輸出沒有成功' : '還沒輸出'}</div>`}
-      <b>${esc2(x.title)}</b><small>${Math.round(x.dur)} 秒。${esc2(x.why)}</small>
+      <b>${esc2(x.title)}</b><small>${Math.round(x.dur)} 秒。${esc2(x.why)}</small>${x.edited && !x.fresh && x.file ? '<small style="color:var(--warnc)">改過之後還沒重新輸出，上面是舊的</small>' : ''}
       ${f ? `<small style="color:var(--del)">${esc2(f.trim().split('\n').pop())}</small>` : ''}${x.qc && x.qc.length ? `<small style="color:#ffb84d"><i class="wd"></i>${esc2(x.qc.join('、'))}</small>` : ''}
-      <textarea rows="2" data-rlt placeholder="哪裡想改？例如：開頭更快、第二名放大一點"></textarea>
-      <div class="cr"><button data-rle>請 Claude 改</button><button data-shpost>寫文案</button>${q < 0 ? `<button data-shr>${x.file ? '重新輸出' : '輸出'}</button><button data-rld title="從清單拿掉，輸出好的影片會留在資料夾">拿掉</button>` : ''}</div></div>`; }).join('')}</div>` : ''}</div>
+      <div class="cr">${q < 0 ? '<button class="primary" data-red>編輯</button>' : ''}<button data-shpost>寫文案</button>${q < 0 ? `<button data-shr>${x.edited && !x.fresh ? '輸出改好的' : x.file ? '重新輸出' : '輸出'}</button><button data-rld title="從清單拿掉，輸出好的影片會留在資料夾">拿掉</button>` : ''}</div></div>`; }).join('')}</div>` : ''}</div>
   <div class="stsec" data-sec="short"><h3>自動挑精華 <button data-run="shorts" ${busy ? 'disabled' : ''}>${H ? '重新找' : '找精華'}</button>${H && H.items.length ? '<button id="shAll">全部輸出</button><button id="shOpen">打開資料夾</button>' : ''}</h3>
     <p>從這支影片挑出最適合單獨發的片段，自動裁成直式、跟著臉走，字幕和標題都會放好。</p>
     ${H ? `<div class="shgrid">${H.items.map(x => { const q = ST.queue.indexOf(x.id), f = ST.failed[x.id]; return `<div class="shc" data-sh="${x.id}">
@@ -2810,7 +2809,7 @@ function bindStudio() {
     else if (b = q('#shAll')) renderShorts(ST.shorts.items.filter(x => !x.reel).map(x => x.id));
     else if (b = q('#rlGo')) { runClaude('reel', JSON.stringify({ say: $('#rlSay').value, wide: rlWide })); }
     else if (b = q('[data-rw]')) { rlSay = $('#rlSay').value; rlWide = !!b.dataset.rw; renderStudio(); }
-    else if (b = q('[data-rle]')) { const c = b.closest('[data-sh]'), t = c.querySelector('[data-rlt]').value.trim(); if (!t) return toast('先寫想改哪裡'); runClaude('reel', JSON.stringify({ id: c.dataset.sh, say: t })); }
+    else if (b = q('[data-red]')) reOpen(b.closest('[data-sh]').dataset.sh);
     else if (b = q('[data-rld]')) { if (!confirm('從清單拿掉這支？輸出好的影片會留在資料夾。')) return; await post2('/api/reel_del', { id: b.closest('[data-sh]').dataset.sh }); ST = await jget('/api/studio'); renderStudio(); }
     else if (b = q('#shOpen2')) post2('/api/open_output', { what: 'shorts' });
     else if (b = q('#shOpen')) post2('/api/open_output', { what: 'shorts' });
@@ -2919,7 +2918,7 @@ async function runClaude(task, say) {
     $('#clwS').textContent = `${Math.round((Date.now() - t0) / 1000)} 秒，長影片會久一點`; await new Promise(q => setTimeout(q, 800)); if (off) return;
     let j; try { j = await jget('/api/claude_job'); } catch (e) { continue; } if (j.running) { $('#clwT').textContent = j.msg || `Claude 正在${nm}`; continue; }
     $('#clwX').onclick = null; let err = j.error;
-    if (!err && task === 'reel') { W.style.display = 'none'; rlSay = ''; ST = await jget('/api/studio'); openTab('short'); renderStudio(); pollStudio(); toast('剪好了，正在輸出，可以繼續做別的'); return; }
+    if (!err && task === 'reel') { W.style.display = 'none'; rlSay = ''; ST = await jget('/api/studio'); openTab('reel'); renderStudio(); pollStudio(); toast('剪好了，正在輸出。想自己改就等輸出完按「編輯」'); return; }
     if (!err && task === 'bili') { W.style.display = 'none'; exVer = exVer === 'finish' ? 'finish_bili' : exVer; $('#bExport').click(); toast(j.n ? `找到 ${j.n} 段，勾起來就會剪掉` : '沒有找到導流的段落'); return; }
     if (!err && /^cover/.test(task)) { W.style.display = 'none'; cvSel = j.first; await loadCovers(); toast(task === 'cover' ? `設計好 ${j.n} 張` : '改好了，原本那張還在'); return; }
     if (!err && task === 'ask') {
@@ -2971,7 +2970,7 @@ $('#tStudio').onclick = async () => { showTab('studio'); SCN = null; await loadS
 const IC = {
   caps: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 11h5M15 11h2M7 15h2M12 15h5"/>', assets: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 18l5-4 4 3 3-3 4 3"/>',
   text: '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>', sfx: '<path d="M4 10v4h3l5 4V6L7 10z"/><path d="M16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/>', music: '<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
-  look: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M12 7h7M12 12h8.5M12 17h7"/>', ai: '<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>', short: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 9.5l3.5 2.5-3.5 2.5z"/>',
+  look: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M12 7h7M12 12h8.5M12 17h7"/>', ai: '<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>', reel: '<path d="M13 3L6 13h5l-1 8 8-11h-5.5z"/>', short: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 9.5l3.5 2.5-3.5 2.5z"/>',
   cover: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8.5 9.5h7M12 9.5v6"/>', check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
   undo: '<path d="M8 5L4 9l4 4"/><path d="M4 9h10a6 6 0 010 12h-3"/>', redo: '<path d="M16 5l4 4-4 4"/><path d="M20 9H10a6 6 0 000 12h3"/>', more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   prev: '<path d="M18 6l-8 6 8 6zM6 6v12"/>', next: '<path d="M6 6l8 6-8 6zM18 6v12"/>', blade: '<path d="M12 3v18M8 7H3v10h5M16 7h5v10h-5"/>', triml: '<path d="M10 4v16M14 7h7v10h-7"/><path d="M3 9l4 6M7 9l-4 6"/>', trimr: '<path d="M14 4v16M10 7H3v10h7"/><path d="M17 9l4 6M21 9l-4 6"/>',
@@ -2983,7 +2982,7 @@ document.head.insertAdjacentHTML('beforeend', '<style>svg{stroke:currentColor;fi
 const RAIL = [['caps', '字幕'], ['assets', '素材'], ['text', '字卡'], ['sfx', '音效'], ['music', '音樂'], ['look', '風格'], ['ai', 'AI'], ['short', '短片'], ['cover', '封面'], ['check', '檢查']];
 $('#rail').innerHTML = RAIL.map(([k, n], i) => `<button data-t="${k}" title="${n}（${(i + 1) % 10}）">${ic(k)}${n}</button>`).join('');
 let CUR = 'caps', CAPMODE = 'text', HOT = 'tl';
-const STU = { ai: 'AI 製作', music: '音樂與人聲', look: '畫面風格', short: '精華短片', check: '檢查' };
+const STU = { ai: 'AI 製作', music: '音樂與人聲', look: '畫面風格', reel: '精華短影音', short: '挑片段', check: '檢查' };
 function openTab(t) {
   CUR = t; closeQp();
   document.querySelectorAll('#rail button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
@@ -3624,6 +3623,7 @@ load().then(() => { loadStudio(); loadNotes(); loadMarks(); loadSubs(); loadBran
 <script src="/fx.js"></script>
 <script src="/sakuga.js"></script>
 <script src="/fixed.js"></script>
+<script src="/reel.js"></script>
 <script src="/ui.js" onerror="document.getElementById('updBar').style.display='flex'"></script>
 </body>
 </html>

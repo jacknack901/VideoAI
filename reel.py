@@ -265,7 +265,7 @@ def _parse(text, old=None):
     c = re.search(r"```css\s*(.*?)```", text, re.S)
     hs = dict((old or {}).get("html") or {})
     hs.update({n.strip(): b.strip() for n, b in re.findall(r"```html[ \t]+([\w\-]+)[^\n]*\n(.*?)```", text, re.S)})
-    return {"plan": p, "css": c.group(1) if c else (old or {}).get("css", ""), "html": hs}
+    return {**({"trim": old["trim"]} if old and old.get("trim") else {}), "plan": p, "css": c.group(1) if c else (old or {}).get("css", ""), "html": hs}
 
 
 def _num(x):
@@ -302,6 +302,14 @@ def build(ctx, R, vids, songs, snds, W, H, gz=None):
         o1 = o0 + sum(e - s for _, s, e in r)
         for i in range(a, b + 1):
             where[i] = (at + max(0.0, L[i - 1]["o"] - o0), at + min(L[i - 1]["oe"], o1) - o0)
+        tr = {i: R["trim"][str(i)] for i in range(a, b + 1) if str(i) in (R.get("trim") or {})}
+        if tr:                                                   # 使用者在編輯器刪過字的句子（reel_edit.sync）
+            r, k = [], at
+            for i in range(a, b + 1):
+                q = tr.get(i) or bili._src(ctx["spans"], max(o0, L[i - 1]["o"] - .04), o1 if i == b else max(L[i - 1]["oe"], L[i]["o"] - .04))
+                where[i] = (k, k + sum(e - s for _, s, e in q))
+                k = where[i][1]
+                r += [list(x) for x in q]
         parts += r
         at += sum(e - s for _, s, e in r)
     if at + CTA > MAX:
@@ -338,6 +346,8 @@ def build(ctx, R, vids, songs, snds, W, H, gz=None):
     gs = [g for g in gs if g["e"] - g["s"] > .3]
     for g in gs:
         g["e"] = min(g["e"], at)
+    if gs and at - gs[-1]["e"] < .35:                             # 最後一張接到結尾引導，中間不要閃回人
+        gs[-1]["e"] = round(at, 3)
     if "cta" not in R["html"]:
         bad.append("少了結尾引導（```html cta）")
     cl = []
@@ -462,7 +472,7 @@ def _save(ctx, rid, R, parts, gs, cl, bgm, cta, vo, wide, say_, snds, W):
     nos = [i for a in p["parts"] if isinstance(a, list) and len(a) > 1 for i in range(max(1, _num(a[0])), min(len(L), _num(a[1])) + 1)]
     _put(ctx["work"], {"id": rid, "reel": True, "title": str(p.get("title") or "精華")[:20], "why": str(p.get("why") or "")[:80], "score": 10, "dur": round(sec + CTA, 1), "o": L[nos[0] - 1]["o"] if nos else 0,
                        "c0": c, "s0": t, "c1": parts[-1][0], "e1": parts[-1][2], "parts": parts, "text": " ".join(L[i - 1]["text"] for i in nos)[:600], "frame": "face", "show_title": False, "wide": wide,
-                       "gfx": [{"s": g["s"], "e": g["e"], "file": g["file"], "full": g["full"]} for g in gs], "clips": cl, "sfx": snd, "bgm": bgm, "cta": _mux(cta, vo, snd_cta, rdir(ctx["work"], rid)), "cw": W, "ask": say_})
+                       "gfx": [{k: g[k] for k in ("name", "s", "e", "file", "full", "snd")} for g in gs], "clips": cl, "sfx": snd, "bgm": bgm, "cta": _mux(cta, vo, snd_cta, rdir(ctx["work"], rid)), "cw": W, "ask": say_})
 
 
 def _shots(work, rid, d, gs, total, tall):
@@ -541,6 +551,8 @@ def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lam
         old = ST._read(os.path.join(rdir(work, rid), "plan.json"), None)
         if not it or not old:
             raise RuntimeError("找不到這支精華，請重新剪一支")
+        import reel_edit
+        old = reel_edit.sync(ctx, it, old)                        # 手動改過、或長片後來又剪過，行號都會不一樣
         wide = bool(it.get("wide"))
     new = "r" + format(int(time.time() * 10), "x")[-8:]
     d = rdir(work, new)

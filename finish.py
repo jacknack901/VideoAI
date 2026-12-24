@@ -457,7 +457,7 @@ def main(bl=False):
         short_at = ST.out_time(full_spans, spans[0][0], spans[0][1]) or 0.0
     studio = ST.settings(work)
     if reel:
-        studio = {**studio, "bgm": reel.get("bgm") or "", "bgm_segs": [], "bgm_vol": "mid" if studio["bgm_vol"] == "low" else studio["bgm_vol"], "punch": "strong"}
+        studio = {**studio, "bgm": reel.get("bgm") or "", "bgm_segs": [], "bgm_vol": reel.get("bgm_vol") or ("mid" if studio["bgm_vol"] == "low" else studio["bgm_vol"]), "punch": "strong"}
         if preview:
             studio["beauty"] = {}
 
@@ -467,6 +467,9 @@ def main(bl=False):
     short_side = 1080 if preview else want
     W, H = (short_side, short_side * 16 // 9) if vertical else (short_side * 16 // 9, short_side)
     fps = 30 if preview else want_fps
+    if reel and not preview:                                  # 在編輯器改過的畫面，這時候才拍
+        import reel_edit
+        reel = short = reel_edit.ready(work, reel, short_side / 1080, lambda m: print("  " + m, flush=True))
     bfps = min(clips[0]["fps"] or fps, fps)                  # 原片格數比成品多時，一開始就切成成品的格數，不用白算一倍
     long_ = sum(e - s for _, s, e in spans)
     free = shutil.disk_usage(proj).free / 1e9
@@ -660,6 +663,8 @@ def main(bl=False):
             except Exception:  # noqa: BLE001
                 pass
             ch = SB.apply_overrides(SB.chunks(ph2, job, (SB.style_for(kind) or {}).get("max_chars_per_line", 16), spans, None if reframe else SB.breaks(work)), work)
+            for x in ch if reel and reel.get("fix") else ():    # 只改這支精華的字幕
+                x["text"] = reel["fix"].get(x["text"], x["text"])
             n_sub = SB.write_ass(ch, spans, kind, os.path.join(work, "_subs.ass"), out_time, *((bili.zh, bili.FAMILY) if bl else ()))
             os.makedirs(os.path.join(work, "_fonts"), exist_ok=True)
             sf = bili.FONT if bl else "MantouSans-Regular.ttf"
@@ -898,6 +903,8 @@ def main(bl=False):
             for x in sj.get("items", []):
                 if x["id"] == short["id"]:
                     x["file"], x["qc"], x["done"] = os.path.relpath(out, proj), [i["msg"] for i in q["items"] if not i["ok"]], time.strftime("%m-%d %H:%M")
+                    if reel:
+                        x["fresh"] = True                       # 成品是最新改過的樣子
             ST._write(os.path.join(work, "shorts.json"), sj)
     except Exception as e:  # noqa: BLE001
         print("  成品檢查略過：", e, flush=True)

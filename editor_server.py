@@ -781,7 +781,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b)
         elif path == "/api/presence":
             self._json({"proj": os.path.basename(PROJ)})
-        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/fixed.js", "/ui.css"):
+        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/fixed.js", "/reel.js", "/ui.css"):
             b = open(os.path.join(BASE, "editor", path[1:]), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", ("text/css" if path.endswith(".css") else "text/javascript") + "; charset=utf-8")
@@ -876,8 +876,9 @@ class H(http.server.BaseHTTPRequestHandler):
         elif path == "/api/card_styles":
             self._json(fresh("finish").MARK_STYLES)
         elif path.startswith("/font/"):
-            fp = os.path.join(BASE, "fonts", "MantouSans-Regular.ttf")
-            self._file(fp, "font/ttf")
+            f = path[6:]
+            f = f if re.fullmatch(r"[\w\-]+\.(ttf|otf)", f) and os.path.isfile(os.path.join(BASE, "fonts", f)) else "MantouSans-Regular.ttf"
+            self._file(os.path.join(BASE, "fonts", f), "font/ttf", 86400)
         elif path == "/api/suggestions":
             reload_proofread()
             import importlib
@@ -1085,6 +1086,19 @@ class H(http.server.BaseHTTPRequestHandler):
             if not os.path.isfile(fp):
                 return self.send_error(404)
             self._file(fp, "video/mp4")
+        elif path.startswith("/reelpic/"):                       # /reelpic/<代號>/pic/<檔名>
+            root = os.path.realpath(os.path.join(WORK, "reels"))
+            fp = os.path.realpath(os.path.join(root, urllib.parse.unquote(path[9:])))
+            if not fp.startswith(root + os.sep) or not fp.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) or not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, mimetypes.guess_type(fp)[0] or "image/jpeg", 600)
+        elif path == "/reelclip":
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            i = q.get("id", [""])[0]
+            x = fresh("studio")._read(os.path.join(WORK, "reels", i, "plan.json"), {}).get("vids", {}).get(q.get("v", [""])[0]) if re.fullmatch(r"r[0-9a-f]+", i) else None
+            if not x or not os.path.isfile(x[0]):
+                return self.send_error(404)
+            self._file(x[0], mimetypes.guess_type(x[0])[0] or "video/mp4")
         elif path == "/api/ai":
             self._json({"tools": AT.status(), "gallery": AG.gallery(), "jobs": AG.jobs(), "anim": HY.catalog(), "vert": AG.vertical(), "patches": AG.voice_data()["patches"],
                         "sizes": {k: x[0] for k, x in AT.SIZES.items()}, "styles": {k: x[0] for k, x in AT.IMG_STYLE.items()}, "moods": list(AT.MOODS)})
@@ -1219,6 +1233,16 @@ class H(http.server.BaseHTTPRequestHandler):
                     f.write(chunk)
                     left -= len(chunk)
             return self._json({"file": "files/" + fn, "name": name})
+        if path == "/api/reel_pic":                              # 精華編輯器：從電腦選一張圖換上去
+            i = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("id", [""])[0]
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 20 < n < 40_000_000:
+                self.close_connection = True
+                return self._json({"error": "圖片是空的，或超過 40 MB"})
+            try:
+                return self._json({"name": fresh("reel_edit").add_pic(JOB, i, self.rfile.read(n))})
+            except (RuntimeError, OSError, ValueError) as e:
+                return self._json({"error": f"這張圖打不開：{e}"})
         if path == "/api/asset_upload":
             n = int(self.headers.get("Content-Length") or 0)
             name = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", [""])[0]
@@ -1690,6 +1714,18 @@ class H(http.server.BaseHTTPRequestHandler):
                 ST._write(sp, {**sj, "items": [x for x in sj["items"] if x["id"] != i]})
                 shutil.rmtree(os.path.join(WORK, "reels", i), ignore_errors=True)
             return self._json({"ok": True})
+        if path in ("/api/reel_open", "/api/reel_calc", "/api/reel_save", "/api/reel_orig"):      # 精華短影音的編輯器
+            RE, i = fresh("reel_edit"), str(body.get("id") or "")
+            try:
+                if path == "/api/reel_open":
+                    return self._json(RE.open_(JOB, i))
+                if path == "/api/reel_calc":
+                    return self._json(RE.calc(JOB, bool(body.get("wide")), body.get("parts"), body.get("fix")))
+                if i in PIPE["queue"]:
+                    return self._json({"error": "這支正在輸出，等它完成再存"})
+                return self._json(RE.orig(JOB, i) if path == "/api/reel_orig" else RE.save(JOB, i, body))
+            except (RuntimeError, ValueError, KeyError, OSError) as e:
+                return self._json({"error": f"沒有成功：{e}"})
         if path == "/api/short_render":
             p = render_proc["p"]
             if not PIPE["queue"] and p and p.poll() is None:
