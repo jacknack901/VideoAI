@@ -9,6 +9,7 @@ __pycache__/
 install_*.txt
 uploads/
 config/remote.json
+config/taste.json
 remote_check.txt
 config/settings.json
 config/ai_tools.json

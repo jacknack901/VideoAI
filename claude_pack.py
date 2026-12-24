@@ -319,6 +319,9 @@ def export(job_path, task="full", say="", sounds=None):
           "ncard": max(4, min(25, round(mins * (5 if short else 1.8)))), "nmot": max(2, min(10, round(mins * .8))), "nq": max(5, min(30, round(mins * (7 if short else 1.8)))), "anims": anim_list() if "pick" in secs else "",
           "stys": " ".join(STY), "sfxs": snd_text(snd_list(work, sounds or [])) if "pick" in secs else "", "looks": " ".join(LOOK), "moods": " ".join(ST.MOODS)}
     rule = HEAD + "\n" + "\n".join(RULE[x].format(**kv) for x in secs)
+    if task == "pick":
+        import taste
+        rule += taste.text(job.get("brand"))
     if task == "ask":
         rule = rule.replace(HEAD, HEAD_ASK, 1) + "\n所有動畫（A 的第三欄可以用這些代號，欄位照順序，最後可加 @位置 秒數 音效）：" + anim_list() + "\n\n設定（J）：" + set_text(work)
     al, tl = [a for a in assets(work) if not re.match(r"[0-9a-f]{8}-[0-9a-f]{4}-", a.get("user_title") or a.get("title") or a["file"])], on_timeline(work, ph) if task in ("ask", "pick") else []

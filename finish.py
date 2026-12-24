@@ -448,6 +448,9 @@ def main(bl=False):
         print("沒有東西可以輸出：所有句子都被刪掉了。", flush=True)
         sys.exit(1)
     full_spans, short_at = spans, 0.0
+    if reel:
+        import reel as RL_
+        reel = short = RL_.tidy_item(work, reel, phrases)
     if short:
         spans = ST.slice_spans(spans, short)
         if not spans:
@@ -547,7 +550,10 @@ def main(bl=False):
     print(f"  素材：{len(layers)} 個" + ("（子母畫面 {} / 全螢幕 {}）".format(
         sum(x[4] != "full" for x in layers), sum(x[4] == "full" for x in layers)) if layers else "（素材分頁沒有放任何素材）"), flush=True)
     if reframe:
-        xs = ST.face_x(work, clips, spans) if short.get("frame") != "blur" else []
+        if reel:
+            xs = RL_.framing(spans, reel["gfx"], reel.get("clips") or [], RL_.track(work, clips, spans))[0]
+        else:
+            xs = ST.face_x(work, clips, spans) if short.get("frame") != "blur" else []
         fc.append(ST.reframe_filter(short, spans, xs, W, H, clips[0]["w"] / clips[0]["h"], fps).replace("[IN]", f"[{b}:v]settb=1/90000,setpts=N/{bfps}/TB,").replace("[OUT]", "[rfout]"))
         chain = "[rfout]null"
         layers = [(*l_[:6], None, {k: v for k, v in l_[7].items() if k not in ("x", "y", "w")}) for l_ in layers]   # 橫式的位置不適合直式 → 用直式預設
@@ -557,7 +563,7 @@ def main(bl=False):
         color.write_cube(os.path.join(work, "_look.cube"), studio["look"], studio["adj"])
         chain += "," + color.lut_filter("_look.cube")           # ffmpeg 在 work 裡執行，用檔名就好，不怕路徑有特殊字
         print(f"  調色：{ST.LOOKS.get(studio['look'], (studio['look'][2:],))[0]}" + ("" if studio["adj"]["amt"] == 100 else f" {studio['adj']['amt']}%") + ("，加上微調" if any(v for k, v in studio["adj"].items() if k != "amt") else ""), flush=True)
-    pz = ST.punch_expr(spans, studio["punch"])
+    pz = ST.punch_expr(spans, studio["punch"], fps=bfps, only=RL_.framing(spans, reel["gfx"], reel.get("clips") or [], [])[1] if reel else None)
     if pz:
         zw, zh = int(W * pz[0] / 2) * 2, int(H * pz[0] / 2) * 2
         fc.append(chain + "[pz0]")

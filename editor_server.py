@@ -457,7 +457,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "claude_call.py", "agent.py", "taste.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -579,6 +579,12 @@ def run_claude(jid, task, say, at=None):
     try:
         if task == "ask":                                       # 照你說的改：看畫面 → 改 → 自己檢查。這裡直接套用，畫面重新載入就好
             r = fresh("edit_ai").run(JOB, f"http://127.0.0.1:{port}/", say, sound_library(), at, msg, alive, refresh_subtitles_soon)
+            if alive():
+                CLJ.update(running=False, task=task, **(r or {}))
+            return
+        if task in ("rough", "first", "card", "full"):          # 粗剪、字卡、全部一次做：也讓 Claude 自己做、自己看、自己改
+            E = fresh("edit_ai")
+            r = E.run(JOB, f"http://127.0.0.1:{port}/", E.JOBS[task], sound_library(), None, msg, alive, refresh_subtitles_soon, name=fresh("claude_pack").TASKS[task][0])
             if alive():
                 CLJ.update(running=False, task=task, **(r or {}))
             return
@@ -1714,6 +1720,11 @@ class H(http.server.BaseHTTPRequestHandler):
                 ST._write(sp, {**sj, "items": [x for x in sj["items"] if x["id"] != i]})
                 shutil.rmtree(os.path.join(WORK, "reels", i), ignore_errors=True)
             return self._json({"ok": True})
+        if path == "/api/taste":                                # Claude 記得的喜好：看、改
+            T, b = fresh("taste"), json.load(open(JOB, encoding="utf-8")).get("brand")
+            if isinstance(body.get("all"), list):
+                T.put(b, body["all"], body.get("brand"))
+            return self._json({**T.get(b), "name": b})
         if path in ("/api/reel_open", "/api/reel_calc", "/api/reel_save", "/api/reel_orig"):      # 精華短影音的編輯器
             RE, i = fresh("reel_edit"), str(body.get("id") or "")
             try:

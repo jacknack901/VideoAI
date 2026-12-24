@@ -33,7 +33,7 @@ function reCalcParts() {
   RE.total = at; let q = 0; RE.at = RE.parts.map(([, a, b]) => { const r = q; q += b - a; return r; });
 }
 const reSent = t => RE.sents.find(s => t < s.e - .001) || RE.sents[RE.sents.length - 1];
-function reBind(g) { const a = reSent(g.s), b = RE.sents.find(s => g.e <= s.e + .03) || RE.sents[RE.sents.length - 1]; return { ...g, a: { id: a.id, off: g.s - a.s }, b: { id: b.id, off: Math.min(b.e, g.e) - b.s, end: b.e - g.e < .15 }, cov: RE.sents.filter(s => s.e > g.s + .05 && s.s < g.e - .05).map(s => s.id) }; }
+function reBind(g) { const a = reSent(g.s), b = RE.sents.find(s => g.e <= s.e + .03) || RE.sents[RE.sents.length - 1]; return { ...g, a: { id: a.id, off: g.s - a.s }, b: { id: b.id, off: Math.min(b.e, g.e) - b.s, end: b.e - g.e < .35 }, cov: RE.sents.filter(s => s.e > g.s + .05 && s.s < g.e - .05).map(s => s.id) }; }
 function reLayout() {
   reCalcParts(); const by = Object.fromEntries(RE.sents.map(s => [s.id, s])), put = g => {
     const cv = g.cov.map(i => by[i]).filter(Boolean); if (!cv.length) { g.gone = true; return; } g.gone = false; let a = by[g.a.id], b = by[g.b.id];
@@ -80,13 +80,25 @@ function reTick(now) {
 }
 function reDraw() {
   if (!RE) return; const t = RE.t, g = reNow(), a = reV[RE.act]; reV[1 - RE.act].style.opacity = 0; a.style.opacity = 1; $('#reS').style.setProperty('--on', 1);
-  const ar = (a.videoWidth || 16) / (a.videoHeight || 9), tall = !RE.wide, w = tall ? Math.max(RE.W, RE.H * ar) : RE.W, h = w / ar, x = RE.xs[RE.k] ?? .5; let on = false, z = 1; for (let i = 0; i <= RE.k; i++) { const p = RE.parts[i]; if (p[2] - p[1] >= 1.2) { z = on ? RE.d.zoom : 1; on = !on; } else if (i === RE.k) z = 1; }
+  const ar = (a.videoWidth || 16) / (a.videoHeight || 9), tall = !RE.wide, w = tall ? Math.max(RE.W, RE.H * ar) : RE.W, h = w / ar, x = reAt(reFrm().xs[RE.k], t - RE.at[RE.k]); const z = reFrm().zoom.has(RE.k) ? RE.d.zoom : 1;
   a.style.width = w + 'px'; a.style.height = h + 'px'; a.style.left = -Math.min(Math.max(x * w - RE.W / 2, 0), w - RE.W) + 'px'; a.style.top = (RE.H - h) / 2 + 'px'; a.style.transformOrigin = `${Math.min(Math.max(x * w, RE.W / 2), w - RE.W / 2)}px 45%`; a.style.transform = z > 1 ? `scale(${z})` : '';
-  const near = [...RE.gfx.filter(q => !q.gone && q.e > t - .2 && q.s < t + 6), ...(t > RE.total - 6 ? [{ name: 'cta' }] : [])]; near.forEach(q => reFrame(q.name)); for (const n in RE.fr) { const f = RE.fr[n], s = !!g && g.name === n; if (f.vis !== s) { f.vis = s; f.style.visibility = s ? 'visible' : 'hidden'; } if (s && f.ok) { const ms = Math.min((t - g.s) * 1000, g.cta ? RE.cta * 1000 : 1400); try { f.contentDocument.getAnimations().forEach(q => { q.pause(); q.currentTime = ms; }); } catch (e) { } } }
+  const near = [...RE.gfx.filter(q => !q.gone && q.e > t - .2 && q.s < t + 6), ...(t > RE.total - 6 ? [{ name: 'cta' }] : [])]; near.forEach(q => reFrame(q.name)); const sl = t < RE.total ? reSlide(t) : {}; for (const n in RE.fr) { const f = RE.fr[n], q_ = sl[n], s = !!g && g.name === n || !!q_ && q_[0] !== 0; if (f.vis !== s) { f.vis = s; f.style.visibility = s ? 'visible' : 'hidden'; } f.style.transform = q_ && q_[0] ? `translateX(${q_[0]}px)` : ''; f.style.zIndex = q_ && q_[0] > 0 ? 2 : 1; if (s && f.ok) { const ms = Math.min((q_ ? q_[1] : t - g.s) * 1000, g && g.cta ? RE.cta * 1000 : 1400); try { f.contentDocument.getAnimations().forEach(q => { q.pause(); q.currentTime = ms; }); } catch (e) { } } }
   RE.clips.forEach(c => { let e = $(`#reG [data-cl="${c.id}"]`); const s = !c.gone && t >= c.s && t < c.e && t < RE.total; if (!e && !c.gone && t > c.s - 4 && t < c.e) { e = document.createElement('video'); e.dataset.cl = c.id; e.muted = true; e.preload = 'auto'; e.src = `/reelclip?id=${RE.id}&v=${c.v}`; $('#reG').prepend(e); } if (!e) return; e.style.visibility = s ? 'visible' : 'hidden'; if (s) { const w_ = c.ss + t - c.s; if (Math.abs(e.currentTime - w_) > (RE.play ? .25 : .03)) e.currentTime = w_; if (RE.play && e.paused) e.play().catch(() => { }); } if ((!s || !RE.play) && !e.paused) e.pause(); });
   const sb = t < RE.total && RE.subs.find(q => t >= q.s - .01 && t < q.e); const S = $('#reSub'); if (S.dataset.o !== (sb ? sb.org + sb.text : '')) { S.dataset.o = sb ? sb.org + sb.text : ''; S.innerHTML = sb ? `<b>${esc2(sb.text)}</b>` : ''; const b = S.firstChild; if (b && b.offsetWidth > RE.W * .84) b.style.fontSize = `${.84 * RE.W / b.offsetWidth}em`; }
   $('#reTm').textContent = `${fmt(t)} / ${fmt(RE.total + RE.cta)}`; const pb = $('#rlE [data-r=play]'); if (pb.dataset.p !== String(RE.play)) { pb.dataset.p = RE.play; pb.innerHTML = RE.play ? rePauseI : rePlayI; }
   const ph = $('#rePh'); if (ph) ph.style.left = t / (RE.total + RE.cta) * 100 + '%'; const cs = t < RE.total ? reSent(t).id : 0; if (RE.cs !== cs) { RE.cs = cs; document.querySelectorAll('#reL .rs').forEach(e => { const o = +e.dataset.s === cs; e.classList.toggle('on', o); if (o && RE.play) e.scrollIntoView({ block: 'nearest' }); }); } reBoxDraw();
+}
+// 看得到人的連續一段用同一個裁切位置，跳接的地方才換大小；滿版畫面滑進滑出。跟 reel.py 的 framing、layers 一樣，要一起改
+const reAt = (L, t) => { if (!L || !L.length) return .5; let i = 0; while (i < L.length - 1 && L[i + 1][0] <= t) i++; const a = L[i], b = L[i + 1]; return b ? a[1] + (b[1] - a[1]) * Math.max(0, t - a[0]) / (b[0] - a[0]) : a[1]; };
+function reFrm() {
+  const key = JSON.stringify([RE.parts, RE.xs, RE.gfx.map(g => [g.s, g.e, g.full, g.gone]), RE.clips.map(g => [g.s, g.e, g.gone])]); if (RE.fk === key) return RE.fm; RE.fk = key;
+  const hide = [...RE.gfx.filter(g => g.full), ...RE.clips].filter(g => !g.gone), xs = [...RE.xs], zoom = new Set(); let run = [];
+  const flush = () => { const v_ = run.filter(k => xs[k] && xs[k].length === 1).map(k => [xs[k][0][1], RE.parts[k][2] - RE.parts[k][1]]).sort((a, b) => a[0] - b[0]); if (v_.length && v_.length === run.length && v_[v_.length - 1][0] - v_[0][0] < .07) { const half = v_.reduce((a, b) => a + b[1], 0) / 2; let acc = 0, x = 0; for (const q of v_) { acc += q[1]; x = q[0]; if (acc >= half) break; } run.forEach(k => xs[k] = [[0, x]]); } run.forEach((k, n) => { if (n % 2) zoom.add(k); }); };
+  RE.parts.forEach((_, k) => { const at = RE.at[k]; if (!k || hide.some(g => g.s <= at + .02 && g.e >= at - .02)) { flush(); run = []; } run.push(k); }); flush(); return RE.fm = { xs, zoom };
+}
+function reSlide(t) {
+  const G = RE.gfx.filter(g => !g.gone), A = [...G, ...RE.clips.filter(c => !c.gone)], D = RE.d.slide, out = {};
+  G.forEach(g => { if (!g.full) return; const near = A.filter(x => x !== g), go = g.s > .3 && !near.some(x => x.s < g.s - .01 && x.e - x.s < .7 && Math.abs(x.e - g.s) < .05), ex = g.e < RE.total - .3 && !near.some(x => x.s < g.e + D * 2 && x.e > g.e + .05); if (go && t >= g.s - D && t < g.s) out[g.name] = [RE.W * Math.pow((g.s - t) / D, 3), t - g.s + D]; else if (ex && t >= g.e && t < g.e + D) { const u = (t - g.e) / D; out[g.name] = [-RE.W * u * u * (3 - 2 * u), 1.4]; } else if (go && t >= g.s && t < g.e) out[g.name] = [0, t - g.s + D]; }); return out;
 }
 function reFit() { if (!RE) return; const b = $('#reFit').getBoundingClientRect(), k = Math.min(b.width / RE.W, b.height / RE.H); RE.z = k; const s = $('#reS'); s.style.width = RE.W + 'px'; s.style.height = RE.H + 'px'; s.style.transform = `translate(-50%,-50%) scale(${k})`; }
 new ResizeObserver(reFit).observe($('#reFit'));

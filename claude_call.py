@@ -339,12 +339,16 @@ def call(prompt, what="", model=None, tools=(), system=None, cwd=None, effort=No
     u = d.get("usage") or {}
     use = {"in": sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")), "out": u.get("output_tokens") or 0,
            "sec": round(time.time() - t0), "model": "opus", "real": sorted(d.get("modelUsage") or {}), "what": what, "time": time.strftime("%Y-%m-%d %H:%M"), "account": c["account"]}
+    log(use)
+    return d["result"], use
+
+
+def log(use):
     try:
         lg = json.load(open(LOG, encoding="utf-8")) if os.path.exists(LOG) else []
         json.dump((lg + [use])[-300:], open(LOG, "w", encoding="utf-8"), ensure_ascii=False)
     except (OSError, ValueError):
         pass
-    return d["result"], use
 
 
 def month_use():

@@ -32,6 +32,8 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | studio.py | 風格、配樂、精華、檢查 |
 | claude_pack.py | 「交給 Claude」的匯出、解析、套用、還原 |
 | claude_call.py | 從軟體呼叫 Claude：背景執行 claude -p（拿掉 API 金鑰；找圖時開搜尋，封面和「想怎麼改」可以讀那個資料夾裡的圖，其他只傳文字），帳號 2 用 ~/.claude-videoai-2 |
+| agent.py | 讓 Claude 自己動手：背景開 claude -p --restricted（只能讀寫那個資料夾、不能執行指令），用 MCP 接上這裡給的工具，它自己試、看、改到好。精華（reel._hands）、想怎麼改和粗剪、字卡、全部一次做（edit_ai._hands、JOBS）、封面（cover_ai._hands）都走這裡。工具在剪輯器裡執行，超過 110 秒先回「還在做」，叫它用 wait 接著等（Claude Code 等超過兩分鐘會自己往下做）。Claude Code 太舊會丟 Unsupported，改用原本一問一答的方法，兩條路都要能用。新的 AI 功能優先用這個做，工具要回報「結果」和「可以用 Read 看的圖」 |
+| taste.py | 剪輯師的喜好（config\taste.json，* 是每個品牌）。Claude 用 remember 工具自己記，使用者在 AI 分頁看和改。提示裡都要加 taste.text(品牌) |
 | brain.py | 軟體裡要想、要看圖的事都走這裡：登入 Claude 一律 Opus 5.6，沒登入或用量到上限（休息 10 分鐘）才用本機 Ollama。proofread.ask、assets.ask_vision、studio.ask_json 會先問它。proofread.big() 是 True 時不用切小段。新功能要用 AI 就呼叫這些，不要直接叫 Ollama |
 | motion.py | B 畫面動畫：num、rank、bars、list |
 | cover.py | 封面與封面風格字卡。版型在 TPLS、render_tpl（spec.tpl），主標的空格是換行，spec.num 是天價數字，spec.more 是其他商品 |
@@ -47,6 +49,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | dj.py | DJ 混音：study 抓拍子、重拍、調性、可重播的位置（記在 config\dj_index.json，改算法要把 VER 加 1），layout 排換歌點和變速，render 混成一條 work\mix\<代號>.m4a。預覽（/api/mix、/mixfile）和輸出（finish.py）都用這一條，代號由內容算出來，一樣就不重混 |
 | posts.py | 發佈文案：各平台的標題、內文、標籤、章節。字數和標籤上限在 PLAT，寫法在 RULES（平台改規定時改這裡）。結果在 work\post.json，固定內容在 config\post.json（依品牌）。介面在 ai.js 的 PO。B 站是 bl：全部簡體（cover.sc），標籤分開貼，cmt 是置頂留言（章節放這裡），zone 是建議分區，LEAD、ABS、BAIT_SC 是導流、絕對字眼、騙互動的檢查，畫面是 ai.js 的 poBili |
 | reel.py | 一鍵精華短影音：Claude 挑句子、排順序、設計每張畫面（HTML）→ look 量排版 → film 拍成透明動畫（只拍前 1.4 秒，之後停住）→ finish.py --short <id> --preview 出試片 → Claude 看試片再修 → 排進輸出。每支在 work\reels\<代號>，清單在 shorts.json（reel 是真，parts 是好幾段原片時間）。總長 58 秒內（YouTube 規定超過 1 分鐘又收到音樂版權聲明會被封鎖）。_gaze 找人沒看鏡頭的句子（work\reel_face.json），那些地方一定要蓋住。finish.py 看到 reel 就不用長片的字卡、素材、插入、片頭和結尾卡，layers 疊畫面，結尾引導是 _ins_cta.mp4 |
+| 精華的接點（reel.py） | tidy：沒字的碎片拿掉、只剪掉一點停頓的接回去、畫面拉到接點上（以前會閃出上一段的尾巴 0.1～0.2 秒）。exposed 找人露出來的跳接。framing：看得到人的連續一段用同一個位置，跳接才推近。track：用 yunet 一秒看 6 格，裁切跟著人走。layers：滿版畫面 SLIDE 秒滑進滑出，在接點前就蓋好。前端 reel.js 的 reFrm、reSlide、reAt 要一起改 |
 | reel_edit.py、editor/reel.js | 精華短影音的編輯器（左邊「精華」→ 編輯），都在本機算，不用 AI。open_ 把 shorts.json 的 parts 攤成一句一句（cur 是現在用的範圍、words 是整句的字），save 存回 shorts.json 和 plan.json 並記 edited（第一次改之前的樣子在 orig.json），畫面等輸出時才拍（finish.py 呼叫 ready，拍過的不重拍），做好記 fresh。sync 把改過的結果換回行號和 trim，之後請 Claude 改才接得上。前端的畫面是 sandbox iframe，時間用動畫的 currentTime 控制；位置和大小寫在元素的 translate、scale。字幕改字只存在這支的 fix |
 | bili.py | 輸出 B 站版影片：finish.py --bili（--both 是原版做完接著做 B 站版），成品是 output\B站版_*.mp4，不動原版。begin() 把 cover.LOC.sc 設成 "c"，之後字卡、動畫都用簡體字型，只換字不換詞。帳號圖示、結尾卡、IG 圖片預設不放，選擇記在 config\bili.json（依品牌）。只在 B 站版剪掉的話記在 work\bili.json 的 skip（原片時間，輸出時加進 edl 的 cuts），ads 是 Claude 找到的導流段落（find）。動畫重做成簡體放在 work\motion\bili。新增會畫字的功能時，文字要過 cover.loc，字型要有簡體的 |
 | B 站封面 | layout 是 bili：cover.render 一次出 16:9 和 4:3（檔名多 _43，cover.pair43）。版型兩張各自排版，Claude 設計的是從中間裁，規則在 cover_ai 的 BILI、SAFE。畫的時候 cover.LOC.sc 是真，字型換成 cover_pro.FONTS_SC、eyes.FONT_SC（原本的粗明、饅頭黑、手寫都缺簡體字），版型裡寫死的字用 cover.loc 轉 |

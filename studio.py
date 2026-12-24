@@ -579,17 +579,20 @@ def bsum(terms):
     return f"({bsum(terms[:m])}+{bsum(terms[m:])})"
 
 
-def punch_expr(spans, level, min_len=1.2):
+def punch_expr(spans, level, min_len=1.2, fps=60, only=None):
     """每隔一個剪接點推近一次（跳接看起來像換鏡位）。回傳 (倍率, 啟用時間運算式) 或 None"""
-    z = PUNCH.get(level, PUNCH["off"])[1]
+    z, h = PUNCH.get(level, PUNCH["off"])[1], .5 / fps            # 片段從最近的那一格開始，時間可能早半格，不扣掉會有一格是上一段的大小
     if z <= 1:
         return None
     acc, on, terms = 0.0, False, []
-    for c, s, e in spans:
+    for k, (c, s, e) in enumerate(spans):
         d = e - s
-        if d >= min_len:
+        if only is not None:                                      # only：指定哪幾段（精華短影音）
+            if k in only:
+                terms.append(f"between(t,{max(0, acc - h):.4f},{acc + d - h - .001:.4f})")
+        elif d >= min_len:
             if on:
-                terms.append(f"between(t,{acc:.3f},{acc + d - 0.001:.3f})")
+                terms.append(f"between(t,{max(0, acc - h):.4f},{acc + d - h - .001:.4f})")
             on = not on
         acc += d
     return (z, bsum(terms)) if terms else None
@@ -665,9 +668,17 @@ def reframe_filter(it, spans, xs, W, H, src_ar, fps):
                 f"[rfbg][rffg]overlay=0:(H-h)/2,fps={fps},format=yuv420p[OUT]")
     iw = int(round(H * src_ar / 2) * 2)
     acc, terms = 0.0, []
+    pos = lambda x: int(min(max(x * iw - W / 2, 0), max(0, iw - W)))  # noqa: E731
     for (c, s, e), x in zip(spans, xs):
-        px = int(min(max(x * iw - W / 2, 0), max(0, iw - W)))
-        terms.append(f"{px}*(gte(t,{acc:.3f})*lt(t,{acc + e - s:.3f}))")
+        if isinstance(x, list) and len(x) > 1:                   # 跟著人走（reel.track）：一小段一小段直線接起來
+            for (ta, xa), (tb, xb) in zip(x, x[1:]):
+                a, b = acc + ta, acc + min(tb, e - s)
+                if a < acc + e - s:
+                    terms.append(f"({pos(xa)}+{pos(xb) - pos(xa)}*(t-{a:.4f})/{tb - ta:.3f})*(gte(t,{a - .5 / fps:.4f})*lt(t,{b - .5 / fps:.4f}))")
+            acc += e - s
+            continue
+        px = pos(x[0][1] if isinstance(x, list) else x)
+        terms.append(f"{px}*(gte(t,{acc - .5 / fps:.4f})*lt(t,{acc + e - s - .5 / fps:.4f}))")
         acc += e - s
     return f"[IN]scale={iw}:{H},crop={W}:{H}:x='{bsum(terms)}':y=0,setsar=1,fps={fps},format=yuv420p[OUT]"
 

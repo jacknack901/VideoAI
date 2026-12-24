@@ -10,10 +10,12 @@ import re
 import shutil
 import time
 
+import agent
 import claude_call as CC
 import claude_pack as CP
 import eyes
 import studio as ST
+import taste
 
 SYSTEM = """你是 Claude，現在在一個影片剪輯軟體裡，跟剪輯師一起剪這支影片。你看得到畫面（用 Read 打開他給的圖），也能直接改影片。
 
@@ -190,7 +192,143 @@ def times(L):
     return t
 
 
-def run(job_path, url, say, sounds, at=None, say_now=lambda m: None, alive=lambda: True, after=lambda: None):
+HANDS = """
+
+# 你怎麼做這件事
+你有工具，可以真的動手改、真的看到結果。像剪輯師一樣做：先看，改，再看成果，不滿意就再改，到你願意掛自己的名字才停。
+- apply：套用指令（格式就是上面講的那些，一行一個；設計動畫就附 ```html 名字 區塊）。會告訴你做成了什麼、哪些沒做成、新的時間軸編號，並把改到的地方拍成圖。
+- look：看成品裡你指定的那幾秒（秒數就是總覽圖上的成品時間）。看動作順不順，就給連續的時間，例如 12.0,12.1,12.2,12.4。
+- reset：把這次改的全部還原，重新來過。
+規則：
+- 指令一律用 apply 送，不要寫在回答裡。每次 apply 之後編號會變，用它回傳的新編號。
+- apply 之後一定要用 Read 打開圖看：有沒有擋到臉或字幕、重疊、超出、看不清楚、醜、跟他要的不一樣。沒做成的要換方法做成。
+- 大的要求拆成幾次做：先剪接，再畫面，最後音效。做完把改過的前後連著看一次，確定接得順。
+- 他只是問問題或要意見，就看畫面直接回答，不用 apply。
+- 最後的回答只有給他看的話：做了什麼、為什麼，三、四句，不要列清單、不要指令。"""
+
+
+JOBS = {
+    "rough": """把這支影片粗剪好。刪掉口誤、重講（只留最好的那一次）、卡住、離題、拍攝時的對話和沒有內容的句子。語意和語氣要完整，他的個性和笑點要留著，拿不定主意就留。
+剪完用新的逐字稿從頭唸一次：每一句接到下一句都要通，不通就調整。這次只剪接，不要加字卡、素材、音效。""",
+    "first": """把這支影片粗剪好，再把字幕修對。
+剪接：刪掉口誤、重講（只留最好的那一次）、卡住、離題、拍攝時的對話。語意和語氣要完整，他的個性和笑點要留著，拿不定主意就留。
+字幕：錯字、同音字、專有名詞、數字和單位都要對，太長的斷句。看畫面和素材名稱判斷作品名、角色名。
+做完用新的逐字稿從頭唸一次，不通就調整。這次不要加字卡、素材、音效。""",
+    "card": """幫這支影片加字卡、動畫、商品圖和音效，讓人想一直看下去。
+先看完整支的畫面，找出：開頭能不能抓人、哪幾段畫面最單調、哪幾句最值得強調（價格、名次、轉折、笑點）。只在這些地方加，每一個都要有理由，寧可少而準。
+同一支用同一套樣式和顏色。素材清單裡有對得上的圖就用，沒有就用 N 上網找。重要的地方自己設計動畫（H），不要都用一樣的範本。已經有字卡的地方不要再疊。不要剪接。""",
+    "full": """把這支影片從頭剪到能發佈：先剪接，再修字幕，再加字卡、動畫、商品圖、音效，最後調整整支的設定（風格、配樂音量）。
+剪接：刪口誤、重講、卡住、離題，語意語氣完整。畫面：先看整支，找出開頭、最單調的地方、最值得強調的句子，只在那裡加，同一套樣式，寧可少而準；重要的地方自己設計動畫。
+分幾次做，每做完一部分就看成果，最後把整支再看一遍，把最弱的三個地方改好才結束。""",
+}
+
+
+def brand(job_path):
+    return ST._read(job_path, {}).get("brand")
+
+
+def run(job_path, url, say, sounds, at=None, say_now=lambda m: None, alive=lambda: True, after=lambda: None, name=None):
+    """→ {reply, applied（有改影片時是 apply 的結果）, use}。alive() 變成 False 代表使用者按了取消"""
+    try:
+        return _hands(job_path, url, say, sounds, at, say_now, alive, after, name)
+    except agent.Unsupported as e:
+        print("改用一問一答的方法：", e, flush=True)
+    return run_simple(job_path, url, say, sounds, at, say_now, alive, after)
+
+
+def _hands(job_path, url, say, sounds, at, say_now, alive, after, name=None):
+    work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
+    d, tall, hist = os.path.join(work, "claude", "see"), _tall(work), history(work)
+    say_now("Claude 正在看你的影片…")
+    files, info, blind = see(job_path, url, d, at)
+    if not alive():
+        return None
+    st = {"n": 0, "pic": 0, "res": None, "count": {}, "found": [], "log": []}
+
+    def shoot(times, big=True):
+        st["pic"] += 1
+        with Look(url, job_path) as L:
+            t = sorted({round(min(max(0, float(x)), L.info["total"] - .05), 2) for x in times})[:16]
+            return pictures(L, d, t, f"look{st['pic']}_", tall, big), L.info
+
+    def look(times):
+        say_now("Claude 正在看畫面…")
+        return "用 Read 打開：" + "、".join(shoot(times)[0])
+
+    def apply(commands):
+        text = commands if "```" in commands else "```\n" + commands.strip() + "\n```"
+        r = CP.parse(job_path, text, "ask")
+        if not r["ops"]:
+            return "沒有讀到指令" + ("：" + json.dumps(r["bad"][:10], ensure_ascii=False) if r["bad"] else "，請照格式一行一個")
+        use = {"in": 0, "out": 0, "sec": 0}
+        if any(o["op"] == "N" for o in r["ops"]):
+            use = CP.web_images(job_path, text, use, lambda f, m: say_now(m))
+        say_now("設計動畫中…" if any(o["op"] == "H" for o in r["ops"]) else "套用中…")
+        before = _state(work)
+        res = CP.apply(job_path, text, sounds, lambda f, m: say_now(m), "ask")
+        st["n"] += 1
+        if st["n"] > 1:
+            CP.merge_undo(work)                                  # 這次改的全部算一步，按一次還原就回去
+        for k, v in res["count"].items():
+            st["count"][k] = st["count"].get(k, 0) + v
+        st["found"] += res.get("found") or []
+        st["res"] = {**(st["res"] or {}), **res, "go": res.get("go") or (st["res"] or {}).get("go")}
+        after()
+        out = "做成了：" + ("、".join(f"{k} {v}" for k, v in res["count"].items()) or "沒有") + (f"\n沒做成：{json.dumps(res['bad'][:12], ensure_ascii=False)}" if res["bad"] else "")
+        if use.get("note"):
+            out += "\n" + use["note"]
+        t = CP.export(job_path, "ask", "", sounds)["text"]
+        k = t.find("\n時間軸（")
+        out += "\n" + t[k:t.find("\n\n逐字稿", k)].strip() if k >= 0 else ""
+        ch = _changed(work, before)
+        try:
+            say_now("Claude 正在看改好的畫面…")
+            st["pic"] += 1
+            with Look(url, job_path) as L:
+                inf = L.info
+                ts = L.e.js(WHEN.replace("SEE", json.dumps(ch))) if ch else []
+                ts = sorted({round(min(x, inf["total"] - .05), 1) for x in ts or []})[:12]
+                pics = pictures(L, d, ts, f"after{st['pic']}_", tall, True) if ts else []
+            if any(o["op"] in "-+O" for o in r["ops"]):
+                out += "\n" + times(inf).strip()
+            out += "\n改到的地方，用 Read 打開看：" + "、".join(pics) if pics else ""
+        except Exception as e:  # noqa: BLE001
+            out += f"\n（這次看不到畫面：{str(e)[:80]}）"
+        return out
+
+    def reset():
+        if st["n"]:
+            CP.restore(job_path)
+            st.update(n=0, count={}, found=[], res=None)
+            after()
+        return "還原了，時間軸跟你一開始看到的一樣"
+    try:
+        text, use = agent.run(_prompt(job_path, say, sounds, files, info, at, hist, HANDS + taste.text(brand(job_path))), name or "照你說的改",
+                              {"apply": ("套用修改指令，並拍下改到的地方", {"commands": ("字", "指令，一行一個；設計動畫另外附 ```html 名字 區塊")}, apply),
+                               "look": ("看成品指定秒數的畫面", {"times": ("數列", "成品的秒數，最多 16 個")}, look), "reset": ("把這次改的全部還原", {}, reset), **taste.tool(brand(job_path))}, d, SYSTEM, say_now, alive)
+    except agent.Unsupported:
+        raise
+    except RuntimeError as e:                                    # 做到一半停了（用量到上限）：改好的留著，講清楚
+        if alive() and not st["n"]:
+            raise
+        text, use = f"做到一半停了：{str(e)[:120]}。前面改好的有留著，不要的話可以按還原。", {"in": 0, "out": 0, "sec": 0, "model": "opus", "real": [], "what": "照你說的改"}
+    if not alive():                                              # 按了取消：改到一半的全部還原
+        reset()
+        return None
+    reply = _talk(text) or "看過了"
+    did = "、".join(f"{k} {v}" for k, v in st["count"].items())
+    remember(work, name or say, reply, did)
+    out = {"reply": reply + ("\n" + blind if blind else ""), "use": {**use, "note": ""}}
+    if st["n"]:
+        out["applied"] = {**st["res"], "count": st["count"], "found": st["found"], "say": reply}
+        ST._write(os.path.join(work, "claude", "applied.json"), out["applied"])
+    return out
+
+
+WHEN = "(()=>{const L=insList();return SEE.map(([c,t,d])=>{const m=insList().find(x=>x.m.c===c&&Math.abs(x.m.t-t)<.02);if(m)return m.a+Math.min(m.d*.5,2);const e=rawToEdit(offsets[c]+t+.02);return e==null||isNaN(e)?null:e2d(e,true,L)+Math.min(d*.55,1.6)}).filter(x=>x!=null)})()"
+
+
+def run_simple(job_path, url, say, sounds, at=None, say_now=lambda m: None, alive=lambda: True, after=lambda: None):
     """→ {reply, applied（有改影片時是 apply 的結果）, use}。alive() 變成 False 代表使用者按了取消"""
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
     d = os.path.join(work, "claude", "see")
@@ -219,12 +357,12 @@ def run(job_path, url, say, sounds, at=None, say_now=lambda m: None, alive=lambd
     before = _state(work)
     res = CP.apply(job_path, text, sounds, lambda f, m: say_now(m), "ask")
     after()
-    see = _changed(work, before)
-    if files and see and alive():                                # 改完自己看一次
+    ch = _changed(work, before)
+    if files and ch and alive():                                # 改完自己看一次
         try:
             say_now("Claude 正在檢查改好的畫面…")
             with Look(url, job_path) as L:
-                at_ = L.e.js("(()=>{const L=insList();return " + json.dumps(see) + ".map(([c,t,d])=>{const m=insList().find(x=>x.m.c===c&&Math.abs(x.m.t-t)<.02);if(m)return m.a+Math.min(m.d*.5,2);const e=rawToEdit(offsets[c]+t+.02);return e==null||isNaN(e)?null:e2d(e,true,L)+Math.min(d*.55,1.6)}).filter(x=>x!=null)})()")
+                at_ = L.e.js("(()=>{const L=insList();return " + json.dumps(ch) + ".map(([c,t,d])=>{const m=insList().find(x=>x.m.c===c&&Math.abs(x.m.t-t)<.02);if(m)return m.a+Math.min(m.d*.5,2);const e=rawToEdit(offsets[c]+t+.02);return e==null||isNaN(e)?null:e2d(e,true,L)+Math.min(d*.55,1.6)}).filter(x=>x!=null)})()")
                 at_ = sorted({round(min(x, L.info["total"] - .05), 1) for x in at_})
                 pics, inf2 = pictures(L, d, at_, "after", tall, True) if at_ else [], L.info
             if pics and alive():

@@ -100,19 +100,8 @@ def subs(ctx, parts, fix=None):
 
 
 def face_xs(ctx, parts):
-    """每段裁切的水平中心，算過的記在 work\\reel_x.json（輸出時 finish.py 會自己再算一次）"""
-    if ctx.get("wide") or ctx["vertical"]:
-        return [.5] * len(parts)
-    fp = os.path.join(ctx["work"], "reel_x.json")
-    mem, out, new = ST._read(fp, {}), [], False
-    for p in parts:
-        k = f"{p[0]}|{p[1]:.1f}|{p[2]:.1f}"
-        if k not in mem:
-            mem[k], new = ST.face_x(ctx["work"], ctx["clips"], [p])[0], True
-        out.append(mem[k] if not out or abs(mem[k] - out[-1]) > .06 else out[-1])
-    if new:
-        ST._write(fp, mem)
-    return out
+    """每段裁切的水平位置 [[秒數, 位置], …]，跟輸出用同一份"""
+    return [[[0, .5]]] * len(parts) if ctx.get("wide") or ctx["vertical"] else RL.track(ctx["work"], ctx["clips"], parts)
 
 
 def calc(job_path, wide, parts, fix=None):
@@ -144,6 +133,9 @@ def open_(job_path, rid):
     ctx = ST.context(job_path)
     work = ctx["work"]
     it, R = _get(work, rid)
+    if "name" not in (it["gfx"] or [{"name": 1}])[0]:
+        it = {**it, "gfx": _names(it, R)}
+    it = RL.tidy_item(work, it, ctx["phrases"])
     ctx["wide"] = wide = bool(it.get("wide"))
     ws = _words(ctx)
     S = sentences(ctx, it["parts"], ws)
@@ -158,7 +150,7 @@ def open_(job_path, rid):
             "html": {n: clean(h) for n, h in R["html"].items()}, "css": clean(R["css"]), "pics": sorted(os.listdir(d), key=lambda n: (n == "cover.jpg", len(n), n)) if os.path.isdir(d) else [],
             "bgm": it.get("bgm") or "", "bgm_vol": it.get("bgm_vol") or ("mid" if ST.settings(work)["bgm_vol"] == "low" else ST.settings(work)["bgm_vol"]), "say": R["plan"].get("say") or "",
             "subs": subs(ctx, it["parts"], it.get("fix")), "fix": it.get("fix") or {}, "xs": face_xs(ctx, it["parts"]),
-            "zoom": ST.PUNCH["strong"][1]}
+            "zoom": ST.PUNCH["strong"][1], "slide": RL.SLIDE}
 
 
 def clean(h):

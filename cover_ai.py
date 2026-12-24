@@ -8,11 +8,13 @@ import re
 import shutil
 import time
 
+import agent
 import claude_call as CC
 import claude_pack as CP
 import cover as CV
 import eyes
 import studio as ST
+import taste
 
 SYSTEM = """你是 Claude，現在的工作是封面設計師。你做的是台灣 YouTube 和短影音的封面，要讓人在手機的小圖裡一眼看懂、想點，而且看得出是用心設計的，不是套版。
 
@@ -217,20 +219,32 @@ def make(job_path, say="", layout=None, n=3, prog=lambda f, m: None, alive=lambd
     if not alive():
         return None
     prog(.4, "Claude 正在設計封面…")
-    text, use = CC.call(base + f"\n\n設計 {n} 張完全不同的封面。" + (f"之前做過的概念不要重複：{'、'.join(x for x in old if x)}。" if any(old) else "") + want, "設計封面", **how)
-    B = _blocks(text)[:n]
-    if not B:
-        raise RuntimeError("Claude 這次沒有給出封面，請再按一次")
-    items = []
-    for i, (name, why, htm) in enumerate(B):
-        f = os.path.join(d, f"c{i + 1}.html")
-        with open(f, "w", encoding="utf-8") as fh:
-            fh.write(htm)
-        items.append({"id": f"{rid}_{i + 1}", "spec": {"ai": True, "layout": layout, "html": os.path.relpath(f, work).replace("\\", "/"), "name": name or f"設計 {i + 1}", "why": why}})
-    if not alive():
-        return None
-    prog(.72, "畫出來…")
-    use = _polish(work, d, items, base, want, how, use, prog, alive)
+    ask = base + f"\n\n設計 {n} 張完全不同的封面。" + (f"之前做過的概念不要重複：{'、'.join(x for x in old if x)}。" if any(old) else "") + want
+    try:
+        items, use = _hands(work, d, rid, {"layout": layout}, range(1, n + 1), ask, "設計封面", ST._read(job_path, {}).get("brand"), prog, alive)
+    except agent.Unsupported as e:
+        print("改用一問一答的方法：", e, flush=True)
+        items = None
+    if items is not None:
+        if not alive():
+            return None
+        if not items:
+            raise RuntimeError("Claude 這次沒有給出封面，請再按一次")
+    else:
+        text, use = CC.call(ask, "設計封面", **how)
+        B = _blocks(text)[:n]
+        if not B:
+            raise RuntimeError("Claude 這次沒有給出封面，請再按一次")
+        items = []
+        for i, (name, why, htm) in enumerate(B):
+            f = os.path.join(d, f"c{i + 1}.html")
+            with open(f, "w", encoding="utf-8") as fh:
+                fh.write(htm)
+            items.append({"id": f"{rid}_{i + 1}", "spec": {"ai": True, "layout": layout, "html": os.path.relpath(f, work).replace("\\", "/"), "name": name or f"設計 {i + 1}", "why": why}})
+        if not alive():
+            return None
+        prog(.72, "畫出來…")
+        use = _polish(work, d, items, base, want, how, use, prog, alive)
     st = CV.load_state(proj)                                      # 等的時候可能改過別張
     st["variants"] = items + st.get("variants", [])
     if layout != "bili":
@@ -260,6 +274,61 @@ def _show(work, d, items):
             S.save(os.path.join(d, f"看_{v['id'].split('_')[-1]}.jpg"), quality=88)
             note.append(f"第 {v['id'].split('_')[-1]} 張「{v['spec']['name']}」：看_{v['id'].split('_')[-1]}.jpg" + (f"，軟體量到的問題：{'；'.join(bad)}" if bad else ""))
     return note
+
+
+HANDS = """
+
+# 你怎麼做這件事
+你有一張桌子（現在這個資料夾），像真的設計師一樣做：畫、看、改，到你願意掛自己的名字才停。
+- 每張封面一個檔：{files}。第一行寫 <!-- 名稱|為什麼這樣設計 -->，下面就是上面說的那段 HTML。用 Write 寫、用 Edit 改，不要把原始碼貼在回答裡。
+- draw：把封面畫出來，存成「看_1.jpg」這種檔（左邊大圖，右邊是手機上的縮圖大小{b}），並告訴你量到的問題。
+- 先用 Read 看「圖片總覽.jpg」，要用的圖打開看清楚，再動手。
+- 每次 draw 之後用 Read 打開每一張，像很挑剔的藝術總監：縮圖三秒內看不看得懂、會不會想點；人有沒有懸空或被切得奇怪；字有沒有蓋到臉、超出、太擠；對比夠不夠；有沒有一個明確的主角；看起來像不像套版。不滿意就改，大膽重做也可以，再 draw 一次。
+- 最後一次修改之後一定要再 draw 並看過。draw 最多 {n} 次。
+- 做好了用兩句話說設計想法，不要列清單。"""
+
+
+def _hands(work, d, rid, sp, nums, ask, what, brand, prog, alive, most=7):
+    """Claude 自己畫、自己看、自己改 → ([封面], 用量)"""
+    st, files = {"n": 0, "sig": None, "items": []}, [f"c{k}.html" for k in nums]
+
+    def read():
+        out = []
+        for k, f in zip(nums, files):
+            p = os.path.join(d, f)
+            if not os.path.exists(p):
+                continue
+            h = open(p, encoding="utf-8").read()
+            m = CP.re.match(r"\s*<!--\s*(.*?)\s*-->", h, CP.re.S)
+            name, _, why = (m.group(1) if m else "").partition("|")
+            out.append((k, h, {"id": f"{rid}_{k}", "spec": {**sp, "ai": True, "html": os.path.relpath(p, work).replace("\\", "/"), "name": name.strip()[:24] or sp.get("name") or f"設計 {k}", "why": why.strip()[:80]}}))
+        return out
+
+    def draw():
+        L = read()
+        if not L:
+            return "還沒有檔案，先寫 " + "、".join(files)
+        if st["n"] >= most:
+            return f"已經畫了 {most} 次，請用現在這一版收尾"
+        prog(min(.92, .5 + st["n"] * .08), f"畫出來（第 {st['n'] + 1} 次）…")
+        note = _show(work, d, [v for *_, v in L])
+        st.update(n=st["n"] + 1, sig=[h for _, h, _ in L], items=[v for *_, v in L])
+        return "畫好了，用 Read 打開看：\n" + "\n".join(note)
+    b = "，也就是裁成 4:3 的樣子" if sp["layout"] == "bili" else ""
+    try:
+        text, use = agent.run(ask + taste.text(brand) + HANDS.format(files="、".join(files), b=b, n=most), what, {"draw": ("把封面畫出來給你看", {}, draw), **taste.tool(brand)}, d, SYSTEM, lambda m: prog(.5, m), alive)
+    except agent.Unsupported:
+        raise
+    except RuntimeError as e:                                    # 做到一半用量到上限：畫好的先留著
+        if not alive() or not st["items"]:
+            raise
+        print("封面做到一半停了：", e, flush=True)
+        return st["items"], {"in": 0, "out": 0, "sec": 0, "model": "opus", "real": [], "what": what}
+    L = read()
+    if alive() and L and st["sig"] != [h for _, h, _ in L]:
+        _show(work, d, [v for *_, v in L])
+        st["items"] = [v for *_, v in L]
+    return st["items"], use
 
 
 def _polish(work, d, items, base, want, how, use, prog, alive):
@@ -320,19 +389,36 @@ def revise(job_path, vid, say, to=None, prog=lambda f, m: None, alive=lambda: Tr
     want = f"\n\n剪輯師的要求：{say.strip()[:800]}"
     tx = "；".join(f"{a.split(':', 1)[1]}＝{b}".replace("\n", " ／ ") for a, b in (sp.get("texts") or {}).items())
     how = {**CC.best(), "tools": ("Read",), "system": SYSTEM, "cwd": d}
-    text, use = CC.call(base + f"\n\n這是現在的封面「{sp['name']}」，先用 Read 看「現在.jpg」。上面的字現在是：{tx}\n```html {sp['name']}|{sp.get('why', '')}\n" + open(src, encoding="utf-8").read() + "\n```"
-                        + want + "\n照要求改，沒提到的地方保持原樣（除非不改會不協調）。輸出改好的完整區塊，一張。", "改封面", **how)
-    B = _blocks(text)
-    if not B:
-        raise RuntimeError(CP.re.sub(r"\s+", " ", text)[:200] or "Claude 沒有改，換個說法再試一次")
     f = os.path.join(d, f"c{k}.html")
+    nm = sp["name"] + (" B站" if to == "bili" and "B站" not in sp["name"] else "")
     with open(f, "w", encoding="utf-8") as fh:
-        fh.write(B[0][2])
-    it = {"id": f"{rid}_{k}", "spec": {**sp, "layout": lay, "html": os.path.relpath(f, work).replace("\\", "/"), "name": sp["name"] + (" B站" if to == "bili" and "B站" not in sp["name"] else ""), "why": "B 站版" if to == "bili" else say.strip()[:60]}}
-    if not alive():
-        return None
-    prog(.6, "畫出來…")
-    use = _polish(work, d, [it], base, want, how, use, prog, alive)
+        fh.write(f"<!-- {nm}|{'B 站版' if to == 'bili' else say.strip()[:60]} -->\n" + open(src, encoding="utf-8").read())
+    try:
+        L, use = _hands(work, d, rid, {**sp, "layout": lay, "name": nm}, [k], base + f"\n\n這是現在的封面「{sp['name']}」，先用 Read 看「現在.jpg」。上面的字現在是：{tx}\n原始碼已經放在 c{k}.html，直接改這個檔。" + want
+                        + "\n照要求改，沒提到的地方保持原樣（除非不改會不協調）。", "改封面", ST._read(job_path, {}).get("brand"), prog, alive)
+    except agent.Unsupported as e:
+        print("改用一問一答的方法：", e, flush=True)
+        L = None
+    if L is not None:
+        if not alive():
+            return None
+        if not L:
+            raise RuntimeError("Claude 沒有改，換個說法再試一次")
+        it = L[0]
+    else:
+        text, use = CC.call(base + f"\n\n這是現在的封面「{sp['name']}」，先用 Read 看「現在.jpg」。上面的字現在是：{tx}\n```html {sp['name']}|{sp.get('why', '')}\n" + open(src, encoding="utf-8").read() + "\n```"
+                            + want + "\n照要求改，沒提到的地方保持原樣（除非不改會不協調）。輸出改好的完整區塊，一張。", "改封面", **how)
+        B = _blocks(text)
+        if not B:
+            raise RuntimeError(CP.re.sub(r"\s+", " ", text)[:200] or "Claude 沒有改，換個說法再試一次")
+        f = os.path.join(d, f"c{k}.html")
+        with open(f, "w", encoding="utf-8") as fh:
+            fh.write(B[0][2])
+        it = {"id": f"{rid}_{k}", "spec": {**sp, "layout": lay, "html": os.path.relpath(f, work).replace("\\", "/"), "name": sp["name"] + (" B站" if to == "bili" and "B站" not in sp["name"] else ""), "why": "B 站版" if to == "bili" else say.strip()[:60]}}
+        if not alive():
+            return None
+        prog(.6, "畫出來…")
+        use = _polish(work, d, [it], base, want, how, use, prog, alive)
     st = CV.load_state(proj)
     i = next((n for n, x in enumerate(st["variants"]) if x["id"] == vid), 0)
     st["variants"].insert(i, it)
