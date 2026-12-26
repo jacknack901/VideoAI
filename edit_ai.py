@@ -150,12 +150,19 @@ def _prompt(job_path, say, sounds, files, L, at, hist, extra=""):
     for n, p in src[-3:]:                                         # 之前設計的動畫：要改的時候拿原始碼來改
         t += f"\n\n你之前設計的動畫「{n}」（要改就用 X 刪掉舊的、再用 H 放新的）：\n" + open(p, encoding="utf-8").read()[:5000]
     if hist:
-        t += "\n\n之前的對話：\n" + "\n".join(f"使用者：{h['say']}\n你：{h['reply'][:400]}" + (f"（做了：{h['did']}）" if h.get("did") else "") for h in hist[-5:])
+        t += "\n\n之前的對話：\n" + "\n".join(f"使用者：{h['say']}\n你：{h['reply'][:1500]}" + (f"（做了：{h['did']}）" if h.get("did") else "") for h in hist[-12:])
     if files:
         t += "\n\n畫面（先用 Read 打開看，再決定）：" + "、".join(files) + "。每一格上面寫著成品時間和第幾行。這是使用者現在看到的預覽，字幕、字卡、素材都在上面。"
     if at is not None:
         t += f"\n使用者現在停在 {tc(at)}" + (f"（第 {_line_at(L, at)} 行）" if L else "") + "，他說「這裡」「這個」多半是指這裡" + ("，畫面是 now.jpg" if files and "now.jpg" in files else "") + "。"
     return t + extra + "\n\n使用者說：" + say.strip()[:1500]
+
+
+def _script(job_path, sounds):
+    """最新的逐字稿（行號會變）"""
+    t = CP.export(job_path, "ask", "", sounds)["text"]
+    k = t.find("逐字稿")
+    return "最新的逐字稿：\n" + t[k:k + 24000] if k >= 0 else ""
 
 
 def _talk(text):
@@ -196,16 +203,25 @@ def times(L):
 HANDS = """
 
 # 你怎麼做這件事
-你有工具，可以真的動手改、真的看到結果。像剪輯師一樣做：先看，改，再看成果，不滿意就再改，到你願意掛自己的名字才停。
-- apply：套用指令（格式就是上面講的那些，一行一個；設計動畫就附 ```html 名字 區塊）。會告訴你做成了什麼、哪些沒做成、新的時間軸編號，並把改到的地方拍成圖。
-- look：看成品裡你指定的那幾秒（秒數就是總覽圖上的成品時間）。看動作順不順，就給連續的時間，例如 12.0,12.1,12.2,12.4。
-- reset：把這次改的全部還原，重新來過。
+你就是這支影片的剪輯師，坐在剪輯軟體前面，什麼都能自己動手，自己看、自己聽結果。使用者信任你的判斷：先弄懂他真正要的是什麼（看之前的對話），再動手，做到你願意掛自己的名字才停。
+看：
+- look：看成品指定的那幾秒（成品時間）。看動作順不順就給連續的時間，例如 12.0,12.1,12.2,12.4。
+- footage：全部原始素材的總覽，每格寫「第幾支｜第幾秒」。source：看某一支原片指定的那幾秒。成品裡沒有的鏡頭在這裡找。
+聽（你聽得到，不要說你聽不到、也不要叫使用者去聽）：
+- listen：聽某一支原片的一段，或聽成品的一段（clip 填 0）。逐字稿常常漏字、聽錯，尤其是停頓多、講名稱的地方。他說「我有講」就一定去聽，names 填可能出現的名稱會準很多。
+- transcript：把某一段的逐字稿改成對的（字幕會跟著對）。text 是那幾秒完整講的話。
+剪：
+- apply：套用指令（格式就是上面講的那些，一行一個；設計動畫就附 ```html 名字 區塊）。小修改、字卡、動畫、音效、設定都用這個。
+- shots：整支的鏡頭清單，可以任意挑原片的任何一段、換順序、關現場聲音、推近。要重排、補鏡頭、把某一段加回來、調每個鏡頭長度就用這個。先看「現在的鏡頭」，改好整份送出，沒動的照抄。
+- versions：列出以前的版本，go_back 可以回到任何一個。reset 是還原到這次對話開始的樣子。
 規則：
-- 指令一律用 apply 送，不要寫在回答裡。每次 apply 之後編號會變，用它回傳的新編號。
-- apply 之後一定要用 Read 打開圖看：有沒有擋到臉或字幕、重疊、超出、看不清楚、醜、跟他要的不一樣。沒做成的要換方法做成。
-- 大的要求拆成幾次做：先剪接，再畫面，最後音效。做完把改過的前後連著看一次，確定接得順。
-- 他只是問問題或要意見，就看畫面直接回答，不用 apply。
-- 最後的回答只有給他看的話：做了什麼、為什麼，三、四句，不要列清單、不要指令。"""
+- 指令一律用工具送，不要寫在回答裡。apply 之後編號會變，用它回傳的新編號。
+- 每次改完一定要用 Read 打開圖看：有沒有擋到臉或字幕、重疊、超出、看不清楚、醜、跟他要的不一樣。沒做成就換方法，做不到才說。
+- 動到剪接或聲音之後，用 listen（clip 0）聽改過的那幾秒，確定他要的話真的聽得到、頭尾沒有被切掉。
+- 要改得多，就一步一步在現在的版本上改，不要先還原再重做。
+- 他講出來的品名、角色名、比例、尺寸、價格、贊助、感謝，都是要留的內容，除非他說不要。他提過的事之後每次都要遵守；同一件事講第二次，用 remember 記起來。
+- 他只是問問題或要意見，就看畫面、聽聲音直接回答，不用改。
+- 最後的回答像跟同事講話：做了什麼、為什麼、哪裡要他決定。短，不要指令、不要把你該做的事丟回給他。"""
 
 
 JOBS = {
@@ -245,6 +261,18 @@ def _hands(job_path, url, say, sounds, at, say_now, alive, after, name=None):
     if not alive():
         return None
     st = {"n": 0, "pic": 0, "res": None, "count": {}, "found": [], "log": []}
+    first = CP.snapshot(work)                                    # 這次開始前的樣子：還原一律用這份，不靠硬碟上的備份
+
+    def begin():
+        """這次第一個修改之前備份一次，整次對話算一步"""
+        if not st.get("kept"):
+            st["kept"] = CP.backup(work, say)
+
+    def count(k, n=1):
+        st["n"] += 1
+        st["count"][k] = st["count"].get(k, 0) + n
+        st["res"] = {**(st["res"] or {"bad": [], "found": [], "needs": [], "task": "照你說的改", "changed": True, "time": time.strftime("%m-%d %H:%M")})}
+        after()
 
     def shoot(times, big=True):
         st["pic"] += 1
@@ -268,8 +296,9 @@ def _hands(job_path, url, say, sounds, at, say_now, alive, after, name=None):
         before = _state(work)
         res = CP.apply(job_path, text, sounds, lambda f, m: say_now(m), "ask")
         st["n"] += 1
-        if st["n"] > 1:
+        if st.get("kept"):
             CP.merge_undo(work)                                  # 這次改的全部算一步，按一次還原就回去
+        st["kept"] = True
         for k, v in res["count"].items():
             st["count"][k] = st["count"].get(k, 0) + v
         st["found"] += res.get("found") or []
@@ -299,14 +328,113 @@ def _hands(job_path, url, say, sounds, at, say_now, alive, after, name=None):
 
     def reset():
         if st["n"]:
-            CP.restore(job_path)
-            st.update(n=0, count={}, found=[], res=None)
+            CP.put_back(work, first)
+            if st.get("kept") and len(CP._stack(work)[1]):
+                CP.merge_top(work)
+            st.update(n=0, count={}, found=[], res=None, kept=None)
             after()
-        return "還原了，時間軸跟你一開始看到的一樣"
+        return "還原了，時間軸跟這次對話開始的時候一樣\n" + shot_list()
+
+    def shot_list():
+        import autocut
+        return "現在的鏡頭（成品時間｜第幾支 原片秒數）：\n" + "\n".join(f"{i + 1}. {a:.1f}～{b:.1f}｜{c} {s:.2f}～{e:.2f}{' 靜音' if m else ''}{' 推近' if z else ''}" for i, (a, b, c, s, e, m, z) in enumerate(autocut.shots(job_path)[:400]))
+
+    def shots(shots):
+        import autocut
+        try:
+            L = json.loads(re.search(r"\[.*\]", shots, re.S).group(0))
+        except (AttributeError, ValueError):
+            return "看不懂，要是 JSON 陣列"
+        begin()
+        bad = autocut.set_shots(job_path, L)
+        if bad:
+            return "沒有套用，先把這些修好：\n- " + "\n- ".join(bad[:20])
+        count("重排鏡頭")
+        say_now("Claude 正在看重排好的鏡頭…")
+        S = autocut.shots(job_path)
+        lost = lose()
+        n = max(1, len(S) // 16 + 1)
+        try:
+            pics = "\n每個鏡頭的畫面，用 Read 打開看：" + "、".join(shoot([(a + b) / 2 for a, b, *_ in S][::n])[0])
+        except Exception as e:  # noqa: BLE001                  剪接已經改好，只是拍不到
+            pics = f"\n已經改好了，只是這次拍不到畫面（{str(e)[:60]}），用 look 再看一次"
+        return shot_list() + lost + pics
+
+    def lose():
+        """時間點被剪掉的字卡、畫面"""
+        sp, out = ST.context(job_path)["spans"], []
+        for m in ST._read(os.path.join(work, "marks.json"), []):
+            if m.get("t") is not None and ST.out_time(sp, m["c"], m["t"]) is None:
+                out.append(m.get("text") or m.get("kind"))
+        A = ST._read(os.path.join(work, "assets.json"), {})
+        for p in ST._read(os.path.join(work, "placements.json"), []):
+            if p.get("t") is not None and p.get("source") != "removed" and ST.out_time(sp, p["c"], p["t"]) is None:
+                out.append((A.get(p["key"]) or {}).get("title") or "素材")
+        return "\n這些東西原本的時間點被剪掉了，要用 M 移到新的地方或 X 刪掉：" + "、".join(map(str, out)) if out else ""
+
+    def footage():
+        import reel
+        ctx = {**ST.context(job_path)}
+        key = os.path.join(d, "鏡頭總覽.json")
+        old = ST._read(key, [])
+        if not old or any(not os.path.exists(os.path.join(d, f)) for f in old):
+            old = reel._source(ctx, d, tall, say_now)
+            ST._write(key, old)
+        return "素材：" + "、".join(f"第 {i + 1} 支 {c['duration']:.1f} 秒" for i, c in enumerate(ctx["clips"])) + "\n用 Read 打開：" + "、".join(old)
+
+    def source(clip, times):
+        import cover as CV
+        ctx, fs = ST.context(job_path), []
+        c = int(clip) - 1
+        if not 0 <= c < len(ctx["clips"]):
+            return "沒有這一支素材"
+        st["pic"] += 1
+        for i, t in enumerate([float(t) for t in times][:20]):
+            f = os.path.join(d, f"_src{i}.jpg")
+            if CV.grab(ctx["clips"][c]["path"], min(max(0, t), ctx["clips"][c]["duration"] - .05), f, 960 if tall else 540):
+                fs.append((f, f"{clip:.0f}｜{t:.2f}"))
+        if not fs:
+            return "這幾秒看不到畫面"
+        out = f"原片{st['pic']}.jpg"
+        sheet(fs, os.path.join(d, out), 5 if tall else 4, 340 if tall else 480)
+        return "用 Read 打開：" + out
+
+    def listen(clip, start, end, names=""):
+        import ears
+        say_now("Claude 正在聽…")
+        if int(clip) == 0:
+            ctx = ST.context(job_path)
+            r = ears.cut_audio(work, ctx["spans"], ST._read(os.path.join(work, "edl_final.json"), {}).get("mute"), float(start), float(end), names)
+            return "成品這一段聽起來（原片的聲音，不含音樂和音效，插入的影片不算時間）：\n" + ears.say(r)
+        return f"第 {clip:.0f} 支原片：\n" + ears.say(ears.listen(work, int(clip) - 1, start, end, names))
+
+    def transcript(clip, start, end, text):
+        import ears
+        begin()
+        say_now("更新逐字稿…")
+        ids, live = ears.write(job_path, int(clip) - 1, float(start), float(end), text)
+        count("更正逐字稿")
+        return ("改好了，新的行號：" + "、".join(map(str, ids)) if ids else "那一段的字拿掉了") + ("" if live or not text.strip() else "。這段現在不在影片裡，要放進去就用 + 救回，或用 shots 加進鏡頭") + "\n" + _script(job_path, sounds)
+
+    def versions():
+        V = CP.versions(work)
+        return "新到舊：\n" + "\n".join(f"{a}　{b}　{c}　" + (f"剪接 {s} 秒，" if s else "") + f"字卡音效 {m}、畫面 {p}" for a, b, c, s, m, p in V) if V else "沒有以前的版本"
+
+    def go_back(version):
+        begin()
+        CP.restore(job_path, version.strip())
+        CP.merge_undo(work)
+        count("回到舊版本")
+        return "回去了\n" + shot_list()
     try:
-        text, use = agent.run(_prompt(job_path, say, sounds, files, info, at, hist, HANDS + styles.edit_text(job_path, tall, bool(name)) + taste.text(brand(job_path))), name or "照你說的改",
+        text, use = agent.run(_prompt(job_path, say, sounds, files, info, at, hist, "\n\n" + shot_list() + HANDS + styles.edit_text(job_path, tall, bool(name)) + taste.text(brand(job_path))), name or "照你說的改",
                               {"apply": ("套用修改指令，並拍下改到的地方", {"commands": ("字", "指令，一行一個；設計動畫另外附 ```html 名字 區塊")}, apply),
-                               "look": ("看成品指定秒數的畫面", {"times": ("數列", "成品的秒數，最多 16 個")}, look), "reset": ("把這次改的全部還原", {}, reset), **taste.tool(brand(job_path))}, d, SYSTEM, say_now, alive)
+                               "look": ("看成品指定秒數的畫面", {"times": ("數列", "成品的秒數，最多 16 個")}, look), "reset": ("還原到這次對話開始的樣子", {}, reset),
+                               "footage": ("全部原始素材的總覽圖", {}, footage), "source": ("看某一支原片指定秒數的畫面", {"clip": ("數", "第幾支，從 1 算"), "times": ("數列", "那一支的第幾秒，最多 20 個")}, source),
+                               "listen": ("聽聲音，回傳聽到的字和時間", {"clip": ("數", "第幾支原片，從 1 算；0 是聽成品"), "start": ("數", "從第幾秒"), "end": ("數", "到第幾秒，一次最多 90 秒"), "names": ("字", "（可不填）可能出現的名稱，用頓號分開")}, listen),
+                               "transcript": ("把原片某一段的逐字稿改成對的", {"clip": ("數", "第幾支，從 1 算"), "start": ("數", "從第幾秒"), "end": ("數", "到第幾秒"), "text": ("字", "這幾秒完整講的話，沒有話就給空字串")}, transcript),
+                               "shots": ("整支照這份鏡頭清單重排", {"shots": ("字", 'JSON 陣列，照播放順序：[{"clip":第幾支,"s":從第幾秒,"e":到第幾秒,"mute":1,"zoom":1}]，mute 關現場聲音，zoom 稍微推近，不用就不寫')}, shots),
+                               "versions": ("列出可以回去的版本", {}, versions), "go_back": ("回到某個版本", {"version": ("字", "版本代號，照 versions 列出來的")}, go_back), **taste.tool(brand(job_path))}, d, SYSTEM, say_now, alive)
     except agent.Unsupported:
         raise
     except RuntimeError as e:                                    # 做到一半停了（用量到上限）：改好的留著，講清楚

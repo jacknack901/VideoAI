@@ -435,7 +435,19 @@ def run_proofread():
     PROOF["running"] = False
 
 
+_AUTO_M = [os.path.getmtime(os.path.join(WORK, "phrases.json"))]
+
+
+def auto_sync():
+    """逐字稿被改過（Claude 重新聽過、還原）→ 重新讀"""
+    m = os.path.getmtime(os.path.join(WORK, "phrases.json"))
+    if m != _AUTO_M[0]:
+        AUTO[:] = R.fix_phrases(WORK)
+        _AUTO_M[0] = os.path.getmtime(os.path.join(WORK, "phrases.json"))
+
+
 def current_state():
+    auto_sync()
     phrases = json.loads(json.dumps(AUTO))
     edl = json.load(open(EDL, encoding="utf-8")) if os.path.exists(EDL) else {}
     R.apply_edl(phrases, edl)
@@ -457,7 +469,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "ears.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -1709,7 +1721,7 @@ class H(http.server.BaseHTTPRequestHandler):
             CP = fresh("claude_pack")
             try:
                 if path.endswith("restore"):
-                    CP.restore(JOB)
+                    CP.restore(JOB, body.get("which"))
                     r = {}
                 else:
                     r = CP.apply(JOB, str(body.get("text") or ""), sound_library(), task=body.get("task") or "full")
@@ -1762,6 +1774,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if body.get("drop"):
                 S.drop(str(body["drop"]))
             return self._json({"styles": S.load()})
+        if path == "/api/listen":                               # 重新聽某一段（Claude 用的耳朵，不改任何東西）
+            E = fresh("ears")
+            return self._json(E.listen(WORK, int(body["clip"]) - 1, float(body["s"]), float(body["e"]), str(body.get("names") or "")))
         if path == "/api/taste":                                # Claude 記得的喜好：看、改
             T, b = fresh("taste"), json.load(open(JOB, encoding="utf-8")).get("brand")
             if isinstance(body.get("all"), list):

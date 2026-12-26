@@ -84,6 +84,7 @@ CUT = """# 這次的工作
 把這些原始素材剪成一支完整的成品，不是預告。結構、節奏、字的位置都照下面「剪輯風格」做，但要剪得比範例更乾淨。
 - 成品 {lo:.0f}～{hi:.0f} 秒（結尾卡另外算 {cta} 秒）。素材不夠就短一點，不要硬撐。
 - 你可以用任何原始鏡頭，不是只有有講話的地方。先看「鏡頭總覽」，每格上面是「第幾支｜第幾秒」；看不清楚、想知道動作從哪裡開始，就用 source 看那幾秒連續的畫面。
+- 他講出來的品名、角色名、比例、尺寸、價格、贊助或感謝的店家，畫面和聲音都要留，就算風格說那一段不放人聲。逐字稿會漏字、聽錯：看到他在講話但那裡沒有字、或字很怪，就用 listen 去聽，再用 transcript 把字改對（字幕會跟著對）。你聽得到，不要叫使用者去聽。
 - 選鏡頭要挑：對焦清楚、穩、東西完整、有動作的那一段。切在動作剛開始，不要切在晃動或手擋住的時候。
 - 講話的鏡頭用行號（聲音和字幕會自動帶出來）；只要畫面的鏡頭用 clip、s、e，加 "mute":1 把現場聲音關掉。
 
@@ -983,6 +984,7 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
         if ec:
             R["html"]["cta"] = ENDHTML if ec != "none" else '<div style="position:absolute;inset:0;background:#000"></div>'
         parts, gs, cl, bgm, bad = build(ctx, R, vids, songs, snds, W, H, gz)
+        R.setdefault("extra", {})["raw"] = main
         for i, (c, s, e) in enumerate(parts if main else ()):
             if any(k == c and min(e, b) - max(s, a) > .03 for k, a, b in parts[:i]):
                 bad.append(f"第 {c + 1} 支 {s:.1f}～{e:.1f} 秒前面已經用過，同一秒原片只能出現一次，換別的鏡頭")
@@ -1049,6 +1051,21 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
             return "這幾秒看不到畫面"
         ED.sheet(fs, os.path.join(d, "原片.jpg"), 5 if ctx["vertical"] else 4, 340 if ctx["vertical"] else 480)
         return "在「原片.jpg」"
+
+    def listen(clip, start, end, names=""):
+        import ears
+        prog("Claude 正在聽…")
+        return ears.say(ears.listen(work, int(clip) - 1, start, end, names))
+
+    def transcript(clip, start, end, text):
+        import ears
+        ears.write(job_path, int(clip) - 1, float(start), float(end), text, keep=True)
+        new = ST.context(job_path, raw=main)
+        L[:] = new["lines"]
+        ctx.update(phrases=new["phrases"], spans=new["spans"])
+        return "改好了。行號整個重編，cut.json 裡用到行號的地方要照新的改：\n" + "\n".join(f"{i + 1} {x['oe'] - x['o']:.1f}s {x['ac'] + 1}｜{x['at']:.1f} {x['text']}" for i, x in enumerate(L))
+    EAR = {"listen": ("聽某一支原片的一段，回傳聽到的字和時間", {"clip": ("數", "第幾支，從 1 算"), "start": ("數", "從第幾秒"), "end": ("數", "到第幾秒，一次最多 90 秒"), "names": ("字", "（可不填）可能出現的名稱，用頓號分開")}, listen),
+           "transcript": ("把原片某一段的逐字稿改成對的", {"clip": ("數", "第幾支，從 1 算"), "start": ("數", "從第幾秒"), "end": ("數", "到第幾秒"), "text": ("字", "這幾秒完整講的話，沒有話就給空字串")}, transcript)}
     if old:
         _write_desk(d, old)
         ask = f"\n\n桌上已經是現在這一支的檔案。照這個要求改，沒提到的不要動：{say.strip()[:800]}"
@@ -1060,7 +1077,7 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
     try:
         text, use = agent.run(base + HANDS.format(n=most) + ask, "改精華短影音" if old else f"照風格剪：{sty['name']}" if sty else "剪精華短影音",
                               {"check": ("照現在的檔案排一次，檢查長度、時間、排版", {}, check), "preview": ("做成真的試片，拼成圖給你看", {}, preview),
-                               "look": ("看試片裡指定的秒數", {"times": ("數列", "要看的秒數，最多 16 個")}, see), **({"source": ("看原始素材指定秒數的畫面，挑鏡頭用", {"clip": ("數", "第幾支"), "times": ("數列", "那一支的第幾秒，最多 20 個")}, source)} if sty else {}), **taste.tool(ctx["job"].get("brand"))}, d, how["system"], prog, alive)
+                               "look": ("看試片裡指定的秒數", {"times": ("數列", "要看的秒數，最多 16 個")}, see), **({"source": ("看原始素材指定秒數的畫面，挑鏡頭用", {"clip": ("數", "第幾支"), "times": ("數列", "那一支的第幾秒，最多 20 個")}, source), **EAR} if sty else {}), **taste.tool(ctx["job"].get("brand"))}, d, how["system"], prog, alive)
     except agent.Unsupported:
         raise
     except RuntimeError as e:                                    # 做到一半用量到上限：已經有試片就用最後那一版
@@ -1086,7 +1103,7 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
 def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lambda: True, rid=None, style=None, main=False):
     """rid 有值是改原本那支。style 是風格代號（styles.json）：把素材照那個風格剪成完整的一支；沒有就是從長片剪精華。
     main：剪的是主影片，做好由 autocut.lay 攤到時間軸，所以同一秒原片不能用兩次，結尾卡由品牌設定放"""
-    ctx = ST.context(job_path)
+    ctx = ST.context(job_path, raw=main)
     work, L = ctx["work"], ctx["lines"]
     if rid and not style:
         style = next((x.get("style") for x in _items(work) if x["id"] == rid), None)

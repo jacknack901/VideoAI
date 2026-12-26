@@ -173,7 +173,7 @@ def src_time(spans, o):
     return (spans[-1][0], spans[-1][2]) if spans else (0, 0.0)
 
 
-def context(job_path):
+def context(job_path, raw=False):
     import roughcut as R
     import subtitles as SB
     import proofread as PR
@@ -185,6 +185,10 @@ def context(job_path):
     edl = _read(os.path.join(work, "edl_final.json"), {})
     if job.get("mode") == "nocut":
         edl = {**edl, "nocut": True}
+    if raw:                                                      # 照風格剪：從頭挑，不管現在剪成什麼樣子
+        edl = {"nocut": True}
+        for p in phrases:
+            p.update(status="K", wkeep=None)
     R.apply_edl(phrases, edl)
     spans = [list(x) for x in R.final_spans(copy.deepcopy(phrases), clips, work, edl)]
     PR.apply_to_phrases(phrases, work)

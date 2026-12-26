@@ -139,6 +139,14 @@ def transcribe(clips, work):
                     data.append({"c": ci, "s": round(w.start, 3), "e": round(w.end, 3), "t": t,
                                  "p": round(w.probability, 2)})
         done_before += c["duration"]
+    try:                                                         # 有人聲卻沒字的地方，換個聽法再聽一次
+        import ears
+        status(stage="asr", pct=100, msg="補聽漏掉的地方…")
+        n = ears.holes(data, clips, work, model)
+        if n:
+            print(f"  補聽了 {n} 處漏掉的話", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("  補聽略過：", repr(e), flush=True)
     json.dump(data, open(out, "w", encoding="utf-8"), ensure_ascii=False)
     return data
 

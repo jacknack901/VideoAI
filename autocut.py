@@ -55,6 +55,67 @@ def run(job_path, sounds=(), say="", prog=lambda m: None, alive=lambda: True, st
     return {"applied": out, "use": {**r["use"], "note": ""}, "reply": out["say"]}
 
 
+def states(phrases, loud, texts=()):
+    """有聲音的片段 → 每個字留不留（status、wkeep、seq_on）"""
+    status, wkeep, on = {}, {}, []
+    for p in phrases:
+        k = []
+        for i, w in enumerate(p["words"]):
+            m = (w["s"] + w["e"]) / 2
+            q = any(c == w["c"] and s <= m < e for c, s, e in loud) and not any(c == w["c"] and s - .3 <= m < e for c, s, e in texts)
+            k.append(int(q))
+            if q:
+                on.append(f"{p['id']}:{i}")
+        status[str(p["id"])] = "K" if any(k) else "D"
+        if any(k) and not all(k):
+            wkeep[str(p["id"])] = k
+    return status, wkeep, on
+
+
+def shots(job_path):
+    """現在影片的每個鏡頭 → [(成品起, 迄, 第幾支, 原片起, 迄, 靜音, 推近)]"""
+    import reel
+    ctx = ST.context(job_path)
+    e, at, out = ST._read(os.path.join(ctx["work"], "edl_final.json"), {}), 0.0, []
+    for c, s, t in ctx["spans"]:
+        out.append((round(at, 2), round(at + t - s, 2), c + 1, round(s, 2), round(t, 2), bool(reel.ranges([[c, s, t]], e.get("mute"))), bool(reel.zooms([[c, s, t]], e.get("zoom")))))
+        at += t - s
+    return out
+
+
+def set_shots(job_path, L):
+    """整支照這個鏡頭清單重排。L：[{"clip","s","e","mute","zoom"}]。→ 問題（空的就是好了）"""
+    import reel
+    ctx = ST.context(job_path)
+    work, clips, parts, mute, zoom, bad = ctx["work"], ctx["clips"], [], [], [], []
+    for i, x in enumerate(L):
+        try:
+            c, s, e = int(x["clip"]) - 1, float(x["s"]), float(x["e"])
+        except (KeyError, TypeError, ValueError):
+            bad.append(f"第 {i + 1} 個看不懂：{json.dumps(x, ensure_ascii=False)}")
+            continue
+        if not 0 <= c < len(clips) or s < 0 or e - s < .04 or s > clips[c]["duration"] - .1:
+            bad.append(f"第 {i + 1} 個超出原片")
+            continue
+        e = min(e, clips[c]["duration"] - .03)
+        k = next((n for n, (q, a, b) in enumerate(parts) if q == c and min(e, b) - max(s, a) > .03), None)
+        if k is not None:
+            bad.append(f"第 {i + 1} 個和第 {k + 1} 個用到同一秒原片，同一秒只能出現一次")
+            continue
+        r = [c, round(s, 3), round(e, 3)]
+        parts.append(r)
+        mute += [r] if x.get("mute") else []
+        zoom += [r] if x.get("zoom") else []
+    if bad or not parts:
+        return bad or ["沒有鏡頭"]
+    phrases = ST._read(os.path.join(work, "phrases.json"), [])
+    status, wkeep, on = states(phrases, [p for p in parts if not reel.ranges([p], mute)])
+    ep = os.path.join(work, "edl_final.json")
+    edl = ST._read(ep, {})
+    ST._write(ep, {"_saved_by": "claude", "_saved_at": time.strftime("%Y-%m-%d %H:%M:%S"), "_notes": edl.get("_notes", {}), "state": {"status": status, "wkeep": wkeep}, "nocut": False, "seq": parts, "seq_on": on, "mute": mute, "zoom": zoom})
+    return []
+
+
 def lay(job_path, rid):
     """剪好的那一支 → 主時間軸"""
     import aigen
@@ -71,18 +132,7 @@ def lay(job_path, rid):
     phrases = ST._read(os.path.join(work, "phrases.json"), [])
     loud = [p for p in parts if not reel.ranges([p], it.get("mute"))]
     texts = [(x["c"], x["s"], x["e"] if x["c2"] == x["c"] else 1e9) for x in it.get("texts") or []]
-    status, wkeep, on = {}, {}, []
-    for p in phrases:
-        k = []
-        for i, w in enumerate(p["words"]):
-            m = (w["s"] + w["e"]) / 2
-            q = any(c == w["c"] and s <= m < e for c, s, e in loud) and not any(c == w["c"] and s - .3 <= m < e for c, s, e in texts)
-            k.append(int(q))
-            if q:
-                on.append(f"{p['id']}:{i}")
-        status[str(p["id"])] = "K" if any(k) else "D"
-        if any(k) and not all(k):
-            wkeep[str(p["id"])] = k
+    status, wkeep, on = states(phrases, loud, texts)
     ep = os.path.join(work, "edl_final.json")
     edl = ST._read(ep, {})
     zoom = reel.framing(old, it["gfx"], it.get("clips") or [], [], 20)[1] + reel.zooms(old, it.get("zoom"))

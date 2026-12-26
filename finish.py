@@ -454,6 +454,9 @@ def main(bl=False):
     full_spans, short_at = spans, 0.0
     if reel:
         import reel as RL_
+        if reel.get("raw"):                                      # 從全部原片挑的，粗剪刪掉的字也算
+            for p in phrases:
+                p.update(status="K", wkeep=[True] * len(p["words"]))
         reel = short = RL_.tidy_item(work, reel, phrases)
     if short:
         spans = ST.slice_spans(spans, short)

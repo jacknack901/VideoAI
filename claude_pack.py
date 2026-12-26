@@ -591,47 +591,108 @@ def parse(job_path, text, task="full"):
 
 
 def _stack(work):
+    """完整的備份，舊到新。Windows 有時刪不乾淨，剩下的空殼不可以拿來還原（以前會把剪接、字卡整個還原不見）"""
     d = os.path.join(_dir(work), "undo")
     os.makedirs(d, exist_ok=True)
-    return d, sorted(os.listdir(d))
+    return d, sorted(x for x in os.listdir(d) if not x.startswith("_") and (os.path.exists(os.path.join(d, x, "_ok")) or os.path.exists(os.path.join(d, x, "edl_final.json"))))
 
 
-def backup(work):
+BACK = FILES + ("phrases.json", "claude/needs.json", "claude/applied.json")
+
+
+def _drop(d):
+    """刪一個備份：先改名（改了名就不會再被當成備份），再刪"""
+    t = os.path.join(os.path.dirname(d), "_del_" + os.path.basename(d))
+    try:
+        os.rename(d, t)
+    except OSError:                                              # 有檔案被鎖住，先把認得出來的檔案拿掉
+        for n in ("_ok", "edl_final.json"):
+            try:
+                os.remove(os.path.join(d, n))
+            except OSError:
+                pass
+        t = d
+    shutil.rmtree(t, ignore_errors=True)
+
+
+def backup(work, why=""):
     root, old = _stack(work)
-    for x in old[:-9]:                                        # 最多留 10 步
-        shutil.rmtree(os.path.join(root, x), ignore_errors=True)
+    for x in os.listdir(root):                                   # 上次沒刪乾淨的
+        if x.startswith("_del_"):
+            shutil.rmtree(os.path.join(root, x), ignore_errors=True)
+    for x in old[:-24]:                                       # 最多留 25 步
+        _drop(os.path.join(root, x))
     d = os.path.join(root, f"{time.time():.3f}")
     os.makedirs(d)
-    for f in FILES + ("claude/needs.json", "claude/applied.json"):
+    for f in BACK:
         s = os.path.join(work, f)
         if os.path.exists(s):
             shutil.copy(s, os.path.join(d, os.path.basename(f)))
+    with open(os.path.join(d, "_ok"), "w", encoding="utf-8") as f:       # 最後才寫：有這個才算完整
+        f.write(why[:200])
+    return d
 
 
 def merge_undo(work):
     """把最後兩次修改併成一步：丟掉後面那份備份"""
     root, old = _stack(work)
     if len(old) > 1:
-        shutil.rmtree(os.path.join(root, old[-1]), ignore_errors=True)
+        _drop(os.path.join(root, old[-1]))
+
+
+def merge_top(work):
+    """丟掉最新的一份備份"""
+    root, old = _stack(work)
+    if old:
+        _drop(os.path.join(root, old[-1]))
+
+
+def versions(work):
+    """可以回去的版本，新到舊 → [(代號, 什麼時候, 說明, 成品幾秒)]"""
+    root, old = _stack(work)
+    out = []
+    for x in reversed(old):
+        d = os.path.join(root, x)
+        a, e = ST._read(os.path.join(d, "applied.json"), {}), ST._read(os.path.join(d, "edl_final.json"), {})
+        sec = sum(q[2] - q[1] for q in e.get("seq") or [])
+        out.append((x, time.strftime("%m-%d %H:%M", time.localtime(float(x))), (a.get("task") or "") + " " + "、".join(f"{k} {v}" for k, v in (a.get("count") or {}).items()), round(sec, 1), len(ST._read(os.path.join(d, "marks.json"), [])), len(ST._read(os.path.join(d, "placements.json"), []))))
+    return out
+
+
+def snapshot(work):
+    """現在的樣子（放在記憶體裡）"""
+    return {f: ST._read(os.path.join(work, f), None) if os.path.exists(os.path.join(work, f)) else None for f in BACK}
+
+
+def put_back(work, snap):
+    for f, v in snap.items():
+        t = os.path.join(work, f)
+        if v is not None:
+            ST._write(t, v)                                      # 寫完才換上去，剪輯器不會讀到一半
+        elif os.path.exists(t):
+            os.remove(t)
 
 
 def can_restore(work):
     return bool(_stack(work)[1])
 
 
-def restore(job_path):
+def restore(job_path, which=None):
+    """回到上一個版本；which 是指定的版本（會先把現在的留一份，後悔了還能回來）"""
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
     root, old = _stack(work)
-    if not old:
+    if not old or which and which not in old:
         raise ValueError("沒有可以還原的備份")
-    d = os.path.join(root, old[-1])
-    for f in FILES + ("claude/needs.json", "claude/applied.json"):
-        b, t = os.path.join(d, os.path.basename(f)), os.path.join(work, f)
-        if os.path.exists(b):
-            ST._write(t, ST._read(b, {}))                      # 寫完才換上去，剪輯器不會讀到一半
-        elif os.path.exists(t):
-            os.remove(t)
-    shutil.rmtree(d, ignore_errors=True)
+    d, full = os.path.join(root, which or old[-1]), None
+    full = os.path.exists(os.path.join(d, "_ok"))
+    snap = {f: ST._read(os.path.join(d, os.path.basename(f)), {}) if os.path.exists(os.path.join(d, os.path.basename(f))) else None for f in BACK}
+    if not full:
+        snap.pop("phrases.json")                                 # 舊的備份沒有存逐字稿
+    if which:
+        backup(work, "回到舊版本之前")
+    put_back(work, snap)
+    if not which:
+        _drop(d)
 
 
 def web_images(job_path, text, use, progress=lambda f, m: None):
