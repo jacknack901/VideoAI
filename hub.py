@@ -176,7 +176,7 @@ def start_rough(name):
         stdout=log, stderr=subprocess.STDOUT, env=env, creationflags=NOWIN)
 
 
-def create_project(title, brand, kind, sources, start, mode=None, claude=False):
+def create_project(title, brand, kind, sources, start, mode=None, claude=False, style=None):
     date = time.strftime("%Y%m%d")
     name = "_".join(x for x in (date, safe(brand) if brand else "", safe(title)) if x)
     base, k = name, 2
@@ -186,7 +186,7 @@ def create_project(title, brand, kind, sources, start, mode=None, claude=False):
     os.makedirs(os.path.join(d, "work"))
     os.makedirs(os.path.join(d, "output"))
     os.makedirs(os.path.join(d, "素材"))
-    job = {"title": title, "brand": brand or None, "type": kind or None, "mode": mode or None, "claude": bool(claude), "sources": sources,
+    job = {"title": title, "brand": brand or None, "type": kind or None, "mode": mode or None, "claude": bool(claude), "style": style or None, "sources": sources,
            "created": time.strftime("%Y-%m-%d %H:%M")}
     json.dump(job, open(os.path.join(d, "job.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     for fn, what, script in (("open_editor.bat", "editor", "editor_server.py"),
@@ -414,6 +414,9 @@ class H(http.server.BaseHTTPRequestHandler):
         elif path == "/api/claude":
             import claude_call
             self._json(claude_call.status(fresh="fresh=1" in self.path))
+        elif path == "/api/styles":
+            import styles
+            self._json({"styles": [{k: s[k] for k in ("id", "name", "shape", "when")} for s in styles.load()]})
         elif path == "/api/update":
             import update
             self._json(update.check("force=1" in self.path))
@@ -474,7 +477,7 @@ class H(http.server.BaseHTTPRequestHandler):
             src = b.get("sources") or []
             if not expand(src):
                 return self._json({"error": "沒有可用的影片檔"}, 400)
-            name = create_project(b.get("title") or "未命名影片", b.get("brand"), b.get("type"), src, b.get("start"), b.get("mode"), b.get("claude"))
+            name = create_project(b.get("title") or "未命名影片", b.get("brand"), b.get("type"), src, b.get("start"), b.get("mode"), b.get("claude"), b.get("style"))
             return self._json({"ok": True, "name": name})
         if path in ("/api/claude_install", "/api/claude_login", "/api/claude_pick"):
             try:

@@ -251,7 +251,7 @@ AG.CTX["sounds"] = sound_library
 
 def learn_now(state=None, ins=None):
     """record the user's corrections for the learning system (never blocks editing)."""
-    if NOCUT():
+    if NOCUT() or SEQ():
         return   # 已剪好的影片不是自動粗剪的結果，不拿來學習
     try:
         if state is None:
@@ -457,7 +457,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -585,6 +585,22 @@ def run_claude(jid, task, say, at=None):
         if task in ("rough", "first", "card", "full"):          # 粗剪、字卡、全部一次做：也讓 Claude 自己做、自己看、自己改
             E = fresh("edit_ai")
             r = E.run(JOB, f"http://127.0.0.1:{port}/", E.JOBS[task], sound_library(), None, msg, alive, refresh_subtitles_soon, name=fresh("claude_pack").TASKS[task][0])
+            if alive():
+                CLJ.update(running=False, task=task, **(r or {}))
+            return
+        if task == "style":                                     # 照我的風格剪主影片：直式挑鏡頭重剪，橫式走全部一次做
+            q, AU = json.loads(say or "{}"), fresh("autocut")
+            tall, has = AU.ready(JOB)
+            if not has:
+                raise ValueError("這個方向還沒有風格，先學一種")
+            if q.get("style") and q["style"] != "auto":
+                fresh("styles").choose(JOB, tall, q["style"])
+            if tall:
+                r = AU.run(JOB, sound_library(), str(q.get("say") or ""), msg, alive, q.get("style") or "auto")
+                refresh_subtitles_soon()
+            else:
+                E = fresh("edit_ai")
+                r = E.run(JOB, f"http://127.0.0.1:{port}/", E.JOBS["full"] + (f"\n剪輯師另外說（最重要）：{q['say'][:800]}" if q.get("say") else ""), sound_library(), None, msg, alive, refresh_subtitles_soon, name="照我的風格剪")
             if alive():
                 CLJ.update(running=False, task=task, **(r or {}))
             return
@@ -759,11 +775,17 @@ def NOCUT():
         return False
 
 
+def SEQ():
+    """照風格剪好的鏡頭順序（autocut.py），存檔和算片段都要帶著"""
+    e = ST0._read(EDL, {}) if os.path.exists(EDL) else {}
+    return {k: e[k] for k in ("seq", "seq_on", "mute", "zoom") if e.get(k)}
+
+
 def spans_for(state, insert_after, extra=None, cuts=None):
     hot_reload()
     phrases = json.loads(json.dumps(AUTO))
     R.apply_edl(phrases, {"state": state})
-    return R.final_spans(phrases, clips, WORK, {"insert_after": insert_after, "extra": extra or [], "cuts": cuts or [], "nocut": NOCUT()})
+    return R.final_spans(phrases, clips, WORK, {"insert_after": insert_after, "extra": extra or [], "cuts": cuts or [], "nocut": NOCUT(), **SEQ()})
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -813,7 +835,7 @@ class H(http.server.BaseHTTPRequestHandler):
                           "available": None},
                 "title": job.get("title", ""), "nocut": NOCUT(), "subtitles": job.get("subtitles", True), "proxy": PROXY or {"offsets": EST_OFFSETS, "total": EST_TOTAL},
                 "proxy_ready": PROXY is not None, "outputs": output_state(), "spec": {**ST0.out_spec(), "sizes": ST0.SIZE_ZH, "fpss": ST0.FPS_ZH},
-                "insert_after": ins, **{k: (json.load(open(EDL, encoding="utf-8")).get(k, []) if os.path.exists(EDL) else []) for k in ("extra", "cuts", "splits")},
+                "insert_after": ins, **{k: (json.load(open(EDL, encoding="utf-8")).get(k, []) if os.path.exists(EDL) else []) for k in ("extra", "cuts", "splits", "mute", "zoom")}, "styled": bool(SEQ()),
                 "phrases": [{"id": p["id"], "c": p["c"], "why": p.get("why", ""), "flag": p.get("flag", ""),
                              "auto": p.get("why", "") if p["status"] == "D" else "",
                              "w": [[round(w["s"], 2), round(w["e"], 2),
@@ -874,12 +896,13 @@ class H(http.server.BaseHTTPRequestHandler):
             F_ = fresh("finish")
             d = os.path.join(WORK, "_cardcache")
             os.makedirs(d, exist_ok=True)
-            fp = os.path.join(d, hashlib.md5(f"{text}|{style}|{vert}|{os.path.getmtime(F_.__file__)}|{os.path.getmtime(F_.cards.__file__)}".encode()).hexdigest() + ".png")
+            hl = q.get("hl", [""])[0][:20]
+            fp = os.path.join(d, hashlib.md5(f"{text}|{hl}|{style}|{vert}|{os.path.getmtime(F_.__file__)}|{os.path.getmtime(F_.cards.__file__)}".encode()).hexdigest() + ".png")
             if not os.path.exists(fp):
                 try:
                     with CARD_LOCK:                      # one at a time: the drawing code is loaded on first use
                         if not os.path.exists(fp):
-                            F_.text_card_png(text or " ", style, 1080 if vert else 1920, 1920 if vert else 1080, vert, fp + ".tmp.png", 1.0)
+                            F_.text_card_png(text or " ", style, 1080 if vert else 1920, 1920 if vert else 1080, vert, fp + ".tmp.png", 1.0, hl)
                             os.replace(fp + ".tmp.png", fp)
                 except Exception as e:  # noqa: BLE001
                     print("字卡預覽失敗：", e, flush=True)
@@ -1942,7 +1965,7 @@ class H(http.server.BaseHTTPRequestHandler):
                    "state": body["state"], "insert_after": body.get("insert_after", {}),
                    "extra": body.get("extra", old.get("extra", [])), "cuts": body.get("cuts", old.get("cuts", [])),
                    "splits": body.get("splits", old.get("splits", [])), "_notes": old.get("_notes", {}),
-                   "nocut": NOCUT()}
+                   "nocut": NOCUT(), **SEQ()}
             dump_json(new, EDL)
             if not NOCUT():
                 learn_now(body["state"], body.get("insert_after", {}))

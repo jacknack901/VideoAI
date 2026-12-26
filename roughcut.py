@@ -519,9 +519,50 @@ def nocut_spans(phrases, clips):
     return out
 
 
+def seq_spans(phrases, edl):
+    """照風格剪好的（edl.seq）：照順序播的原片範圍。之後刪掉的字扣掉、補回的字接回去、移動的句子換位置"""
+    spans, on, cut, back = [list(x) for x in edl["seq"]], set(edl.get("seq_on") or []), {}, []
+    for p in phrases:
+        run = None
+        for i, (w, k) in enumerate(zip(p["words"], p.get("wkeep") or [True] * len(p["words"]))):
+            keep, was = p["status"] == "K" and bool(k), f"{p['id']}:{i}" in on
+            if was and not keep:
+                L = cut.setdefault(w["c"], [])
+                if L and 0 <= w["s"] - L[-1][1] < .4:            # 連著刪的字，中間的停頓一起拿掉
+                    L[-1][1] = w["e"] + .03
+                else:
+                    L.append([w["s"] - .03, w["e"] + .03])
+            if keep and not was:
+                if run and w["c"] == run[0] and w["s"] - run[2] < .6:
+                    run[2] = w["e"] + .06
+                else:
+                    run = [w["c"], max(0, w["s"] - .06), w["e"] + .06]
+                    back.append(run)
+            else:
+                run = None
+    spans = sub_cuts(spans, [[c, a, b] for c, L in cut.items() for a, b in L])
+    spans = add_extra(spans, back) if back else spans
+    byid = {p["id"]: p for p in phrases}
+    rng = lambda p: (p["words"][0]["c"], p["words"][0]["s"] - .06, p["words"][-1]["e"] + .06)  # noqa: E731
+    hit = lambda x, r: x[0] == r[0] and min(x[2], r[2]) - max(x[1], r[1]) > .02  # noqa: E731
+    for k, ids in (edl.get("insert_after") or {}).items():
+        a, mv = byid.get(int(k)), []
+        for i in ids:
+            if i in byid and byid[i]["words"]:
+                r = rng(byid[i])
+                mv += [[x[0], max(x[1], r[1]), min(x[2], r[2])] for x in spans if hit(x, r)]
+                spans = sub_cuts(spans, [list(r)])
+        n = max((j for j, x in enumerate(spans) if a and a["words"] and hit(x, rng(a))), default=len(spans) - 1)
+        spans[n + 1:n + 1] = mv
+    return [[c, round(s, 3), round(e, 3)] for c, s, e in spans if e - s > .04]
+
+
 def final_spans(phrases, clips, work, edl):
     """what is actually played/rendered: kept words → pauses tightened → restored ranges added back."""
-    if edl.get("nocut") or not phrases:                          # 沒有人講話的素材：整段都留
+    if edl.get("seq"):
+        base = seq_spans(phrases, edl)
+        base = add_extra(base, edl.get("extra")) if edl.get("extra") else base
+    elif edl.get("nocut") or not phrases:                          # 沒有人講話的素材：整段都留
         base = nocut_spans(phrases, clips)
         base = add_extra(base, edl.get("extra")) if edl.get("extra") else base
     else:
@@ -1018,6 +1059,22 @@ def main():
             except Exception as e:  # noqa: BLE001
                 print("  Claude 沒有完成，先用本機的粗剪：", e, flush=True)
                 claude_note = {"ok": False, "msg": str(e)[:200]}
+            json.dump(claude_note, open(os.path.join(work, "claude_auto.json"), "w", encoding="utf-8"), ensure_ascii=False)
+        if jp.lower().endswith(".json") and (jb := json.load(open(jp, encoding="utf-8"))).get("claude") and jb.get("style") and not nocut:
+            try:                                                 # 照使用者的風格剪：剛匯入就做，打開剪輯器就是剪好的
+                import autocut
+                has = autocut.ready(jp)[1]
+                if has:
+                    say = lambda m: status(stage="proof", pct=0, msg="照你的風格剪：" + m)  # noqa: E731
+                    say("準備中…")
+                    print("[2/3] 照你的風格剪…", flush=True)
+                    proxy_t.join()
+                    r = autocut.headless(jp, jb["style"], say)
+                    print("  剪好了：" + "、".join(f"{k} {v}" for k, v in ((r or {}).get("applied") or {}).get("count", {}).items()), flush=True)
+                    claude_note = {"ok": True, "msg": "照你的風格剪好了"}
+            except Exception as e:  # noqa: BLE001
+                print("  照風格剪沒有完成，先用一般粗剪：", e, flush=True)
+                claude_note = {"ok": False, "msg": "照風格剪沒有完成，先用一般粗剪：" + str(e)[:160]}
             json.dump(claude_note, open(os.path.join(work, "claude_auto.json"), "w", encoding="utf-8"), ensure_ascii=False)
         status(stage="proxy", msg="準備剪輯器影片…")
         print("[2/3] 自動剪輯完成，準備剪輯器影片…", flush=True)

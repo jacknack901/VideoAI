@@ -679,7 +679,7 @@
 <script>
 const $ = s => document.querySelector(s);
 const v = $('#v');
-let P = [], byId = {}, keep = {}, ins = {}, extra = [], cuts = [], splits = [], order = [], words = [], offsets = [], rawTotal = 0;
+let P = [], byId = {}, keep = {}, ins = {}, extra = [], cuts = [], splits = [], MUTES = [], ZOOMS = [], STYLED = false, order = [], words = [], offsets = [], rawTotal = 0;
 let spans = [], cum = [], editLen = 0, cur = -1, mode = 'edit';
 let selA = null, selB = null, dirty = false, undo = [], redo = [], qHits = [], qIdx = -1;
 const WHY = { 'repeat': '重複', 'filler': '贅詞', 'retake-cue': '重來', 'stutter': '疊字', 'review': '審稿', 'editor': '手動', 'learned': '習慣' };
@@ -696,7 +696,7 @@ async function load() {
   $('#title').textContent = d.title || '剪輯器'; PROOF_T = d.proof && d.proof.ai_time; OUT = d.outputs || {};
   document.title = '剪輯器 - ' + (d.title || '');
   P = d.phrases; offsets = d.proxy.offsets; rawTotal = d.proxy.total;
-  ins = d.insert_after || {}; extra = d.extra || []; cuts = d.cuts || []; splits = d.splits || [];
+  MUTES = d.mute || []; ZOOMS = d.zoom || []; STYLED = !!d.styled; ins = d.insert_after || {}; extra = d.extra || []; cuts = d.cuts || []; splits = d.splits || [];
   if (d.nocut) $('#nocutTag').style.display = ''; $('#subOn').checked = d.subtitles !== false;
   P.forEach(p => { byId[p.id] = p; keep[p.id] = p.w.map(w => w[3]); });
   $('#sRaw').textContent = fmt(rawTotal);
@@ -2317,7 +2317,7 @@ function marksTick(t) {
   if (tm) {
     o.className = 'ed'; o.dataset.ek = 'tx'; o.dataset.id = tm.id; o.style.display = 'block';
     const img = $('#ovlTi'), vert = v.videoHeight > v.videoWidth, FW = vert ? 1080 : 1920;
-    const src = `/cardpng?style=${encodeURIComponent(tm.style || 'white')}&v=${vert ? 1 : 0}&text=${encodeURIComponent(tm.text || '')}`;
+    const src = `/cardpng?style=${encodeURIComponent(tm.style || 'white')}&v=${vert ? 1 : 0}&text=${encodeURIComponent(tm.text || '')}${tm.hl ? '&hl=' + encodeURIComponent(tm.hl) : ''}`;
     if (img.dataset.src !== src) { img.dataset.src = src; img.src = src; }
     if (!drag || drag.el !== o) {
       const b = txBox(tm);
@@ -2667,11 +2667,13 @@ async function mixPoll() {
   if (!was || was.running !== m.running || was.msg !== m.msg || was.k !== m.k || was.err !== m.err) { const b = $('#mxSt'); if (b && typeof mxStat === 'function') b.innerHTML = mxStat(); }
   mixT = setTimeout(mixPoll, m.running ? 900 : 4000);
 }
+const inR = (L, c, a, b) => L.some(q => q[0] === c && Math.min(b, q[2]) - Math.max(a, q[1]) > (b - a) * .6);      // 照風格剪的：這個鏡頭要靜音、要推近（reel.ranges）
 let punchFor = null, punchOn = new Set();
 function studioTick() {
   if (!ST) return;
   if (punchFor !== spans) { punchFor = spans; punchOn = new Set(); let on = false; spans.forEach((s, i) => { if (s.pe - s.ps >= 1.2) { if (on) punchOn.add(i); on = !on; } }); }
-  const z = ST.opt.punches[ST.set.punch].z, t = v.currentTime;
+  const sz = STYLED && ST.set.punch === 'off'; if (sz && punchOn.sz !== spans) { punchOn = new Set(); spans.forEach((s, i) => { const o = offsets[s.c]; if (inR(ZOOMS, s.c, s.ps - o, s.pe - o)) punchOn.add(i); }); punchOn.sz = spans; }
+  const z = ST.opt.punches[sz ? 'strong' : ST.set.punch].z, t = v.currentTime;
   const i = z > 1 && mode === 'edit' ? spans.findIndex(s => t >= s.ps && t < s.pe) : -1;
   const tr = i >= 0 && punchOn.has(i) ? `scale(${z})` : '';
   if (v.style.transform !== tr) { v.style.transformOrigin = '50% 38%'; v.style.transform = tr; }
@@ -2723,10 +2725,13 @@ function cardMark(d, i) { return { id: `m${Date.now()}${i}a`, kind: 'text', c: d
 function sfxMark(d, i) { return { id: `m${Date.now()}${i}b`, kind: 'sfx', c: d.c, t: d.t, p: d.sfx || d.p, vol: .6 }; }
 
 const sameMsg = L => { const m = new Map(); L.forEach(x => { const k = m.get(x.msg); if (k) k.n++; else m.set(x.msg, { ...x, n: 1 }); }); return [...m.values()].map(x => x.n > 1 ? { ...x, msg: `${x.msg}（${x.n} 處）` } : x); };      // 一樣的提醒合成一行
-let rlSay = '', rlWide = false, rlSty = null, rlMode = 'cut', STY = null, styOpen = false; try { rlMode = localStorage.getItem('rlMode') || 'cut'; } catch (e) { }      // 一鍵精華短影音
+let rlSay = '', rlWide = false, rlSty = null, STY = null, styOpen = false, stySay = '';      // 一鍵精華短影音
 const stylePick = () => {
-  const A = STY || [], L = A.filter(s => s.shape === 'both' || (s.shape === 'wide') === rlWide);
-  return `<div class="pills2"><button data-sty="" class="${rlSty ? '' : 'on'}">自動判斷</button>${L.map(s => `<button data-sty="${s.id}" class="${rlSty === s.id ? 'on' : ''}" title="${esc2(s.when)}">${esc2(s.name)}</button>`).join('')}</div>
+  const A = STY || [], L = A.filter(s => s.shape === 'both' || (s.shape === 'wide') === (v.videoWidth > v.videoHeight));
+  return `<div class="stymain"><h4>照我的風格剪</h4><p class="phint">看完全部的原始鏡頭，照你喜歡的手法重新剪這支影片：挑鏡頭、排順序、上字、配樂，直接放在時間軸上，每一樣都能再改。不滿意可以按「還原上次修改」。</p>
+    <div class="pills2"><button data-sty="" class="${rlSty ? '' : 'on'}">自動判斷</button>${L.map(s => `<button data-sty="${s.id}" class="${rlSty === s.id ? 'on' : ''}" title="${esc2(s.when)}">${esc2(s.name)}</button>`).join('')}</div>
+    <textarea id="styS" rows="2" placeholder="想特別交代的（可以不寫），例如：開頭先放公仔正面">${esc2(stySay)}</textarea>
+    <div class="cr"><button class="primary" id="styCut" ${L.length ? '' : 'disabled'}>${STYLED ? '重新照風格剪' : '開始剪'}</button></div>
     ${L.length ? '' : '<p class="phint">這個方向還沒有風格，先在下面學一種。</p>'}
     <details class="clset" id="styBox" ${styOpen ? 'open' : ''}><summary>管理風格、學新的風格</summary>
       <p>把喜歡的影片放在同一個資料夾（同一類、同一個方向），貼上路徑。Claude 會量每一刀的長短、看每個鏡頭，寫成剪法。只會讀，不會改你的影片。</p>
@@ -2735,11 +2740,21 @@ const stylePick = () => {
         <label>名稱</label><input type="text" data-f2="name" value="${esc2(s.name)}" maxlength="20"><label>什麼影片用</label><input type="text" data-f2="when" value="${esc2(s.when)}" maxlength="200">
         ${s.stats ? `<p class="phint">量到的節奏：${esc2(s.stats)}</p>` : ''}<label>剪法（可以直接改）</label><textarea data-f2="guide" rows="12">${esc2(s.guide)}</textarea>
         <div class="cr"><span>長度</span><input type="number" data-f2="a" value="${s.len[0]}" min="5" max="175" style="width:70px"><span>到</span><input type="number" data-f2="b" value="${s.len[1]}" min="5" max="175" style="width:70px"><span>秒</span>
-        <select data-f2="end"><option value="brand" ${s.end === 'brand' ? 'selected' : ''}>品牌結尾卡</option><option value="yt" ${s.end === 'yt' ? 'selected' : ''}>引導去 YouTube</option></select><button data-stys>存</button><button data-styd>刪掉</button></div></details>`).join('')}</details>`;
+        <select data-f2="end"><option value="brand" ${s.end === 'brand' ? 'selected' : ''}>品牌結尾卡</option><option value="yt" ${s.end === 'yt' ? 'selected' : ''}>引導去 YouTube</option></select><button data-stys>存</button><button data-styd>刪掉</button></div></details>`).join('')}</details></div>`;
 };
-async function styLoad() { STY = []; try { STY = (await post2('/api/styles', {})).styles || []; } catch (e) { } if (CUR === 'reel') renderStudio(); }
+async function styLoad() { STY = []; try { STY = (await post2('/api/styles', {})).styles || []; } catch (e) { } styDraw(); }
+function styDraw() {
+  const B = $('#styWrap'); if (!B) return; if (!STY) return styLoad(); if ($('#styBox')) styOpen = $('#styBox').open; B.innerHTML = stylePick();
+  B.onclick = async e => {
+    const q = x => e.target.closest(x); let b; if ($('#styS')) stySay = $('#styS').value;
+    if (b = q('[data-sty]')) { rlSty = b.dataset.sty || null; styDraw(); }
+    else if (q('#styCut')) { if (!confirm('會重新剪這支影片，現在時間軸上的剪接、字卡、音效、畫面會換掉。剪完按「還原上次修改」可以回到現在。要開始嗎？')) return; runClaude('style', JSON.stringify({ style: rlSty || 'auto', say: stySay })); }
+    else if (q('#styGo')) { const f = $('#styF').value.trim(); if (!f) return toast('先貼上資料夾的路徑'); runClaude('style_learn', JSON.stringify({ folder: f, name: $('#styN').value.trim() })); }
+    else if (b = q('[data-stys]')) { const R = b.closest('[data-st]'), g = k => R.querySelector(`[data-f2=${k}]`).value; STY = (await post2('/api/styles', { put: { id: R.dataset.st, name: g('name'), when: g('when'), guide: g('guide'), len: [g('a'), g('b')], end: g('end') } })).styles; toast('存好了'); styDraw(); }
+    else if (b = q('[data-styd]')) { if (!confirm('刪掉這種風格？')) return; STY = (await post2('/api/styles', { drop: b.closest('[data-st]').dataset.st })).styles; rlSty = null; styDraw(); }
+  };
+}
 function renderStudio() {
-  if (!STY) styLoad(); if ($('#styBox')) styOpen = $('#styBox').open;
   if (!ST) return;
   const S = ST.set, O = ST.opt, j = ST.job || {}, busy = j.running, pane = $('#studioPane'), top = pane.scrollTop;
   const keepAsk = $('#askIn') ? $('#askIn').value : '';
@@ -2775,11 +2790,9 @@ function renderStudio() {
     <div class="strow"><span>人聲處理</span>${opts('voice', O.voices)}</div></div>
 
   <div class="stsec" data-sec="reel"><h3>一鍵短影音</h3>
-    <div class="pills2" id="rlM"><button data-rm="cut" class="${rlMode === 'cut' ? 'on' : ''}">照我的風格剪成片</button><button data-rm="best" class="${rlMode === 'best' ? 'on' : ''}">從長片剪精華</button></div>
-    ${rlMode === 'cut' ? `<p>Claude 看完全部的原始鏡頭，照你喜歡的風格挑鏡頭、排順序、上字、配樂，剪成一支完整的影片。沒有人講話的素材也可以。大約 10～25 分鐘，做好可以自己再改。</p>${stylePick()}`
-      : '<p>Claude 看完整支影片，挑重點重新剪成 60 秒內：開頭抓人、商品和價格做成整頁畫面、直式滿版沒有黑邊，最後引導去 YouTube 看完整版。做好會自己看試片、看每個接點，不滿意就重剪，大約 10～25 分鐘。做好之後按「編輯」可以自己改，不花用量。</p>'}
+    <p>Claude 看完整支影片，挑重點重新剪成 60 秒內：開頭抓人、商品和價格做成整頁畫面、直式滿版沒有黑邊，最後引導去 YouTube 看完整版。做好會自己看試片、看每個接點，不滿意就重剪，大約 10～25 分鐘。做好之後按「編輯」可以自己改，不花用量。</p>
     <textarea id="rlSay" rows="2" placeholder="想強調什麼可以寫在這裡，不寫就讓 Claude 決定">${esc2(rlSay)}</textarea>
-    <div class="cr"><button class="primary" id="rlGo">${rlMode === 'cut' ? '開始剪' : RL.length ? '再剪一支不同角度的' : '剪一支精華'}</button><div class="pills2" id="rlW" style="margin:0"><button data-rw="" class="${rlWide ? '' : 'on'}">直式滿版 9:16</button><button data-rw="1" class="${rlWide ? 'on' : ''}">橫式 16:9</button></div>${RL.some(x => x.file) ? '<button id="shOpen2">打開資料夾</button>' : ''}</div>
+    <div class="cr"><button class="primary" id="rlGo">${RL.length ? '再剪一支不同角度的' : '剪一支精華'}</button><div class="pills2" id="rlW" style="margin:0"><button data-rw="" class="${rlWide ? '' : 'on'}">直式滿版 9:16</button><button data-rw="1" class="${rlWide ? 'on' : ''}">橫式 16:9</button></div>${RL.some(x => x.file) ? '<button id="shOpen2">打開資料夾</button>' : ''}</div>
     ${RL.length ? `<div class="rlgrid">${RL.map(x => { const q = ST.queue.indexOf(x.id), f = ST.failed[x.id]; return `<div class="shc" data-sh="${x.id}">
       ${x.file && q < 0 ? `<video controls preload="metadata" src="/shortfile?id=${x.id}&v=${encodeURIComponent(x.done || '')}"></video>` : `<div class="rlwait">${q === 0 ? '輸出中…' : q > 0 ? '排隊中' : f ? '輸出沒有成功' : '還沒輸出'}</div>`}
       <b>${esc2(x.title)}</b><small>${Math.round(x.dur)} 秒。${esc2(x.why)}</small>${x.edited && !x.fresh && x.file ? '<small style="color:var(--warnc)">改過之後還沒重新輸出，上面是舊的</small>' : ''}
@@ -2824,13 +2837,8 @@ function bindStudio() {
       await addPlanMarks(l); renderStudio(); toast(`已放上 ${sel.length} 張字卡，Ctrl+Z 可以一次復原`);
     }
     else if (b = q('#shAll')) renderShorts(ST.shorts.items.filter(x => !x.reel).map(x => x.id));
-    else if (b = q('#rlGo')) { runClaude('reel', JSON.stringify({ say: $('#rlSay').value, wide: rlWide, ...(rlMode === 'cut' ? { style: rlSty || 'auto' } : {}) })); }
-    else if (b = q('[data-rm]')) { rlSay = $('#rlSay').value; rlMode = b.dataset.rm; try { localStorage.setItem('rlMode', rlMode); } catch (e) { } renderStudio(); }
-    else if (b = q('[data-sty]')) { rlSay = $('#rlSay').value; rlSty = b.dataset.sty || null; renderStudio(); }
-    else if (b = q('#styGo')) { const f = $('#styF').value.trim(); if (!f) return toast('先貼上資料夾的路徑'); runClaude('style_learn', JSON.stringify({ folder: f, name: $('#styN').value.trim() })); }
-    else if (b = q('[data-stys]')) { const B = b.closest('[data-st]'), g = k => B.querySelector(`[data-f2=${k}]`).value; STY = (await post2('/api/styles', { put: { id: B.dataset.st, name: g('name'), when: g('when'), guide: g('guide'), len: [g('a'), g('b')], end: g('end') } })).styles; toast('存好了'); renderStudio(); }
-    else if (b = q('[data-styd]')) { if (!confirm('刪掉這種風格？')) return; STY = (await post2('/api/styles', { drop: b.closest('[data-st]').dataset.st })).styles; rlSty = null; renderStudio(); }
-    else if (b = q('[data-rw]')) { rlSty = null; rlSay = $('#rlSay').value; rlWide = !!b.dataset.rw; renderStudio(); }
+    else if (b = q('#rlGo')) { runClaude('reel', JSON.stringify({ say: $('#rlSay').value, wide: rlWide })); }
+    else if (b = q('[data-rw]')) { rlSay = $('#rlSay').value; rlWide = !!b.dataset.rw; renderStudio(); }
     else if (b = q('[data-red]')) reOpen(b.closest('[data-sh]').dataset.sh);
     else if (b = q('[data-rld]')) { if (!confirm('從清單拿掉這支？輸出好的影片會留在資料夾。')) return; await post2('/api/reel_del', { id: b.closest('[data-sh]').dataset.sh }); ST = await jget('/api/studio'); renderStudio(); }
     else if (b = q('#shOpen2')) post2('/api/open_output', { what: 'shorts' });
@@ -2895,7 +2903,7 @@ function renderClaude(no) {
   const need = !s.installed ? `<p style="color:var(--text)">第一次要先安裝 <b>Claude Code</b>。它和 Claude 桌面版是兩個程式，裝過桌面版也要再裝這個。按「安裝」會開一個視窗，照著做就會裝好並登入。</p>${s.why ? `<p class="warn">${esc2(s.why)}</p>` : ''}<div class="cr"><button class="primary" id="clInst">安裝</button><button id="clRe">重新偵測</button></div><details style="margin-top:10px"><summary>已經裝了還是偵測不到</summary><p style="margin-top:8px">自己指定檔案，通常在「使用者資料夾\\.local\\bin\\claude.exe」。</p><div class="cr"><button id="clPick">選擇 claude.exe</button></div></details>`
     : !s.ok ? `<p style="color:var(--text)">已安裝，還沒登入${s.account === 2 ? '帳號 2' : ''}。按登入會開瀏覽器，用你的 Claude 帳號登入一次就好。要 Pro、Max 這類付費方案，免費方案不能用。</p>${s.err ? `<p class="warn">${esc2(s.err)}</p>` : ''}<div class="cr"><button class="primary" id="clLog">登入</button><button id="clRe">我登入好了</button></div>` : '';
   const setOpen = b.querySelector('.clset:not(#tsBox)') && b.querySelector('.clset:not(#tsBox)').open; document.body.classList.toggle('hascl', !!s.ok);
-  b.innerHTML = `${need ? `<div class="need">${need}</div>` : `<div class="aibig"><button id="qzGo">${ic('check')}<b>推薦給我選</b><small>一題一題問你這裡要放什麼，你只要選</small></button><button id="mxGo">${ic('music')}<b>一鍵配樂</b><small>依章節換背景音樂</small></button></div>
+  b.innerHTML = `${need ? `<div class="need">${need}</div>` : `${CL.auto && !CL.auto.ok ? `<p class="warn">${esc2(CL.auto.msg)}</p>` : ''}<div id="styWrap"></div><div class="aibig"><button id="qzGo">${ic('check')}<b>推薦給我選</b><small>一題一題問你這裡要放什麼，你只要選</small></button><button id="mxGo">${ic('music')}<b>一鍵配樂</b><small>依章節換背景音樂</small></button></div>
     ${CL.can_restore || CL.quiz ? `<div class="clback">${CL.can_restore ? '<button id="clBack" title="回到上一次 Claude 修改之前">還原上次修改</button>' : ''}${CL.quiz ? `<button id="qzOpen">上次的 ${CL.quiz} 題</button>` : ''}</div>` : ''}
     <h4>一步一步做</h4>
     <div class="cltk">${CLT.map(([k, d]) => `<button data-ct="${k}"><span>${CL.tasks[k]}　<small>${d}</small></span><small>${CL.taste && ['first', 'rough', 'card', 'full'].includes(k) ? '自己檢查到好' : `約 ${Math.max(.1, CL.tokens[k] / 1000).toFixed(1)}k`}</small></button>`).join('')}</div>`}
@@ -2909,7 +2917,7 @@ function renderClaude(no) {
     ${clOps ? `<div class="clops">${clOps.ops.map(o => `<div><small>${ZH[o.op]}${o.id ?? ''}</small> ${esc2(o.label)}</div>`).join('')}</div>
       ${clOps.bad.length ? `<div style="color:#ffb84d;font-size:12.5px;margin-bottom:8px">${clOps.bad.length} 個會略過：${esc2(clOps.bad.slice(0, 4).map(x => x.line + '（' + x.why + '）').join('、'))}</div>` : ''}
       <button class="primary" id="clGo" ${n && !clBusy ? '' : 'disabled'}>${clBusy || `套用 ${n} 個修改`}</button>` : ''}</details></details>`;
-  const on = (q, f, ev = 'onclick') => { const e = $(q); if (e) e[ev] = f; };
+  styDraw(); const on = (q, f, ev = 'onclick') => { const e = $(q); if (e) e[ev] = f; };
   on('#clInst', () => clWin('install')); on('#clLog', () => clWin('login')); on('#clRe', clCheck); on('#clPick', clPickExe);
   on('#clAcc', async e => { await post2('/api/claude_set', { account: +e.target.value }); await clCheck(); }, 'onchange'); on('#clEff', async e => { CL.st = { ...CL.st, ...await post2('/api/claude_set', { effort: e.target.value }) }; toast('已改思考程度'); }, 'onchange');
   on('#qzGo', () => runClaude('pick')); on('#mxGo', () => runClaude('music')); on('#qzOpen', () => qzOpen());
@@ -2937,16 +2945,16 @@ async function runClaude(task, say) {
   if (!CL) await loadClaude(); if (!CL) return toast('請先按「立即更新剪輯器」'); if (!CL.st.ok && task !== 'music') { openTab('ai'); return toast(CL.st.installed ? '先登入 Claude，只要一次' : '先安裝 Claude Code，只要一次'); }
   await capSaving; v.pause(); await save(false, true);
   const r = await post2('/api/claude_run', { task, say, ...(task === 'ask' ? { at: nowD() } : {}) }); if (r.error) return toast(r.error);
-  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ music: '配樂', post: '寫文案', cover: '設計封面', cover_edit: '改封面', bili: '找導流的段落', reel: '剪短影音', style_learn: '學剪輯風格' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
+  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ music: '配樂', post: '寫文案', cover: '設計封面', cover_edit: '改封面', bili: '找導流的段落', reel: '剪短影音', style: '照你的風格剪', style_learn: '學剪輯風格' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
   for (;;) {
     $('#clwS').textContent = `${Math.round((Date.now() - t0) / 1000)} 秒。Claude 會自己試、自己看、改到好，大約 3～15 分鐘`; await new Promise(q => setTimeout(q, 800)); if (off) return;
     let j; try { j = await jget('/api/claude_job'); } catch (e) { continue; } if (j.running) { $('#clwT').textContent = j.msg || `Claude 正在${nm}`; continue; }
     $('#clwX').onclick = null; let err = j.error;
-    if (!err && task === 'style_learn') { W.style.display = 'none'; STY = (await post2('/api/styles', {})).styles; rlSty = j.style; rlMode = 'cut'; openTab('reel'); renderStudio(); toast(j.reply || '學好了'); return; }
+    if (!err && task === 'style_learn') { W.style.display = 'none'; STY = (await post2('/api/styles', {})).styles; rlSty = j.style; styOpen = false; openTab('ai'); renderClaude(); toast(j.reply || '學好了'); return; }
     if (!err && task === 'reel') { W.style.display = 'none'; rlSay = ''; ST = await jget('/api/studio'); openTab('reel'); renderStudio(); pollStudio(); toast('剪好了，正在輸出。想自己改就等輸出完按「編輯」'); return; }
     if (!err && task === 'bili') { W.style.display = 'none'; exVer = exVer === 'finish' ? 'finish_bili' : exVer; $('#bExport').click(); toast(j.n ? `找到 ${j.n} 段，勾起來就會剪掉` : '沒有找到導流的段落'); return; }
     if (!err && /^cover/.test(task)) { W.style.display = 'none'; cvSel = j.first; await loadCovers(); toast(task === 'cover' ? `設計好 ${j.n} 張` : '改好了，原本那張還在'); return; }
-    if (!err && ['ask', 'rough', 'first', 'card', 'full'].includes(task)) {
+    if (!err && ['ask', 'rough', 'first', 'card', 'full', 'style'].includes(task)) {
       if (!j.applied) { W.style.display = 'none'; $('#askIn') && ($('#askIn').value = ''); await loadClaude(); return; }
       dirty = false; clearTimeout(saveTimer); try { sessionStorage.setItem('va_cl', JSON.stringify({ ...j.applied, use: j.use, tab: 'ai' })); } catch (e) { } location.reload(); await new Promise(() => { });
     } if (!err && task === 'music') { W.style.display = 'none'; return mxGot(j.segs, j.use); } if (!err && task === 'post') { W.style.display = 'none'; return poGot(j.use); } if (!err && task === 'pick') { W.style.display = 'none'; return qzOpen(j.use); } if (!err) { $('#clwT').textContent = '套用中'; $('#clwS').textContent = '有動畫的話要多等幾秒'; err = await clApply(j.text, task === 'picked' ? 'ask' : task, j.use); }

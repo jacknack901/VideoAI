@@ -83,7 +83,8 @@
   <div class="row"><label>標題</label><input id="mTitle" placeholder="例如：2026 最貴一番賞"></div>
   <div class="row"><label>品牌</label><div class="pills" id="mBrandP"></div><select id="mBrand" style="display:none"></select></div>
   <div class="row"><label></label><button class="ghost" id="bBrand" type="button">＋ 新增品牌</button></div>
-  <div class="row"><label>剪輯</label><div class="pills" id="mModeP"></div><select id="mMode" style="display:none"><option value="">auto</option><option value="nocut">nocut</option></select></div>
+  <div class="row"><label>剪輯</label><div class="pills" id="mModeP"></div><select id="mMode" style="display:none"><option value="">auto</option><option value="nocut">nocut</option><option value="style">style</option></select></div>
+  <div class="row" id="mStyR" style="display:none"><label>風格</label><div class="pills" id="mStyP"></div><input id="mSty" type="hidden" value="auto"></div>
   <div class="row"><label>AI</label><div><div class="pills" id="mClP"></div><div id="mClS" style="font-size:12px;color:var(--dim);margin-top:4px"></div></div><input id="mCl" type="hidden"></div>
   <div class="row"><label>類型</label><div class="pills" id="mTypeP"></div><select id="mType" style="display:none">
     <option value="">自動</option><option value="short">短影音</option><option value="long">長片</option></select></div>
@@ -134,11 +135,11 @@ async function newVideo(paths) {
   $('#mBrand').innerHTML = '<option value="">自動判斷</option>' + BRANDS.map(b => `<option>${esc(b)}</option>`).join('');
   $('#mType').value = ''; $('#mBrand').value = '';
   pills('#mBrandP', '#mBrand', [['', '自動判斷']].concat(BRANDS.map(b => [b, b])));
-  $('#mMode').value = '';
-  pills('#mModeP', '#mMode', [['', '自動粗剪（刪停頓、重複、口誤）'], ['nocut', '已經剪好了（不剪，只加字幕、字卡、音效、素材）']]);
+  $('#mMode').value = ''; mTall = r.files[0].h > r.files[0].w; mPick = false; modePills();
+  fetch('/api/styles').then(x => x.json()).then(s => { STY = s.styles || []; modePills(); clPills(); }).catch(() => {});
   pills('#mTypeP', '#mType', [['', '自動（直式＝短影音）'], ['short', '短影音'], ['long', '長片']]);
-  $('#modal').style.display = 'flex'; clPills(); $('#mModeP').addEventListener('click', () => setTimeout(clPills, 0));
-  fetch('/api/claude').then(x => x.json()).then(s => { CLS = s; clPills(); }).catch(() => {});
+  $('#modal').style.display = 'flex'; clPills(); $('#mModeP').addEventListener('click', () => setTimeout(() => { mPick = true; modePills(); clPills(); }, 0));
+  fetch('/api/claude').then(x => x.json()).then(s => { CLS = s; modePills(); clPills(); }).catch(() => {});
   setTimeout(() => $('#mTitle').focus(), 50);
 }
 function drawFiles(F) {                 // 影片順序：拖曳或按箭頭
@@ -150,10 +151,17 @@ function drawFiles(F) {                 // 影片順序：拖曳或按箭頭
   let from = null; $('#mFiles').ondragstart = e => { from = +e.target.closest('[data-i]').dataset.i; }; $('#mFiles').ondragover = e => e.preventDefault();
   $('#mFiles').ondrop = e => { e.preventDefault(); e.stopPropagation(); const t = e.target.closest('[data-i]'); if (t && from !== null) mv(from, +t.dataset.i); };
 }
-let CLS = { ok: false };
+let CLS = { ok: false }, STY = [], mTall = false, mPick = false;
+function modePills() {                  // 有學過這個方向的風格、又登入了 Claude，就預設照風格剪
+  const L = CLS.ok ? STY.filter(s => s.shape === 'both' || (s.shape === 'tall') === mTall) : [], M = $('#mMode');
+  if (!L.length && M.value === 'style') M.value = ''; else if (L.length && !mPick) M.value = 'style';
+  pills('#mModeP', '#mMode', [...(L.length ? [['style', '照我的風格剪好（挑鏡頭、上字、配樂）']] : []), ['', '一般粗剪（只刪停頓、重複、口誤）'], ['nocut', '已經剪好了（不剪，只加字幕、字卡、音效、素材）']]);
+  $('#mStyR').style.display = M.value === 'style' ? '' : 'none'; if (M.value !== 'style' || !L.some(s => s.id === $('#mSty').value)) $('#mSty').value = 'auto';
+  pills('#mStyP', '#mSty', [['auto', '自動判斷'], ...L.map(s => [s.id, s.name])]);
+}
 function clPills() {
-  const n = $('#mMode').value === 'nocut'; $('#mCl').value = CLS.ok ? '1' : '';
-  pills('#mClP', '#mCl', CLS.ok ? [['1', n ? 'Claude 修字幕' : 'Claude 粗剪、修字幕'], ['', '只用本機']] : [['', '只用本機']]);
+  const n = $('#mMode').value === 'nocut', st = $('#mMode').value === 'style'; $('#mCl').value = CLS.ok ? '1' : '';
+  pills('#mClP', '#mCl', st ? [['1', 'Claude 照你的風格剪，大約 10～25 分鐘']] : CLS.ok ? [['1', n ? 'Claude 修字幕' : 'Claude 粗剪、修字幕'], ['', '只用本機']] : [['', '只用本機']]);
   $('#mClS').innerHTML = CLS.ok ? `用 ${esc(CLS.email)} 的方案額度，模型是 Opus 5.6` : CLS.installed ? '想讓 Claude 粗剪，要先 <a href="#" data-c="login">登入 Claude</a>（只要一次）' : '想讓 Claude 粗剪，要先 <a href="#" data-c="install">安裝 Claude Code</a>（只要一次，和 Claude 桌面版是不同的程式）';
 }
 document.addEventListener('click', async e => { const a = e.target.closest('[data-c]'); if (!a) return; e.preventDefault(); const r = await post('/api/claude_' + a.dataset.c); toast(r.error || '視窗開了，完成後這裡會自動更新'); let n = 0; const t = setInterval(async () => { const s = (await (await fetch('/api/claude?fresh=1')).json()); if (s.ok !== CLS.ok || s.installed !== CLS.installed || ++n > 240) { clearInterval(t); CLS = s; clPills(); } }, 5000); });
@@ -165,7 +173,7 @@ function pills(box, sel, opts) {
 async function create(start) {
   const title = $('#mTitle').value.trim();
   if (!title) { $('#mTitle').focus(); return toast('請輸入標題'); }
-  const r = await post('/api/create', { title, brand: $('#mBrand').value, type: $('#mType').value, mode: $('#mMode').value, claude: !!$('#mCl').value, sources: pending, start });
+  const r = await post('/api/create', { title, brand: $('#mBrand').value, type: $('#mType').value, mode: $('#mMode').value === 'style' ? '' : $('#mMode').value, style: $('#mMode').value === 'style' ? $('#mSty').value : '', claude: !!$('#mCl').value, sources: pending, start });
   if (r.error) return toast(r.error);
   $('#modal').style.display = 'none';
   toast(start ? '已開始粗剪，進度會顯示在下方' : '專案已建立');
@@ -226,7 +234,7 @@ function stateHtml(p) {
   if (p.finishing) return `<div class="state" style="color:var(--accent)">輸出成品中…</div><div class="bar"><div style="width:100%;opacity:.5"></div></div>`;
   if (p.state === 'running') {
     let pct = (st.stage === 'asr' || st.stage === 'proof') ? st.pct || 0 : st.stage === 'proxy' ? st.proxy_pct || 0 : st.stage === 'edit' ? 100 : 0;
-    const label = st.stage === 'proxy' ? `準備剪輯器影片 ${st.proxy_pct || 0}%` : st.stage === 'proof' ? `${st.msg || 'AI 校對字幕'} ${pct}%` : (st.msg || '處理中…') + (st.stage === 'asr' ? ` ${pct}%` : '');
+    const label = st.stage === 'proxy' ? `準備剪輯器影片 ${st.proxy_pct || 0}%` : st.stage === 'proof' ? (st.msg || 'AI 校對字幕') + (pct ? ` ${pct}%` : '') : (st.msg || '處理中…') + (st.stage === 'asr' ? ` ${pct}%` : '');
     return `<div class="state" style="color:var(--accent)">${esc(label)}</div><div class="bar"><div style="width:${pct}%"></div></div>`;
   }
   if (p.state === 'error') return `<div class="state" style="color:var(--err)">出錯了：${esc(st.error || '')}</div>`;

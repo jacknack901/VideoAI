@@ -295,7 +295,7 @@ def mark_layers(work, spans, style):
     return sfx, txt
 
 
-def text_card_png(text, style, W, H, vertical, path, scale=1.0):
+def text_card_png(text, style, W, H, vertical, path, scale=1.0, hl=""):
     """字卡 / 重點字 image (Mantou Sans, same look as the subtitles)."""
     from PIL import Image, ImageDraw, ImageFilter
     text = text.rstrip(" ,，、") or text                       # 從字幕帶過來的逗號不要印在字卡上
@@ -327,6 +327,10 @@ def text_card_png(text, style, W, H, vertical, path, scale=1.0):
         ImageDraw.Draw(sh).text((org[0] + sw, org[1] + sw), text, font=f, fill=255, stroke_width=sw, stroke_fill=255)
         im.paste((0, 0, 0, 170), (0, 0), sh.filter(ImageFilter.GaussianBlur(sw)))
         d.text(org, text, font=f, fill=(255, 242, 0, 255) if style == "pop" else (255, 255, 255, 255), stroke_width=sw, stroke_fill=(0, 0, 0, 255))
+        hl = bili.zh(hl) if hl and bili.on() else hl
+        if hl and hl in text and style == "white":              # 白字裡的重點詞用黃色
+            x = org[0] + d.textlength(text[:text.index(hl)], font=f)
+            d.text((x, org[1]), hl, font=f, fill=(255, 225, 77, 255))
     else:
         bg = (0, 0, 0, 190) if style == "card" else (225, 30, 40, 255)
         d.rounded_rectangle((pad, pad, pad * 3 + tw, pad * 3 + th), radius=pad, fill=bg,
@@ -563,7 +567,11 @@ def main(bl=False):
         color.write_cube(os.path.join(work, "_look.cube"), studio["look"], studio["adj"])
         chain += "," + color.lut_filter("_look.cube")           # ffmpeg 在 work 裡執行，用檔名就好，不怕路徑有特殊字
         print(f"  調色：{ST.LOOKS.get(studio['look'], (studio['look'][2:],))[0]}" + ("" if studio["adj"]["amt"] == 100 else f" {studio['adj']['amt']}%") + ("，加上微調" if any(v for k, v in studio["adj"].items() if k != "amt") else ""), flush=True)
-    pz = ST.punch_expr(spans, studio["punch"], fps=bfps, only=RL_.framing(spans, reel["gfx"], reel.get("clips") or [], [], 20 if reel.get("cut") else 0)[1] + RL_.zooms(spans, reel.get("zoom")) if reel else None)
+    styled = None
+    if edl.get("seq") and not short and studio["punch"] == "off":                          # 照風格剪的：只推近 Claude 指定的鏡頭和同一個鏡頭的跳接
+        import reel as RZ
+        styled = RZ.zooms(spans, edl.get("zoom"))
+    pz = ST.punch_expr(spans, "strong" if styled else studio["punch"], fps=bfps, only=RL_.framing(spans, reel["gfx"], reel.get("clips") or [], [], 20 if reel.get("cut") else 0)[1] + RL_.zooms(spans, reel.get("zoom")) if reel else styled)
     if pz:
         zw, zh = int(W * pz[0] / 2) * 2, int(H * pz[0] / 2) * 2
         fc.append(chain + "[pz0]")
@@ -601,7 +609,7 @@ def main(bl=False):
         txt.append((0.0, sum(e - s for _, s, e in spans), short["title"], "c_yellow", {"cx": .5, "cy": .23, "s": .72},
                     {"anim_in": "pop", "anim_out": "none"}))
     for k, (st, d, text, sty, tf, m) in enumerate(txt):
-        png = text_card_png(text, sty, W, H, vertical, os.path.join(work, f"_card{k}.png"), (tf or {}).get("s", 1.0))
+        png = text_card_png(text, sty, W, H, vertical, os.path.join(work, f"_card{k}.png"), (tf or {}).get("s", 1.0), (m or {}).get("hl"))
         layers.append((st, d, png, "card", sty, text, tf, m))
     for n_, (st, d, path, typ, mode, _f, *rest) in enumerate(layers):
         tf = rest[0] if rest else None   # your position/size from the editor preview (x,y = top-left, w = width; share of the frame)
@@ -694,7 +702,8 @@ def main(bl=False):
         fc += vfc
         nxt += n_vo
         print(f"  配音：{n_vo - len(snd)} 段，素材原音：{len(snd)} 段", flush=True)
-    hush = RL.ranges(spans, reel.get("mute")) if reel else []
+    import reel as RL
+    hush = RL.ranges(spans, reel.get("mute")) if reel else RL.ranges(spans, edl.get("mute")) if edl.get("mute") and not short else []
     if hush:                                                  # 只要畫面、不要現場聲音的鏡頭
         fc.append(f"{vsrc}volume=0:enable='" + ST.bsum([f"between(t,{a:.3f},{b:.3f})" for a, b in hush]) + "'[vhush]")
         vsrc = "[vhush]"

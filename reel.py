@@ -968,7 +968,7 @@ def _joints(work, rid, d, parts, gs):
     return out
 
 
-def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, W, H, gz, wide, prog, alive, most=5, sty=None, ec=None):
+def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, W, H, gz, wide, prog, alive, most=5, sty=None, ec=None, main=False):
     """→ (R, 片段, 畫面, B 畫面, 音樂, 用量)"""
     work, L, st = ctx["work"], ctx["lines"], {"n": 0, "sig": None}
     lim = max(60, sty["len"][1] + CTA + 1) if sty else 60
@@ -981,8 +981,11 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
         if sty:
             R["style"] = {k: sty[k] for k in ("id", "len")}
         if ec:
-            R["html"]["cta"] = ENDHTML
+            R["html"]["cta"] = ENDHTML if ec != "none" else '<div style="position:absolute;inset:0;background:#000"></div>'
         parts, gs, cl, bgm, bad = build(ctx, R, vids, songs, snds, W, H, gz)
+        for i, (c, s, e) in enumerate(parts if main else ()):
+            if any(k == c and min(e, b) - max(s, a) > .03 for k, a, b in parts[:i]):
+                bad.append(f"第 {c + 1} 支 {s:.1f}～{e:.1f} 秒前面已經用過，同一秒原片只能出現一次，換別的鏡頭")
         if parts and (gs or "cta" in R["html"]):
             prog("檢查畫面…")
             shots, b2 = look(R, gs, d, W, H)
@@ -1080,8 +1083,9 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
 
 
 # ------------------------------------------------------------------ 開始
-def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lambda: True, rid=None, style=None):
-    """rid 有值是改原本那支。style 是風格代號（styles.json）：把素材照那個風格剪成完整的一支；沒有就是從長片剪精華"""
+def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lambda: True, rid=None, style=None, main=False):
+    """rid 有值是改原本那支。style 是風格代號（styles.json）：把素材照那個風格剪成完整的一支；沒有就是從長片剪精華。
+    main：剪的是主影片，做好由 autocut.lay 攤到時間軸，所以同一秒原片不能用兩次，結尾卡由品牌設定放"""
     ctx = ST.context(job_path)
     work, L = ctx["work"], ctx["lines"]
     if rid and not style:
@@ -1114,11 +1118,13 @@ def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lam
     gz = _gaze(ctx, prog) if not sty else {}
     src = _source(ctx, d, not wide, prog) if sty else []
     ec = _endcard(ctx, d) if sty and sty["end"] == "brand" and not wide else None
+    if main and not ec:
+        ec = "none"
     songs, snds = _songs(sounds), CP.snd_list(work, list(sounds))
     who = _who(ctx["job"])
     safe, cover = WIDE if wide else TALL, f"pic/{cov}" if cov else "最有代表性的商品圖"
     if sty:
-        end = ("這個品牌有固定的結尾卡，軟體會自動放，不用寫 cta。" if ec else "一眼看懂這是誰、要觀眾做什麼（追蹤、來店、看完整版），字少而大，跟整支同一套設計。") if sty["end"] == "brand" else \
+        end = ("這支不放結尾引導，不用寫 cta，最後一個鏡頭要收得漂亮。" if ec == "none" else "這個品牌有固定的結尾卡，軟體會自動放，不用寫 cta。" if ec else "一眼看懂這是誰、要觀眾做什麼（追蹤、來店、看完整版），字少而大，跟整支同一套設計。") if sty["end"] == "brand" else \
             f"引導去 YouTube 看完整版：一句勾人的話、「完整影片在 YouTube」、頻道名稱「{who}」，把 {cover} 做成 16:9 的播放畫面放大。"
         head = CUT.format(lo=sty["len"][0], hi=sty["len"][1], cta=CTA, W=W, H=H, safe=safe, end=end)
     else:
@@ -1149,7 +1155,7 @@ def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lam
                 shutil.copy(os.path.join(rdir(work, rid), f), d)
     got = None
     try:                                                         # Claude 自己動手：試剪、看試片、改到好
-        got = _hands(job_path, ctx, new, d, base, how, old, say, done, vids, songs, snds, W, H, gz, wide, prog, alive, sty=sty, ec=ec)
+        got = _hands(job_path, ctx, new, d, base, how, old, say, done, vids, songs, snds, W, H, gz, wide, prog, alive, sty=sty, ec=ec, main=main)
     except agent.Unsupported as e:
         if sty:
             raise RuntimeError("照風格剪需要新版的 Claude Code，請到「AI」分頁按「更新」") from None
