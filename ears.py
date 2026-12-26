@@ -3,7 +3,6 @@
 listen：把指定的那幾秒重新聽一次（用兩種聽法，加上提示的名稱）→ 字、時間、哪裡有人聲。cut_audio：聽成品的某一段，確認真的有聲音。
 write：把那幾秒的逐字稿換成對的，之後字幕、粗剪都用新的。holes：剛匯入時自動補聽漏掉的地方。"""
 import hashlib
-import json
 import os
 import re
 import subprocess
@@ -45,8 +44,11 @@ def voiced(x, gap=.35, least=.2):
     return [(round(a, 2), round(b, 2)) for a, b in out if b - a >= least]
 
 
+JUNK = re.compile(r"謝謝(觀看|收看|大家)|字幕|訂閱|點讚|明鏡|作詞|詞・|編曲")
+
+
 def _hear(model, x, hint=""):
-    """→ [(聽法, [{s, e, t, p}])]。整段聽一次，再照停頓切開一句一句聽（漏字的地方多半是這樣才聽得到）"""
+    """→ [(聽法, [{s, e, t, p}])]。temperature 一定要 0：預設會在不確定時亂猜，整段編出沒講過的字（用真的聲音比過）"""
     import numpy as np
     import opencc
     cc = opencc.OpenCC("s2tw")
@@ -54,20 +56,25 @@ def _hear(model, x, hint=""):
     top = float(np.abs(f).max()) if len(f) else 0
     f = f * min(8.0, .9 / top) if top > .003 else f              # 小聲的先放大
 
-    def go(y, off):
-        kw = dict(language="zh", word_timestamps=True, vad_filter=False, beam_size=5, condition_on_previous_text=False, initial_prompt=("常出現的詞：" + hint + "。") if hint else "以下是台灣繁體中文。")
-        try:
-            seg, _ = model.transcribe(y, hotwords=hint or None, **kw)
-        except TypeError:
-            seg, _ = model.transcribe(y, **kw)
-        return [{"s": round(off + w.start, 2), "e": round(off + w.end, 2), "t": cc.convert(w.word.strip()), "p": round(w.probability, 2)} for s in seg if s.no_speech_prob < .85 for w in s.words or [] if w.word.strip()]
-    rows = [("整段聽", go(f, 0))]
-    one = []
-    for a, b in voiced(x, .5):
-        a, b = max(0, a - .15), min(len(f) / SR, b + .2)
-        pad = np.zeros(SR // 4, np.float32)
-        one += [{**w, "s": round(max(a, w["s"] - .25), 2), "e": round(min(b, max(a, w["e"] - .25)), 2)} for w in go(np.concatenate([pad, f[int(a * SR):int(b * SR)], pad]), a)]
-    rows.append(("一句一句聽", one))
+    def go(a, b, prompt, vad):
+        a = max(0.0, a)
+        y = f[int(a * SR):int(b * SR)]
+        if len(y) < SR * .2:
+            return []
+        seg, _ = model.transcribe(y, language="zh", word_timestamps=True, beam_size=5, temperature=0.0, condition_on_previous_text=False, compression_ratio_threshold=None, log_prob_threshold=None, no_speech_threshold=None,
+                                  max_new_tokens=min(220, int(12 + 9 * len(y) / SR)), initial_prompt=prompt, **(dict(vad_filter=True, vad_parameters={"threshold": .25, "min_silence_duration_ms": 600, "speech_pad_ms": 300}) if vad else {}))
+        out = []
+        for s in seg:
+            t = re.sub(r"\W", "", s.text)
+            if s.avg_logprob < -.95 or JUNK.search(s.text) or len(t) > 11 and len(set(t)) / len(t) < .3:      # 沒把握、雜音硬聽成的、一直重複的
+                continue
+            out += [{"s": round(a + w.start, 2), "e": round(a + w.end, 2), "t": cc.convert(w.word.strip()), "p": round(float(w.probability), 2)} for w in s.words or [] if w.word.strip()]
+        return out
+    n, line = len(f) / SR, "以下是台灣繁體中文的句子。"
+    V = [(a - .3, b + .4) for a, b in voiced(x, .8)]
+    rows = [("聽法一", go(0, n, line, True)), ("聽法二", [w for a, b in V for w in go(a, b, None, False)])]
+    if hint:
+        rows.append(("提示名稱再聽（名稱寫法比較準，但提示的詞可能被硬塞進去，要跟前兩種對照）", [w for a, b in V for w in go(a, b, line + "會出現：" + hint + "。", False)]))
     return rows
 
 
@@ -75,7 +82,7 @@ def _run(work, x, hint):
     """另外開一個程式聽，聽完顯示記憶體就還回去。聽過的不重聽"""
     d = os.path.join(work, "ears")
     os.makedirs(d, exist_ok=True)
-    k = hashlib.md5(x.tobytes() + hint.encode()).hexdigest()[:14]
+    k = "2" + hashlib.md5(x.tobytes() + hint.encode()).hexdigest()[:13]
     out = os.path.join(d, k + ".json")
     if not os.path.exists(out):
         wav = os.path.join(d, k + ".wav")
@@ -117,7 +124,7 @@ def listen(work, clip, s, e, more=""):
     x = _pcm(work, clip, s, e)
     if not len(x):
         return {"rows": [], "voice": []}
-    return {"rows": [(n, [{**w, "s": round(w["s"] + s, 2), "e": round(w["e"] + s, 2)} for w in L]) for n, L in _run(work, x, _hint(more))], "voice": [(round(a + s, 2), round(b + s, 2)) for a, b in voiced(x)]}
+    return {"rows": [(n, [{**w, "s": round(w["s"] + s, 2), "e": round(w["e"] + s, 2)} for w in L]) for n, L in _run(work, x, _hint(more) if more else "")], "voice": [(round(a + s, 2), round(b + s, 2)) for a, b in voiced(x)]}
 
 
 def cut_audio(work, spans, mute, a, b, more=""):
@@ -134,7 +141,7 @@ def cut_audio(work, spans, mute, a, b, more=""):
     x = np.concatenate(L) if L else np.zeros(0, np.int16)
     if not len(x) or not np.abs(x).max():
         return {"rows": [], "voice": []}
-    return {"rows": [(n, [{**w, "s": round(w["s"] + a, 2), "e": round(w["e"] + a, 2)} for w in W]) for n, W in _run(work, x, _hint(more))], "voice": [(round(u + a, 2), round(v + a, 2)) for u, v in voiced(x)]}
+    return {"rows": [(n, [{**w, "s": round(w["s"] + a, 2), "e": round(w["e"] + a, 2)} for w in W]) for n, W in _run(work, x, _hint(more) if more else "")], "voice": [(round(u + a, 2), round(v + a, 2)) for u, v in voiced(x)]}
 
 
 def say(r):
@@ -148,7 +155,7 @@ def say(r):
             t += w["t"] + ("(?)" if w["p"] < .35 else "")
             last = w["e"]
         out.append(f"{n}：{t or '沒有聽到話'}")
-    return "\n".join(out) + "\n有聲音的時間：" + ("、".join(f"{a:.1f}～{b:.1f}" for a, b in r["voice"]) or "都沒有") + "\n(?) 是聽得不確定。兩種聽法和畫面、前後文、專有名詞對照著判斷，還是不確定就跟使用者確認，不要編。"
+    return "\n".join(out) + "\n有聲音的時間：" + ("、".join(f"{a:.1f}～{b:.1f}" for a, b in r["voice"]) or "都沒有") + "\n(?) 是聽得不確定。幾種聽法和畫面、前後文、專有名詞對照著判斷，還是不確定就跟使用者確認，不要編。"
 
 
 # ------------------------------------------------------------------ 改逐字稿
@@ -217,7 +224,8 @@ def write(job_path, clip, s, e, text, more="", keep=False):
     new = []
     if text.strip():
         h = listen(work, clip, s, e, more)
-        best = max((L for _, L in h["rows"]), key=lambda L: len("".join(w["t"] for w in L)), default=[])
+        import difflib
+        best = max((L for _, L in h["rows"]), key=lambda L: difflib.SequenceMatcher(None, "".join(w["t"] for w in L), text).ratio(), default=[])
         new = [{"c": clip, **w} for w in place(text, best, h["voice"], s, e)]
     seq, mute = edl.get("seq") or [], edl.get("mute") or []
     inside = lambda w: any(c == clip and a <= (w["s"] + w["e"]) / 2 < b and not reel.ranges([[c, a, b]], mute) for c, a, b in seq)  # noqa: E731
@@ -262,7 +270,7 @@ def _ok(L):
     """重聽的結果能不能信：不是雜音被硬聽成字"""
     t = "".join(w["t"] for w in L)
     t0 = re.sub(r"\W", "", t)
-    if len(t0) < 4 or sum(w["p"] for w in L) / len(L) < .5 or re.search(r"謝謝(觀看|收看|大家)|字幕|訂閱|點讚|明鏡", t):
+    if len(t0) < 4 or sum(w["p"] for w in L) / len(L) < .5 or JUNK.search(t):
         return False
     return len(set(t0)) / len(t0) > .3
 
@@ -285,7 +293,7 @@ def holes(words, clips, work, model):
             chars = len(re.sub(r"\W", "", "".join(w["t"] for w in got)))
             if b - a < 2.5 or chars / (b - a) > 1.6 or n >= 40:
                 continue
-            best = max((L for _, L in _hear(model, x[int(max(0, a - .2) * SR):int((b + .3) * SR)], _hint())), key=lambda L: len("".join(w["t"] for w in L)) if L and _ok(L) else 0, default=[])
+            best = max((L for _, L in _hear(model, x[int(max(0, a - .2) * SR):int((b + .3) * SR)])), key=lambda L: len("".join(w["t"] for w in L)) if L and _ok(L) else 0, default=[])
             if not best or not _ok(best) or len(re.sub(r"\W", "", "".join(w["t"] for w in best))) < chars * 1.5 + 3:
                 continue
             words[:] = [w for w in words if not any(w is g for g in got)] + [{"c": c, "s": round(w["s"] + max(0, a - .2), 3), "e": round(w["e"] + max(0, a - .2), 3), "t": w["t"], "p": w["p"]} for w in best]
