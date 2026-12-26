@@ -259,6 +259,7 @@ def pick_frames(proj, sents, log, progress, n_cand=48, ai=True):
             picked.append(x)
         if len(picked) >= 8:
             break
+    import brain
     if ai and len(picked) > 3 and AS.vlm_ok():
         progress(0.42, "AI 挑選最生動的表情…")
         try:
@@ -268,6 +269,8 @@ def pick_frames(proj, sents, log, progress, n_cand=48, ai=True):
             if best:
                 picked = [picked[b] for b in best] + [p for k, p in enumerate(picked) if k not in best]
                 log(f"看圖 AI 選了：{[b + 1 for b in best]}")
+        except brain.NoClaude:
+            raise
         except Exception as e:  # noqa: BLE001
             log(f"看圖 AI 挑畫面失敗，改用自動評分：{e!r}")
     if not picked and moments:   # nobody's face found: just use a few moments
@@ -320,6 +323,8 @@ def clean(s, n):
 def make_titles(job, sents, log):
     title = job.get("title") or ""
     out = []
+    import brain
+    brain.need()
     if AS.PR.ollama_ok():
         text = "".join(s["text"] + "\n" for s in sents)
         if len(text) > 2600:   # beginning + spread samples keeps the prompt small (fast on local AI)
@@ -334,6 +339,8 @@ def make_titles(job, sents, log):
                 if isinstance(x, dict) and clean(x.get("main"), 14):
                     out.append({"tag": clean(x.get("tag"), 8), "top": clean(x.get("top"), 20), "main": clean(x.get("main"), 14)})
             log(f"AI 標題：{[o['main'] for o in out]}")
+        except brain.NoClaude:
+            raise
         except Exception as e:  # noqa: BLE001
             log(f"AI 想標題失敗：{e!r}")
     if not out:   # no local AI: use the project title

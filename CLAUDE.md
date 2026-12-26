@@ -37,7 +37,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | styles.py | 剪輯風格（config\styles.json，使用者自己的，不進公開版）。learn：measure 量每一刀、sheet 拼總覽（用 FFmpeg 取圖，OpenCV 讀不到 AV1）→ Claude 寫成 guide。project 挑這支影片用哪一種，記在 work\style.json。edit_text 給粗剪、字卡、全部一次做、想怎麼改；text 給 reel.make(style=…) |
 | 照風格剪成片（reel.py） | make 的 style 有值時走這條：parts 可以是 {"clip","s","e","mute","zoom"} 直接挑原始鏡頭，texts 是自己寫的字幕（記原片時間），gfx 用 part 或 at，beat 是對拍（_beats）。存在 shorts.json 的 cut、mute、zoom、texts。tidy 用 raw（不拿掉短鏡頭），framing、exposed 用 near=20（換鏡頭不算跳接），reel.js 的 reFrm、reMute 要一起改。只有 agent 這條路，舊的 Claude Code 不能用 |
 | taste.py | 剪輯師的喜好（config\taste.json，* 是每個品牌）。Claude 用 remember 工具自己記，使用者在 AI 分頁看和改。提示裡都要加 taste.text(品牌) |
-| brain.py | 軟體裡要想、要看圖的事都走這裡：登入 Claude 一律 Opus 5.6，沒登入或用量到上限（休息 10 分鐘）才用本機 Ollama。proofread.ask、assets.ask_vision、studio.ask_json 會先問它。proofread.big() 是 True 時不用切小段。新功能要用 AI 就呼叫這些，不要直接叫 Ollama |
+| brain.py | 軟體裡要想、要看圖的事都走這裡，只用真的 Claude（Opus 5.6）。裝了 Claude Code 就不可以退回本機 AI 或用規則頂替：沒登入、用量到上限、出錯都丟 NoClaude，呼叫的地方不要吞掉，讓使用者看到原因。完全沒裝 Claude Code 的人才用本機 Ollama。proofread.ask、assets.ask_vision、studio.ask_json 會先問它。要用 AI 的功能開頭叫 brain.need()。新功能要用 AI 就呼叫這些，不要直接叫 Ollama |
 | motion.py | B 畫面動畫：num、rank、bars、list |
 | cover.py | 封面與封面風格字卡。版型在 TPLS、render_tpl（spec.tpl），主標的空格是換行，spec.num 是天價數字，spec.more 是其他商品 |
 | eyes.py | Claude 的眼睛：用電腦本來就有的 Edge 或 Chrome 在背景開網頁截圖（自己講 DevTools 協定，不用另外裝）。safe_html 會拿掉 HTML 裡的程式碼和外部網址，film 把 CSS 動畫一格一格拍成透明 WebM |
@@ -125,6 +125,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - config\claude.json 的 effort 是思考程度。
 
 ## 注意
+- 站長的規定：軟體裡的 AI 一律是真的 Claude，不用假的。模擬的回答只能拿來測程式會不會壞，不能當成「AI 做得好不好」的驗收，回報時要分清楚。要在他的電腦上實際跑之前先問，他說不用就不要跑。
 - 找 Claude Code：claude_call.places 列出所有可能的位置，works 真的執行 --version 確認。桌面版的 Claude.exe（WindowsApps、AnthropicClaude）不可以執行，會跳出桌面版。安裝視窗是 install 寫出來的 config\install_claude.ps1，紀錄在 config\claude_install.log。`python claude_call.py` 會印出找到什麼，排查用。
 - 輸出的時間：roughcut.render 每段的格數從累計時間算（檔名的 _f 是格數），聲音另外接成 PCM 再壓，不可以改回一段一段相接，否則每剪一刀都會累積誤差，字幕和聲音越來越對不上。
 - 成品先寫成 output\_輸出中_*.mp4，做好才換名。輸出進度印「進度 N% 說明」（onejob.Progress，每一步占多少在 finish.py 的 pro），介面只看這行。新增會跑很久的步驟一定要加進去，不然進度條會停住，使用者以為當掉。

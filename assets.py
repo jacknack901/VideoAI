@@ -80,9 +80,8 @@ def frames(p, work, key, is_video):
 
 # ------------------------------------------------------------------ AI calls
 def vlm_ok():
-    if PR.big():
-        return True
-    return local_vlm()
+    import brain
+    return brain.usable() if brain.only() else local_vlm()
 
 
 def local_vlm():
@@ -94,14 +93,9 @@ def local_vlm():
 
 
 def ask_vision(prompt, images):
-    if PR.big():
-        import brain
-        try:
-            return brain.ask(prompt, "看圖", images)
-        except RuntimeError as e:
-            PR.log(f"Claude 看圖沒有完成：{e}")
-            if not local_vlm():
-                raise
+    import brain
+    if brain.only():                                         # 只用真的 Claude，不換成本機的
+        return brain.ask(prompt, "看圖", images)
     body = {"model": VISION, "stream": False, "options": {"temperature": 0},
             "messages": [{"role": "user", "content": prompt + "\n/no_think",
                           "images": [base64.b64encode(open(f, "rb").read()).decode() for f in images]}]}
@@ -390,6 +384,7 @@ NEEDS_PROMPT = """這是台灣公仔／一番賞頻道影片的逐字稿片段�
 
 
 def needs(sents, log, progress=None):
+    import brain
     if not PR.ollama_ok():
         return []
     out = []
@@ -409,6 +404,8 @@ def needs(sents, log, progress=None):
                 if i in ids and x.get("need"):
                     out.append({"id": i, "need": str(x["need"]), "kind": x.get("kind", "product"),
                                 "keywords": [str(k) for k in (x.get("keywords") or []) if k]})
+        except brain.NoClaude:
+            raise
         except Exception as e:  # noqa: BLE001
             log(f"缺素材分析失敗：{e!r}")
         if progress:
@@ -707,7 +704,7 @@ def run(job_path, progress=None):
     pl_path = os.path.join(work, "placements.json")
     old = json.load(open(pl_path, encoding="utf-8")) if os.path.exists(pl_path) else []
     ok_keys = {a["key"] for a in assets} | {k for k, a in cache.items() if a.get("motion") or a.get("dup_of")}
-    manual = [p for p in old if p.get("source") in ("manual", "claude") and p["key"] in ok_keys]
+    manual = [p for p in old if p.get("source") in ("manual", "claude", "style") and p["key"] in ok_keys]
     todo = [a for a in assets if a["key"] not in {p["key"] for p in manual}]
     removed = {p["key"] for p in old if p.get("source") == "removed"}
     todo = [a for a in todo if a["key"] not in removed]

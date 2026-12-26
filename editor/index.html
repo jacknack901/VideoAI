@@ -2441,7 +2441,7 @@ $('#bProof').onclick = async () => {
   let st;
   try { const r = await fetch('/api/proofread_status'); if (!r.ok) throw 0; st = await r.json(); }
   catch (e) { $('#updBar').style.display = 'flex'; alert('目前開著的是舊版剪輯器，還沒有 AI 校稿功能。\n請按上方藍色列的「立即更新剪輯器」。'); return; }
-  if (!st.available) { alert('還沒登入 Claude。\n\n請到「AI」分頁安裝並登入，只要一次。\n不想用 Claude 的話，可以執行 VideoAI 資料夾裡的 install_ai.bat 改用本機 AI。'); return; }
+  if (!st.available) { alert('還沒登入 Claude。\n\n請到「AI」分頁安裝並登入，只要一次。'); return; }
   await post2('/api/proofread');
   $('#bProof').disabled = true;
   for (;;) {

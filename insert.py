@@ -250,7 +250,9 @@ def do_ideas(j, p, say):
     pr = PROMPT.format(nolib="" if lib else "（迷因庫是空的，不要用這種）", want=f"使用者想要：{p['say'].strip()[:200]}\n" if (p.get("say") or "").strip() else "",
                        lib="迷因庫：" + "；".join(f"{i + 1} {x['n'][:24]}" for i, x in enumerate(lib)) if lib else "", ctx=txt)
     d, by, note = None, "", ""
-    if CC.status().get("ok"):
+    import brain
+    brain.need()
+    if brain.only():
         say("Claude 想點子中…")
         try:
             out, _ = CC.call(pr, "插入點子")
@@ -258,14 +260,16 @@ def do_ideas(j, p, say):
             import json
             d, by = json.loads(m.group(0)) if m else None, "Claude"
         except Exception as e:  # noqa: BLE001
-            note = str(e)[:120]
-    if not d and ST.ai_ok():
+            raise brain.NoClaude("Claude 沒有完成：" + str(e)[:160]) from e
+    elif ST.ai_ok():
         say("本機 AI 想點子中…")
         try:
             d, by = ST.ask_json(pr), "AI"
         except Exception as e:  # noqa: BLE001
             note = note or str(e)[:120]
     ideas = [c for c in (check(x, lib, txt) for x in ST.as_list(d or {}, "ideas")) if c][:4]
+    if not ideas and brain.only():
+        raise brain.NoClaude("Claude 這次給的點子不能用，請再按一次")
     if not ideas:                                                # 都沒有 AI：用規則，至少有東西可以選
         prev = next((x["text"] for x in reversed(L[:k])), "")
         hit = next(((f, m.group(0)) for f, rx in ST.RULES if (m := rx.search(prev))), ("surprise", re.sub(r"[，。！？,.!?\s]", "", prev)[-8:]))

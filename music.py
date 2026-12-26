@@ -197,7 +197,9 @@ def plan(job_path, sounds, root, say=lambda m: None):
     info = dj.know([x["p"] for x in songs], root, say)
     total = ctx["total"]
     use = None
-    if CC.status().get("ok"):
+    import brain
+    brain.need()
+    if brain.only():
         say("Claude 分章節、選配樂…")
         pr = PROMPT.format(lo=max(1, min(4, int(total // 60))), hi=max(1, min(12, round(total / 55))), mins=12 if total < 90 else 30, title=ctx["job"].get("title", ""), total=mmss(total),
                            songs="\n".join(f"{i + 1} {title(x['p'])[:34]}｜{feel(x, info.get(x['p']))}" for i, x in enumerate(songs)),

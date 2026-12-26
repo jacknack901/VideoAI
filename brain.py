@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-"""軟體裡所有要「想」和「看圖」的事都走這裡：登入 Claude 就一律用 Opus 5.6，沒登入才用本機 AI（Ollama）。
+"""軟體裡所有要「想」和「看圖」的事都走這裡，用的是真的 Claude（Opus 5.6）。
+電腦裝了 Claude Code 就只用 Claude：沒登入、用量到上限、出錯都丟 NoClaude，把原因講清楚，不可以偷偷換成本機 AI 或規則頂替。
+完全沒裝 Claude Code 的人才用本機 AI（Ollama）。
 原本呼叫本機 AI 的地方（校稿、認素材、找重點、挑精華、想標題）不用改寫法，proofread.ask 和 assets.ask_vision 會先問這裡。"""
 import json
 import os
@@ -14,6 +16,36 @@ SYSTEM = "你是 Claude，在一個台灣的影片剪輯軟體裡幫忙。照要
 DOWN = {"t": 0.0, "why": ""}                                     # 用量到上限時先休息 10 分鐘，不要每一步都再撞一次
 
 
+class NoClaude(RuntimeError):
+    """Claude 現在不能用。呼叫的地方不要吞掉，要讓使用者看到原因"""
+
+
+def _st():
+    try:
+        return CC.status()
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def only():
+    """只准用 Claude（電腦裝了 Claude Code）"""
+    return bool(_st().get("installed"))
+
+
+def usable():
+    """登入了嗎。用量到上限也算，問的時候會說明原因"""
+    return bool(_st().get("ok"))
+
+
+def need():
+    """要用 AI 的功能開頭先叫這個：裝了 Claude 卻不能用，就停下來說原因"""
+    if only():
+        if not usable():
+            raise NoClaude("還沒登入 Claude，請到「AI」分頁登入")
+        if time.time() < DOWN["t"]:
+            raise NoClaude("Claude 現在不能用：" + DOWN["why"][:160])
+
+
 def on():
     if time.time() < DOWN["t"]:
         return False
@@ -25,6 +57,7 @@ def on():
 
 def ask(prompt, what, images=()):
     """問 Opus 5.6，回傳文字。images 是檔案路徑"""
+    need()
     if not images:
         return _call(prompt, what, (), None)
     d = tempfile.mkdtemp(prefix="videoai_see_")
@@ -45,7 +78,7 @@ def _call(prompt, what, tools, cwd):
     except RuntimeError as e:
         if "用量到上限" in str(e) or "還沒登入" in str(e):
             DOWN.update(t=time.time() + 600, why=str(e))
-        raise
+        raise NoClaude("Claude 沒有完成：" + str(e)[:200]) from e
 
 
 def look(files, prompt):

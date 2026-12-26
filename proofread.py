@@ -288,7 +288,7 @@ def quick(job_path):
 # ------------------------------------------------------------------ local AI
 def ai_name():
     import brain
-    return "Opus 5.6" if brain.on() else f"本機 AI（{MODEL}）"
+    return "Opus 5.6" if brain.only() else f"本機 AI（{MODEL}）"
 
 
 def big():
@@ -299,7 +299,8 @@ def big():
 
 def ollama_ok():
     """有沒有 AI 可以用（登入 Claude 就是 Opus 5.6，沒有才看本機的）"""
-    return big() or local_ok()
+    import brain
+    return brain.usable() if brain.only() else local_ok()
 
 
 def local_ok():
@@ -327,13 +328,8 @@ def _post(body):
 def ask(prompt):
     """returns the model's raw text (thinking removed)."""
     import brain
-    if brain.on():
-        try:
-            return brain.ask(prompt, "校稿和分析")
-        except RuntimeError as e:
-            log(f"Claude 沒有完成：{e}")
-            if not local_ok():
-                raise
+    if brain.only():                                         # 只用真的 Claude，不換成本機的
+        return brain.ask(prompt, "校稿和分析")
     base = {"model": MODEL, "stream": False, "options": {"temperature": 0, "num_ctx": 8192},
             "messages": [{"role": "user", "content": prompt + "\n/no_think"}]}
     last = None
@@ -404,6 +400,7 @@ PROMPT = """你是台灣中文影片的字幕校對。下面是語音辨識的�
 
 def ai_proofread(phrases, title, progress=None, terms=None, pre=None):
     """pre = {pid: {k: text}} fixes already made (memory/glossary): the AI sees the text after them."""
+    import brain
     todo = [p for p in phrases if norm("".join(w["t"] for w in p["words"]))]
     terms = terms or memory_terms()
     hint = ("這支影片會出現的專有名詞（正確寫法，聽起來像的都要改成這樣）：" + "、".join(terms[:120])) if terms else ""
@@ -430,6 +427,8 @@ def ai_proofread(phrases, title, progress=None, terms=None, pre=None):
                 ans = parse(raw, set(byid))
                 log(f"第 {b // BATCH + 1} 批：AI 回覆 {len(raw)} 字，讀到 {len(ans)} 句修正。回覆開頭：{raw[:300]!r}")
                 break
+            except brain.NoClaude:
+                raise
             except Exception as e:  # noqa: BLE001
                 log(f"第 {b // BATCH + 1} 批失敗（第 {attempt + 1} 次）：{e!r}")
                 print("  AI 校稿這一批失敗：", e, flush=True)

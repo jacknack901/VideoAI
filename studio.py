@@ -353,6 +353,8 @@ def direct(ctx, sounds, progress=lambda f, m: None):
                                       "score": {"money": 5, "win": 4, "title": 4, "surprise": 3, "fail": 3, "question": 2}[feel]}
                 break
     used_ai = False
+    import brain
+    brain.need()
     if ai_ok():
         n = 400 if _big() else 45                            # Claude 一次讀得完，前後文也看得到
         parts = [lines[k:k + n] for k in range(0, len(lines), n)]
@@ -361,6 +363,8 @@ def direct(ctx, sounds, progress=lambda f, m: None):
             try:
                 d = ask_json(DIRECT_PROMPT % "\n".join(f"{x['i']} {x['text']}" for x in part))
                 used_ai = True
+            except brain.NoClaude:
+                raise
             except Exception as e:  # noqa: BLE001
                 print("AI 導演略過一段：", e, flush=True)
                 continue
@@ -498,6 +502,8 @@ def find_shorts(ctx, n=5, lo=22, hi=55, progress=lambda f, m: None):
         if len(pick) >= n * 2:
             break
     used_ai = False
+    import brain
+    brain.need()
     if pick and ai_ok():
         step = len(pick) if _big() else 5
         for k in range(0, len(pick), step):
@@ -505,6 +511,8 @@ def find_shorts(ctx, n=5, lo=22, hi=55, progress=lambda f, m: None):
             part = pick[k:k + step]
             try:
                 d = ask_json(SHORT_PROMPT % "\n\n".join(f"編號 {k + q}（{p['d']:.0f} 秒）：{p['text'][:380]}" for q, p in enumerate(part)))
+            except brain.NoClaude:
+                raise
             except Exception as e:  # noqa: BLE001
                 print("精華評分略過：", e, flush=True)
                 continue
@@ -942,7 +950,7 @@ def ask(ctx, text, sounds, rules_only=False):
         if rules_only:                      # 聽不懂的交給 Claude
             return {"reply": "", "actions": [], "miss": True}
         if not ai_ok():
-            return {"reply": "這句我聽不懂，而且本機 AI 沒有啟動。可以試試：「配樂輕快一點」「講到 36,500 的時候加字卡」「切成短影音」。", "actions": []}
+            return {"reply": "這句我聽不懂，要登入 Claude 才能交給它想。可以試試：「配樂輕快一點」「講到 36,500 的時候加字卡」「切成短影音」。", "actions": []}
         L = ctx["lines"]
         kw = set(re.findall(r"[\u4e00-\u9fff]{2}|\w+", text))
         if len(L) > 220:                                     # 太長就只給可能有關的行，本機 AI 才裝得下

@@ -161,7 +161,7 @@ function modePills() {                  // 有學過這個方向的風格、又�
 }
 function clPills() {
   const n = $('#mMode').value === 'nocut', st = $('#mMode').value === 'style'; $('#mCl').value = CLS.ok ? '1' : '';
-  pills('#mClP', '#mCl', st ? [['1', 'Claude 照你的風格剪，大約 10～25 分鐘']] : CLS.ok ? [['1', n ? 'Claude 修字幕' : 'Claude 粗剪、修字幕'], ['', '只用本機']] : [['', '只用本機']]);
+  pills('#mClP', '#mCl', st ? [['1', 'Claude 照你的風格剪，大約 10～25 分鐘']] : CLS.ok ? [['1', n ? 'Claude 修字幕' : 'Claude 粗剪、修字幕'], ['', '先不要粗剪、改字幕']] : [['', '只用本機']]);
   $('#mClS').innerHTML = CLS.ok ? `用 ${esc(CLS.email)} 的方案額度，模型是 Opus 5.6` : CLS.installed ? '想讓 Claude 粗剪，要先 <a href="#" data-c="login">登入 Claude</a>（只要一次）' : '想讓 Claude 粗剪，要先 <a href="#" data-c="install">安裝 Claude Code</a>（只要一次，和 Claude 桌面版是不同的程式）';
 }
 document.addEventListener('click', async e => { const a = e.target.closest('[data-c]'); if (!a) return; e.preventDefault(); const r = await post('/api/claude_' + a.dataset.c); toast(r.error || '視窗開了，完成後這裡會自動更新'); let n = 0; const t = setInterval(async () => { const s = (await (await fetch('/api/claude?fresh=1')).json()); if (s.ok !== CLS.ok || s.installed !== CLS.installed || ++n > 240) { clearInterval(t); CLS = s; clPills(); } }, 5000); });
