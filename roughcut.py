@@ -695,13 +695,16 @@ def build_proxy(clips, work, progress=None, stale_only=False):
             attempts.append(("LRF", ["-i", lrf, "-map", "0:v:0", "-map", "0:a:0?",
                                      "-vf", f"{sw_scale},fps=30,format=yuv420p"]))
         if nv and odd:
+            k = min(1.0, max(W / c["w"], H / c["h"]))            # 顯示卡先縮小，CPU 只處理小畫面，4K 直式素材才不會慢
+            pre = f"scale_cuda={round(c['w'] * k / 2) * 2}:{round(c['h'] * k / 2) * 2}:format=yuv420p,hwdownload,format=yuv420p"
+            attempts.append(("GPU", ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", c["path"], "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"{pre},fps=30,{sw_scale},format=yuv420p"]))
             attempts.append(("GPU", ["-hwaccel", "cuda", "-i", c["path"], "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"fps=30,{sw_scale},format=yuv420p"]))
         elif nv:
             attempts.append(("GPU", ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", c["path"],
                                      "-map", "0:v:0", "-map", "0:a:0?", "-vf", cu_scale, "-r", "30"]))
         attempts.append(("CPU", ["-i", c["path"], "-map", "0:v:0", "-map", "0:a:0?",
                                  "-vf", f"{sw_scale},fps=30,format=yuv420p"]))
-        part = p + ".part.mp4"
+        part = f"{p}.{os.getpid()}.part.mp4"                      # 剪輯器重開時，舊的轉檔可能還在寫，不要用同一個檔名
         for name, a in attempts:
             cmd = [FF, "-y", "-loglevel", "error", "-nostats", "-progress", "pipe:1", *a, *common, part]
             pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
@@ -719,6 +722,11 @@ def build_proxy(clips, work, progress=None, stale_only=False):
             frac[i] = 0.0
         raise RuntimeError(f"could not build working copy for {c['path']}")
 
+    for f_ in glob.glob(os.path.join(work, "proxy_c*.part.mp4")):      # 上次沒做完留下的；還在用的刪不掉，沒關係
+        try:
+            os.remove(f_)
+        except OSError:
+            pass
     t = threading.Thread(target=toucher, daemon=True)
     t.start()
     try:
