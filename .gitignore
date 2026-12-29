@@ -19,6 +19,7 @@ config/hw.json
 config/claude*.json
 config/post.json
 config/bili.json
+config/libthumb/
 config/dj_index.json
 config/anime_names.json
 config/claude_install.log

@@ -571,6 +571,8 @@ def main(bl=False):
         layers = [(*l_[:6], None, {k: v for k, v in l_[7].items() if k not in ("x", "y", "w")}) for l_ in layers]   # 橫式的位置不適合直式 → 用直式預設
     else:
         chain = f"[{b}:v]settb=1/90000,setpts=N/{bfps}/TB,scale={W}:{H}:flags=lanczos,setsar=1,fps={fps},format=yuv420p"
+    if not reel:
+        chain += ST.flip_filter(spans, studio["flip"], bfps)
     if color.active(studio["look"], studio["adj"]):
         color.write_cube(os.path.join(work, "_look.cube"), studio["look"], studio["adj"])
         chain += "," + color.lut_filter("_look.cube")           # ffmpeg 在 work 裡執行，用檔名就好，不怕路徑有特殊字

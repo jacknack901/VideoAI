@@ -2,6 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
+<meta name="google" content="notranslate"><meta name="theme-color" content="#141518"><meta name="color-scheme" content="dark">
 <title>VideoAI 工作台</title>
 <style>
   :root { --bg:#0b0c0e; --panel:#141518; --card:#1a1c20; --raised:#22242a; --hover:#2c2f36; --well:#0e0f12; --line:#212328; --line2:#30333b;
@@ -223,8 +224,6 @@ $('#bBrand').onclick = () => { let logo = ''; d2('<h2 style="margin:0 0 10px">�
   $('#nbL').onclick = async () => { const p = await post('/api/pick', { kind: 'image' }); if (p.paths && p.paths[0]) { logo = p.paths[0]; $('#nbS').textContent = logo.split(/[\\/]/).pop(); } };
   $('#nbOk').onclick = async () => { const r = await post('/api/brand_new', { name: $('#nbN').value, logo }); if (r.error) return toast(r.error); d2x(); BRANDS = [...BRANDS, r.name].sort(); pillsBrand(r.name); toast('品牌新增好了'); }; };
 $('#bShortcut').onclick = async () => { const r = await post('/api/shortcut'); toast(r.ok ? '已在桌面建立「VideoAI 工作台」' : '建立失敗'); };
-document.addEventListener('dragover', e => e.preventDefault());
-document.addEventListener('drop', e => { e.preventDefault(); toast('瀏覽器拿不到檔案位置：請把檔案拖到桌面的「VideoAI 工作台」圖示，或按「選影片檔」'); });
 
 let ALL = [], FLT = 'all';
 function bucket(p) { return p.state === 'running' || p.finishing ? 'run' : p.final && !p.final_old ? 'done' : p.state === 'ready' ? 'edit' : 'new'; }
@@ -290,10 +289,7 @@ $('#list').addEventListener('click', async e => {
   const b = e.target.closest('[data-a]'); if (!b || !b.dataset.a || b.disabled) return;
   const name = b.closest('.card').dataset.name, a = b.dataset.a;
   if (a === 'editor') {
-    const w = window.open('about:blank', '_blank');
-    if (w) w.document.write('<body style="background:#0e1014;color:#ccc;font:16px Microsoft JhengHei,sans-serif;padding:40px">剪輯器啟動中…</body>');
-    const r = await post('/api/editor', { name });
-    if (r.url) { if (w) w.location = r.url; else window.open(r.url, '_blank'); } else { if (w) w.close(); toast(r.error || '啟動失敗'); }
+    await openEd(name);
   } else if (a === 'finish') {
     const p = ALL.find(x => x.name === name);
     if (p && !p.brand && !confirm('還沒選品牌，成品不會加 Logo 和結尾卡。要繼續嗎？')) return;
@@ -313,6 +309,32 @@ async function pollIncoming() {
 refresh(); pollIncoming(); sysInfo(); setInterval(sysInfo, 30000);
 setInterval(refresh, 2000);
 setInterval(pollIncoming, 1500);
+
+// 右鍵選單、把影片拖進來
+async function openEd(name, neww) {
+  if (window.VAAPP && !neww) { document.body.insertAdjacentHTML('beforeend', '<div id="opn" style="position:fixed;inset:0;background:#0b0c0ee6;z-index:200;display:flex;align-items:center;justify-content:center;font-size:15px;color:#a3a6af">剪輯器啟動中…</div>'); const r = await post('/api/editor', { name }).catch(() => ({})); if (r.url) { location.href = r.url; return; } $('#opn').remove(); return toast(r.error || '啟動失敗'); }
+  if (window.VAOPEN) { const r = await post('/api/editor', { name }); return r.url ? VAOPEN(r.url) : toast(r.error || '啟動失敗'); }
+  const w = window.open('about:blank', '_blank');
+  if (w) w.document.write('<body style="background:#0e1014;color:#ccc;font:16px Microsoft JhengHei,sans-serif;padding:40px">剪輯器啟動中…</body>');
+  const r = await post('/api/editor', { name }); if (r.url) { if (w) w.location = r.url; else window.open(r.url, '_blank'); } else { if (w) w.close(); toast(r.error || '啟動失敗'); }
+}
+addEventListener('pageshow', () => { const o = $('#opn'); if (o) o.remove(); });
+window.vaCtx = e => {
+  const c = e.target.closest('.card'), go = a => { const b = c.querySelector(`[data-a=${a}]`); if (b) b.click(); }; if (!c) return e.target.closest('#modal, #dlg2, #upDlg') ? [] : [{ t: '選影片檔', f: () => $('#bFiles').click() }, { t: '選資料夾', f: () => $('#bFolder').click() }, '-', { t: '重新整理', k: 'F5', f: () => location.reload() }];
+  const p = ALL.find(x => x.name === c.dataset.name), rd = p.state === 'ready';
+  return [{ h: p.title }, rd && { t: '開啟剪輯器', f: () => openEd(p.name) }, rd && { t: '在新視窗開啟', f: () => openEd(p.name, true) }, (p.state === 'new' || p.state === 'error') && { t: '開始粗剪', f: () => go('start') }, '-', rd && { t: '輸出影片', off: p.finishing, f: () => go('finish') }, p.outputs.length > 0 && { t: '成品資料夾', f: () => go('output') }, { t: '素材資料夾', f: () => go('assets') }, { t: '專案資料夾', f: () => go('folder') }, '-', { t: '改名、清空間、刪除', f: () => go('manage') }];
+};
+document.body.insertAdjacentHTML('beforeend', '<div id="drp" style="display:none;position:fixed;inset:14px;border:2px dashed var(--accent);border-radius:16px;background:#0b0c0ee0;z-index:100;align-items:center;justify-content:center;font-size:19px;pointer-events:none">放開，開始一支新影片</div>');
+let drT = null; const isF = e => [...e.dataTransfer.types].includes('Files');
+document.addEventListener('dragover', e => { e.preventDefault(); if (!isF(e)) return; e.dataTransfer.dropEffect = 'copy'; $('#drp').style.display = 'flex'; clearTimeout(drT); drT = setTimeout(() => $('#drp').style.display = 'none', 350); });
+document.addEventListener('drop', async e => {
+  e.preventDefault(); $('#drp').style.display = 'none'; if (!isF(e)) return; if (window.VAI_REMOTE) return $('#bFiles').click(); const ent = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean), fs = [];
+  const walk = async (n, d) => { if (n.isFile) { const f = await new Promise(r => n.file(r, () => r(null))); if (f) fs.push(f); } else if (d < 3) { const rd = n.createReader(); for (;;) { const b = await new Promise(r => rd.readEntries(r, () => r([]))); if (!b.length) break; for (const x of b) await walk(x, d + 1); } } };
+  for (const n of ent) await walk(n, 0); const L = fs.filter(f => /\.(mp4|mov|mkv|m4v|mts|webm|avi)$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant', { numeric: true })); if (!L.length) return toast('這裡只收影片（mp4、mov、mkv）');
+  toast('找檔案位置…'); const r = await post('/api/find_files', { files: L.map(f => ({ name: f.name, size: f.size, mtime: f.lastModified })) }).catch(() => ({ paths: [] })), ok = (r.paths || []).filter(Boolean);
+  if (ok.length === L.length) return newVideo(ok); toast(ok.length ? `有 ${L.length - ok.length} 個找不到原本的位置，請用選的` : '找不到原本的位置，請用選的'); setTimeout(() => $('#bFiles').click(), 600);
+});
 </script>
+<script src="/app.js"></script>
 </body>
 </html>

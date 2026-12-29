@@ -19,11 +19,21 @@ KEY_RX = re.compile(r"\d|[零一二兩三四五六七八九十百千萬]+(元|�
                     r"(?<![A-Za-z])[A-La-l]\s*賞|最後賞|第[一二三四五六七八九十\d]+名|限定|最貴|最便宜|第一名")
 
 
+def most(s=None):
+    """短影音字幕一行最多幾個字（「設定」可以選 7～10）"""
+    try:
+        with open(os.path.join(BASE, "config", "settings.json"), encoding="utf-8") as f:
+            n = int(json.load(f).get("sub_max") or 0)
+    except (OSError, ValueError, AttributeError, TypeError):
+        n = 0
+    return min(10, max(7, n or int((s or {}).get("max_chars") or 10)))
+
+
 def style_for(kind):
     st = json.load(open(os.path.join(BASE, "config", "style_profile.json"), encoding="utf-8"))
     s = st.get(kind, {}).get("subtitle", {})
     if kind == "short":                                       # 短影音：字寬是畫面寬的 6.5%，一行最多 10 個字，放在平台按鈕的上方。要調大小就在設定檔加 size_pct（6～7 之間最適合）
-        s = {**s, "font_size": round(1080 * min(12, max(3, float(s.get("size_pct") or 6.5))) / 100 * LINE, 1), "max_chars_per_line": min(10, int(s.get("max_chars") or 10)), "position": {"x": 540, "y": 1185}}
+        s = {**s, "font_size": round(1080 * min(12, max(3, float(s.get("size_pct") or 6.5))) / 100 * LINE, 1), "max_chars_per_line": most(s), "position": {"x": 540, "y": 1185}}
     return s
 
 

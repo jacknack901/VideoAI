@@ -288,6 +288,11 @@ def on_timeline(work, ph):
     return [x[2:] for x in sorted(out, key=lambda x: (x[0], x[1]))][:150]
 
 
+def SB_most():
+    import subtitles
+    return subtitles.most()
+
+
 def tokens(t):
     han = len(re.findall(r"[\u3000-\u9fff\uff00-\uffef]", t))
     return int(han * 1.15 + (len(t) - han) / 3)
@@ -315,9 +320,9 @@ def export(job_path, task="full", say="", sounds=None):
     secs = [x for x in secs if not (x == "short" and (short or mins < 1.5) and task != "short") and not (x == "cut" and nocut and task in ("first", "full"))]
     hf = AT.hyper_cmd()
     kv = {"cw": 1080 if short else 1920, "ch": 1920 if short else 1080, "minpx": 56 if short else 48,
-          "area": "重要的東西放在 x 120～888、y 288～1248 之間，外面會被短影音平台的按鈕蓋住；字幕在 y 1100 左右，要避開。" if short else "字幕在最下面 y 900 以下，要避開。", "brk": "這支是短影音，字幕一行最多 10 個字、只有一行。10 個字以上的行都要處理：切成 4～10 個字的小句，唸起來要通順、語意完整，不要把一個詞、數字和單位、「很」「蠻」「的」和後面的詞拆開；列出每個小句開頭的 2～4 個字，照順序" if short else "只處理 30 字以上、中間沒標點的行：列出每個語意新句開頭的 2～4 個字，照順序",
+          "area": "重要的東西放在 x 120～888、y 288～1248 之間，外面會被短影音平台的按鈕蓋住；字幕在 y 1100 左右，要避開。" if short else "字幕在最下面 y 900 以下，要避開。", "brk": "這支是短影音，字幕一行最多 {m} 個字、只有一行。{m} 個字以上的行都要處理：切成 4～{m} 個字的小句，不要留一兩個字自己一行，唸起來要通順、語意完整，不要把一個詞、數字和單位、「很」「蠻」「的」和後面的詞拆開；列出每個小句開頭的 2～4 個字，照順序".replace("{m}", str(SB_most())) if short else "只處理 30 字以上、中間沒標點的行：列出每個語意新句開頭的 2～4 個字，照順序",
           "cover": "疊在畫面上的透明動畫" if hf else "會蓋住整個畫面", "more": "\nA12|原文|vs|左邊|左邊補充|右邊|右邊補充　　A12|原文|title|段落大標|副標" if hf else "",
-          "cut": "：這支已經剪好，不要用 - 和 +" if nocut else "（刪口誤重講只留最好的一次、贅詞、卡住、離題、拍攝對話；語意和語氣要完整，寧可少刪）",
+          "cut": "：這支已經剪好，不要用 - 和 +" if nocut else "（刪口誤重講只留最好的一次、贅詞、卡住、離題、拍攝對話；語意和語氣要完整，寧可少刪）\n想好之後，把每個接點前後兩句連起來唸一遍：話講到一半就斷掉、只剩回答沒有問題、「他」「那個」不知道在講誰，就把需要的字留下來。開場第一個字前面多出來的「好」「OK」要刪",
           "ncard": max(4, min(25, round(mins * (5 if short else 1.8)))), "nmot": max(2, min(10, round(mins * .8))), "nq": max(5, min(30, round(mins * (7 if short else 1.8)))), "anims": anim_list() if "pick" in secs else "",
           "stys": " ".join(STY), "sfxs": snd_text(snd_list(work, sounds or [])) if "pick" in secs else "", "looks": " ".join(LOOK), "moods": " ".join(ST.MOODS)}
     rule = HEAD + "\n" + "\n".join(RULE[x].format(**kv) for x in secs)
@@ -375,7 +380,7 @@ def _sets():
     pick = lambda d: {(v[0] if isinstance(v, tuple) else v): k for k, v in d.items()}  # noqa: E731
     out = {"調色風格": (("look",), pick(color.LOOKS)), "風格強度": (("adj", "amt"), (0, 100)), "亮度": (("adj", "ev"), (-100, 100)), "對比": (("adj", "con"), (-100, 100)), "飽和度": (("adj", "sat"), (-100, 100)),
            "色溫": (("adj", "temp"), (-100, 100)), "人聲處理": (("voice",), pick(ST.VOICES)), "配樂音量": (("bgm_vol",), pick(ST.BGM_LUFS)), "剪接點推近": (("punch",), pick(ST.PUNCH)),
-           "配樂避開原本有音樂的地方": (("bgm_skip",), {"開": True, "關": False})}
+           "配樂避開原本有音樂的地方": (("bgm_skip",), {"開": True, "關": False}), "左右鏡像": (("flip",), {"整支": [[c, 0.0, 99999.0] for c in range(60)], "不要": []})}
     out.update({"美顏 " + v[0]: (("beauty", k), (v[2], 100)) for k, v in beauty.KEYS.items()})
     return out
 

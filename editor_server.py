@@ -16,11 +16,11 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
+import appwin  # noqa: E402
 import roughcut as R  # noqa: E402
 import learn  # noqa: E402
 import brand_id as BI  # noqa: E402
@@ -528,7 +528,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -864,6 +864,45 @@ def SEQ():
     return {k: e[k] for k in ("seq", "seq_on", "mute", "zoom") if e.get(k)}
 
 
+OKEYS = ("seq", "seq_on", "mute", "zoom", "insert_after", "extra", "cuts", "splits")
+
+
+def set_order(b):
+    """b.seq：照新順序播的 [[c, s, e]…]；b.back：上一次回傳的 old，用來復原。→ {"old", "now"}"""
+    e = ST0._read(EDL, {}) if os.path.exists(EDL) else {}
+    if not e.get("state"):
+        return {"error": "還沒存檔，請再試一次"}
+    old, new = {k: e.get(k) for k in OKEYS}, dict(e)
+    if b.get("back") is not None:
+        for k in OKEYS:
+            if b["back"].get(k):
+                new[k] = b["back"][k]
+            else:
+                new.pop(k, None)
+    else:
+        L = []
+        for c, s, t in b.get("seq") or []:
+            c, s, t = int(c), round(float(s), 3), round(float(t), 3)
+            if not 0 <= c < len(clips) or t - s < .03:
+                continue
+            if any(x[0] == c and min(x[2], t) - max(x[1], s) > .03 for x in L):
+                return {"error": "同一段原片不能出現兩次"}
+            if L and L[-1][0] == c and abs(L[-1][2] - s) < .002:         # 又接回去的就合成一段
+                L[-1][2] = t
+            else:
+                L.append([c, s, t])
+        if not L:
+            return {"error": "沒有片段"}
+        ph = json.loads(json.dumps(AUTO))
+        R.apply_edl(ph, {"state": e["state"]})
+        on = [f"{p['id']}:{i}" for p in ph if p["status"] == "K" for i, k in enumerate(p.get("wkeep") or [True] * len(p["words"])) if k]
+        new.update(seq=L, seq_on=on, insert_after={}, extra=[])
+    keep_base(e)
+    new["_saved_by"], new["_saved_at"] = "transcript editor", time.strftime("%Y-%m-%d %H:%M:%S")
+    dump_json(new, EDL)
+    return {"ok": True, "old": old, "now": {k: new.get(k) for k in OKEYS}}
+
+
 def spans_for(state, insert_after, extra=None, cuts=None):
     hot_reload()
     phrases = json.loads(json.dumps(AUTO))
@@ -898,7 +937,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b)
         elif path == "/api/presence":
             self._json({"proj": os.path.basename(PROJ)})
-        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/fixed.js", "/reel.js", "/review.js", "/sound.js", "/layout.js", "/ui.css"):
+        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/fixed.js", "/reel.js", "/review.js", "/sound.js", "/layout.js", "/app.js", "/bin.js", "/ui.css"):
             b = open(os.path.join(BASE, "editor", path[1:]), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", ("text/css" if path.endswith(".css") else "text/javascript") + "; charset=utf-8")
@@ -1261,6 +1300,15 @@ class H(http.server.BaseHTTPRequestHandler):
                 self._file(SK.thumb(f_), "image/jpeg") if path == "/sakuga/thumb" else self._file(SK.lib_path(f_), "video/mp4")
             except (ValueError, RuntimeError):
                 self.send_error(404)
+        elif path == "/api/lib":                                   # 素材欄的「素材庫」：迷因、動畫片段、網路圖片
+            self._json({"items": fresh("binlib").items()})
+        elif path in ("/libfile", "/libthumb"):
+            try:
+                fp = fresh("binlib").path(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("f", [""])[0])
+                fp = fresh("binlib").thumb(fp) if path == "/libthumb" else fp
+            except (ValueError, OSError):
+                return self.send_error(404)
+            self._file(fp, mimetypes.guess_type(fp)[0] or "application/octet-stream", 3600)
         elif path == "/api/memes":
             self._json({"items": IN.library(), "dir": IN.lib_dir(), "claude": bool(fresh("claude_call").status().get("ok"))})
         elif path == "/api/sources":
@@ -1510,6 +1558,34 @@ class H(http.server.BaseHTTPRequestHandler):
             if r.get("type") == "image":
                 threading.Thread(target=run_cut, daemon=True).start()
             return self._json(r)
+        if path == "/api/sub_max":                               # 短影音字幕一行最多幾個字
+            if body.get("n"):
+                ST0._write(ST0.SETTINGS, {**ST0._read(ST0.SETTINGS, {}), "sub_max": min(10, max(7, int(body["n"])))})
+            return self._json({"n": fresh("subtitles").most()})
+        if path == "/api/open_url":
+            if self.headers.get("X-VA") != "1":
+                return self._json({"error": "請重新整理"})
+            return self._json(appwin.link(body.get("url"), "http://" + str(self.headers.get("Host") or "")))
+        if path == "/api/asset_lib":                             # 從素材庫拖進來：放一份到這支影片（放過的不再放）
+            try:
+                bl = fresh("binlib")
+                fp = bl.path(body.get("f"))
+                used = os.path.join(WORK, "lib_used.json")
+                u, st = ST0._read(used, {}), os.stat(fp)
+                k = u.get(body["f"])
+                if k and k in QK.assets(WORK) and os.path.exists(QK.assets(WORK)[k]["path"]):
+                    return self._json({"key": k})
+                with open(fp, "rb") as f:
+                    r = import_asset(os.path.basename(fp), st.st_size, f.read)
+                if r.get("key"):
+                    ST0._write(used, {**u, body["f"]: r["key"]})
+                    if r.get("type") == "image":
+                        threading.Thread(target=run_cut, daemon=True).start()
+                return self._json(r)
+            except (ValueError, OSError) as e:
+                return self._json({"error": str(e)})
+        if path == "/api/order":                                 # 時間軸拖動片段換順序，或還原成之前的
+            return self._json(set_order(body))
         if path == "/api/asset_dup":
             with AS_LOCK:
                 return self._json({"key": AS.duplicate(PROJ, body["key"])["key"]})
@@ -2278,5 +2354,5 @@ if __name__ == "__main__":
     threading.Thread(target=lambda: (take_over(port), QK.cached("vlm", AS.vlm_ok, 30), QK.cached("ollama", PR.ollama_ok, 30), AT.status()), daemon=True).start()   # 先查好，打開時不用等
     print(f"剪輯器網址：{url}\n剪輯時請保持這個視窗開著，剪完再關掉。\n修改會自動儲存。\n", flush=True)
     if "--no-browser" not in sys.argv:
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.8, lambda: appwin.open_(url)).start()
     srv.serve_forever()

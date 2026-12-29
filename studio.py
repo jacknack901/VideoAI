@@ -55,7 +55,7 @@ def sound_path(root, rel):
 
 
 # ------------------------------------------------------------------ 設定
-DEFAULT = {"look": "none", "voice": "none", "bgm": "", "bgm_segs": [], "bgm_vol": "mid", "bgm_skip": True, "bgm_mute": [], "punch": "off", "adj": {}, "beauty": {}}
+DEFAULT = {"look": "none", "voice": "none", "bgm": "", "bgm_segs": [], "bgm_vol": "mid", "bgm_skip": True, "bgm_mute": [], "flip": [], "punch": "off", "adj": {}, "beauty": {}}
 
 LOOKS = {k: (v[0],) for k, v in color.LOOKS.items()}          # 風格都在 color.py
 VOICES = {
@@ -115,6 +115,7 @@ def settings(work):
         if s[k] not in opts and not (k == "look" and str(s[k]).startswith("u:") and s[k] in color.user_luts()):
             s[k] = DEFAULT[k]
     s["bgm_skip"] = bool(s["bgm_skip"])
+    s["flip"] = [[int(f[0]), float(f[1]), float(f[2])] for f in s["flip"] if isinstance(f, (list, tuple)) and len(f) == 3 and f[2] > f[1]] if isinstance(s["flip"], list) else []
     s["bgm_mute"] = [m for m in s["bgm_mute"] if isinstance(m, dict) and {"id", "c", "s", "e"} <= set(m) and m["e"] > m["s"]] if isinstance(s["bgm_mute"], list) else []
     import beauty
     s["adj"], s["beauty"] = color.adj_of(s["adj"]), beauty.clean(s["beauty"])
@@ -589,6 +590,22 @@ def bsum(terms):
         return terms[0]
     m = len(terms) // 2
     return f"({bsum(terms[:m])}+{bsum(terms[m:])})"
+
+
+def flip_filter(spans, flip, fps):
+    """左右鏡像的地方（原片時間）→ 濾鏡，接在主體後面。沒有就是空字串"""
+    on, at, b = [], 0.0, 0
+    for c, s, e in spans:
+        at += e - s
+        a, b = b, max(b + 1, round(at * fps))
+        if any(x[0] == c and x[1] <= (s + e) / 2 < x[2] for x in flip or []):
+            if on and on[-1][1] == a:
+                on[-1][1] = b
+            else:
+                on.append([a, b])
+    if not on:
+        return ""
+    return ",hflip" if on == [[0, b]] else ",hflip=enable='" + "+".join(f"between(t,{(x - .5) / fps:.4f},{(y - .5) / fps - .0005:.4f})" for x, y in on) + "'"
 
 
 def punch_expr(spans, level, min_len=1.2, fps=60, only=None):

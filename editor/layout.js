@@ -68,7 +68,8 @@ const _renderClaudeL = renderClaude; renderClaude = function (no) {
 $('#spd').onclick = async e => { const x = e.target.closest('[data-sp]'); if (!x) return; CL.st = { ...CL.st, ...await post2('/api/claude_set', { speed: x.dataset.sp }) }; renderClaude(true); };
 function setDraw() {
   const P_ = $('#setPane'); if (P_.dataset.on) return; P_.dataset.on = 1;
-  P_.innerHTML = `<h3>Claude</h3><div class="slot" id="setAc"></div><h3>你的喜好</h3><div class="slot" id="setTs"></div><h3>其他</h3><div class="cltk"><button data-x="learn"><span>學習報告</span><small>從你的修改學到什麼</small></button><button data-x="keys"><span>快捷鍵</span><small>?</small></button><button data-x="notes"><span>留言和標記</span><small>所有畫圈留言</small></button></div>`;
+  P_.innerHTML = `<h3>Claude</h3><div class="slot" id="setAc"></div><h3>你的喜好</h3><div class="slot" id="setTs"></div><h3>其他</h3><div class="cltk"><button data-x="learn"><span>學習報告</span><small>從你的修改學到什麼</small></button><button data-x="keys"><span>快捷鍵</span><small>?</small></button><button data-x="notes"><span>留言和標記</span><small>所有畫圈留言</small></button></div><h3>短影音字幕</h3><p class="phint" style="padding:0">一行最多幾個字。太長會自動斷句，每支短影音都用這個。</p><div class="pills2" id="setSub">${[7, 8, 9, 10].map(n => `<button data-n="${n}">${n} 個字</button>`).join('')}</div>`;
+  const sm = async n => { const r = await post2('/api/sub_max', { n }); P_.querySelectorAll('#setSub button').forEach(b => b.classList.toggle('on', +b.dataset.n === r.n)); if (n) { await loadSubs(); toast('字幕重新斷句了'); } }; sm(); P_.querySelector('#setSub').onclick = e => { const b = e.target.closest('[data-n]'); if (b) sm(+b.dataset.n); };
   P_.addEventListener('click', e => { const x = e.target.closest('[data-x]'); if (x) ({ learn: () => $('#bLearn').click(), keys: () => $('#bKeys').click(), notes: () => openTab('notes') })[x.dataset.x](); });
 }
 

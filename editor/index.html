@@ -2,6 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
+<meta name="google" content="notranslate"><meta name="theme-color" content="#141518"><meta name="color-scheme" content="dark">
 <title>逐字稿剪輯器</title>
 <style>
   :root { --bg:#0e1014; --panel:#15181e; --raised:#1c2028; --hover:#252a34; --line:#262b35; --line2:#323845;
@@ -639,7 +640,7 @@
 </div>
 <div id="keys"><div class="box">
   <h3>快捷鍵</h3>
-  <table><tr><td colspan="2" style="font-weight:700;padding-top:10px">時間軸</td></tr><tr><td><kbd>空白鍵</kbd></td><td>播放／暫停</td></tr><tr><td><kbd>B</kbd></td><td>從播放頭切開</td></tr><tr><td><kbd>Q</kbd>　<kbd>W</kbd></td><td>刪掉這段在播放頭左邊／右邊的部分</td></tr><tr><td><kbd>Delete</kbd></td><td>刪除選取的片段、字卡、圖片、音效</td></tr><tr><td>拖片段左右邊</td><td>剪短或拉長</td></tr><tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>一格一格移動，加 <kbd>Shift</kbd> 移動 1 秒</td></tr><tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>上一個／下一個剪接點</td></tr><tr><td><kbd>Ctrl</kbd>＋滾輪、<kbd>+</kbd> <kbd>-</kbd></td><td>放大縮小；滾輪左右捲動</td></tr><tr><td><kbd>T</kbd>　<kbd>S</kbd>　<kbd>R</kbd></td><td>加字卡／加音效／補回附近剪掉的</td></tr><tr><td colspan="2" style="font-weight:700;padding-top:10px">字幕</td></tr><tr><td>直接打字</td><td>改字幕，影片不會被剪</td></tr><tr><td><kbd>Enter</kbd></td><td>從游標拆成兩行</td></tr><tr><td>行首 <kbd>Backspace</kbd></td><td>跟上一行合併</td></tr><tr><td><kbd>Tab</kbd></td><td>打字時播放／暫停</td></tr><tr><td>點左邊時間，<kbd>Shift</kbd> 選多行</td><td>按 <kbd>Delete</kbd> 從影片剪掉</td></tr><tr><td colspan="2" style="font-weight:700;padding-top:10px">其他</td></tr><tr><td><kbd>1</kbd> 到 <kbd>0</kbd></td><td>切換左邊的分頁</td></tr><tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd>／<kbd>Y</kbd></td><td>復原／重做，什麼都可以復原</td></tr><tr><td><kbd>N</kbd></td><td>畫圈留言</td></tr></table>
+  <table><tr><td colspan="2" style="font-weight:700;padding-top:10px">時間軸</td></tr><tr><td><kbd>空白鍵</kbd></td><td>播放／暫停</td></tr><tr><td>拖片段</td><td>換順序。先按住 Shift 點頭尾兩段，可以一次搬一整段</td></tr><tr><td>右鍵</td><td>時間軸、畫面、素材、字幕都有選單</td></tr><tr><td><kbd>Ctrl+C／V／D</kbd></td><td>複製、貼上、再放一份（字卡、音效、素材）</td></tr><tr><td><kbd>B</kbd></td><td>從播放頭切開</td></tr><tr><td><kbd>Q</kbd>　<kbd>W</kbd></td><td>刪掉這段在播放頭左邊／右邊的部分</td></tr><tr><td><kbd>Delete</kbd></td><td>刪除選取的片段、字卡、圖片、音效</td></tr><tr><td>拖片段左右邊</td><td>剪短或拉長</td></tr><tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>一格一格移動，加 <kbd>Shift</kbd> 移動 1 秒</td></tr><tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>上一個／下一個剪接點</td></tr><tr><td><kbd>Ctrl</kbd>＋滾輪、<kbd>+</kbd> <kbd>-</kbd></td><td>放大縮小；滾輪左右捲動</td></tr><tr><td><kbd>T</kbd>　<kbd>S</kbd>　<kbd>R</kbd></td><td>加字卡／加音效／補回附近剪掉的</td></tr><tr><td colspan="2" style="font-weight:700;padding-top:10px">字幕</td></tr><tr><td>直接打字</td><td>改字幕，影片不會被剪</td></tr><tr><td><kbd>Enter</kbd></td><td>從游標拆成兩行</td></tr><tr><td>行首 <kbd>Backspace</kbd></td><td>跟上一行合併</td></tr><tr><td><kbd>Tab</kbd></td><td>打字時播放／暫停</td></tr><tr><td>點左邊時間，<kbd>Shift</kbd> 選多行</td><td>按 <kbd>Delete</kbd> 從影片剪掉</td></tr><tr><td colspan="2" style="font-weight:700;padding-top:10px">其他</td></tr><tr><td><kbd>1</kbd> 到 <kbd>0</kbd></td><td>切換左邊的分頁</td></tr><tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd>／<kbd>Y</kbd></td><td>復原／重做，什麼都可以復原</td></tr><tr><td><kbd>N</kbd></td><td>畫圈留言</td></tr></table>
   <div style="text-align:right;margin-top:12px"><button id="keysClose" class="primary">知道了</button></div>
 </div></div>
 <div id="qp"></div>
@@ -1507,7 +1508,7 @@ function assetPins() {
 }
 $('#doc').addEventListener('click', e => {
   const p = e.target.closest('.apin'); if (!p) return;
-  showTab('assets'); const c = document.querySelector(`.acard[data-key="${p.dataset.key}"]`);
+  if (window.binFind) return binFind(p.dataset.key); showTab('assets'); const c = document.querySelector(`.acard[data-key="${p.dataset.key}"]`);
   if (c) { c.scrollIntoView({ block: 'center' }); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1500); }
 });
 // 位置與大小（以畫面比例記錄：x,y = 左上角，w = 寬度）
@@ -1747,10 +1748,10 @@ $('#trkBody').addEventListener('pointerup', async e => {
 // ---- 把素材縮圖拖到預覽畫面
 $('#assetsPane').addEventListener('dragstart', e => { const k = e.target.dataset && e.target.dataset.drag; if (k) { e.dataTransfer.setData('text/va-asset', k); e.dataTransfer.effectAllowed = 'copy'; DRAGK = k; } });
 document.addEventListener('dragend', () => { DRAGK = null; dropHide(); });
-document.querySelector('.stage').addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('text/va-asset') || osDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+document.querySelector('.stage').addEventListener('dragover', e => { if ([...e.dataTransfer.types].some(t => /va-(asset|lib)/.test(t)) || osDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
 document.querySelector('.stage').addEventListener('drop', async e => {
-  let key = e.dataTransfer.getData('text/va-asset'); if (!key && !osDrag(e)) return;
-  e.preventDefault(); if (!key) { const got = await importAll(await grab(e.dataTransfer)); key = got.find(x => !x.sound); if (!key) return; }
+  let key = e.dataTransfer.getData('text/va-asset'); const lib_ = e.dataTransfer.getData('text/va-lib'); if (!key && !lib_ && !osDrag(e)) return;
+  e.preventDefault(); if (lib_) { key = (await binKeys([{ k: 'l', id: lib_ }]))[0]; if (!key) return; } if (!key) { const got = await importAll(await grab(e.dataTransfer)); key = got.find(x => !x.sound); if (!key) return; }
   const r = document.querySelector('.stage').getBoundingClientRect(), a = aByKey[key];
   const w = a && a.cut ? .36 : .34, cx = (e.clientX - r.left) / r.width, cy = (e.clientY - r.top) / r.height;
   await placeNow(key, { x: +(cx - w / 2).toFixed(4), y: +(cy - w * .5).toFixed(4), w, mode: 'pip' });
@@ -2666,13 +2667,14 @@ async function mixPoll() {
 }
 const inR = (L, c, a, b) => L.some(q => q[0] === c && Math.min(b, q[2]) - Math.max(a, q[1]) > (b - a) * .6);      // 照風格剪的：這個鏡頭要靜音、要推近（reel.ranges）
 let punchFor = null, punchOn = new Set();
+const flipOn = s => (ST && ST.set.flip || []).some(x => x[0] === s.c && x[1] <= (s.s + s.e) / 2 && (s.s + s.e) / 2 < x[2]);
 function studioTick() {
   if (!ST) return;
   if (punchFor !== spans) { punchFor = spans; punchOn = new Set(); let on = false; spans.forEach((s, i) => { if (s.pe - s.ps >= 1.2) { if (on) punchOn.add(i); on = !on; } }); }
   const sz = STYLED && ST.set.punch === 'off'; if (sz && punchOn.sz !== spans) { punchOn = new Set(); spans.forEach((s, i) => { const o = offsets[s.c]; if (inR(ZOOMS, s.c, s.ps - o, s.pe - o)) punchOn.add(i); }); punchOn.sz = spans; }
   const z = ST.opt.punches[sz ? 'strong' : ST.set.punch].z, t = v.currentTime;
   const i = z > 1 && mode === 'edit' ? spans.findIndex(s => t >= s.ps && t < s.pe) : -1;
-  const tr = i >= 0 && punchOn.has(i) ? `scale(${z})` : '';
+  const fl = mode === 'edit' && (ST.set.flip || []).length && cur >= 0 && spans[cur] && flipOn(spans[cur]), pz_ = i >= 0 && punchOn.has(i) ? z : 1, tr = fl ? `scale(${-pz_},${pz_})` : pz_ > 1 ? `scale(${pz_})` : '';
   if (v.style.transform !== tr) { v.style.transformOrigin = '50% 38%'; v.style.transform = tr; }
   const mx = ST.set.bgm_segs.length > 0, play = (!v.paused || !!INS.now) && mode === 'edit' && !!bgmEl.dataset.src;
   if (play) {
@@ -3210,6 +3212,7 @@ function trimTo(side) {
 async function delSel() {
   if (HOT === 'caps' && capPick.size) { const ws = SUBS.lines.filter(l => capPick.has(l.w0)).flatMap(lineWords); return dropWords(ws); }
   if (!SEL) return toast('先在時間軸點選要刪除的東西');
+  if (window.RNG) return rngDel();
   if (SEL.kind === 'clip') { const k = selClip(); if (k) await cutRange(k.c, k.s, k.e); return; }
   if (SEL.kind === 'sub') { const l = lineOf(SEL.id); if (l) await setHide(l, true); toast('字幕已隱藏，影片沒有剪'); return; }
   const it = selItem(); if (!it) return; if (it.kind === 'pl') { await plPost({ key: it.o.key, remove: true }); } else await delMark(it.o.id);
@@ -3300,7 +3303,7 @@ function drawTl() {
   if (!PPS) { PPS = 1; const f = (tls.clientWidth - 30) / Math.max(1, outLen()); setZoom(Math.max(f, Math.min(14, f * 8))); tls.scrollLeft = 0; }
   const et = tdr && tdr.et != null ? e2d(tdr.et, tdr.side === 'l') : nowD(), x = et * PPS; $('#tlph').style.left = x + 'px';
   if ((!v.paused || INS.now) && performance.now() - tlUser > 1500) { const rel = x - tls.scrollLeft; if (rel > tls.clientWidth * .85 || rel < 0) tls.scrollLeft = x - tls.clientWidth * .15; }
-  const X0 = tls.scrollLeft, W0 = tls.clientWidth, sig = [X0, W0, PPS, editLen, spans.length, splits.length, SEL ? SEL.kind + (SEL.id || SEL.t) : '', MARKS.length, insSum(), tdr ? tdr.x : ''].join();
+  const X0 = tls.scrollLeft, W0 = tls.clientWidth, sig = [X0, W0, PPS, editLen, spans.length, splits.length, SEL ? SEL.kind + (SEL.id || SEL.t) : '', window.RNG ? RNG.a + '-' + RNG.b : '', ST && ST.set.flip ? ST.set.flip.length : 0, MARKS.length, insSum(), tdr ? tdr.x : ''].join();
   if (sig === tlSig) return; tlSig = sig; tlc.style.width = Math.max(W0, outLen() * PPS + W0 * .4) + 'px';
   // 尺規
   let [g, W] = cvPrep($('#tlr'), 24); const st = [.1, .2, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300].find(s => s * PPS >= 64) || 600; g.font = '11px Consolas,monospace'; g.fillStyle = '#7d818d'; g.strokeStyle = '#33363f'; g.beginPath();
@@ -3312,7 +3315,8 @@ function drawTl() {
     g.save(); g.beginPath(); g.rect(a, 2, w, 60); g.clip(); g.fillStyle = '#23303f'; g.fillRect(a, 2, w, 60);
     if (STRIPM) { const M = STRIPM, th = 38, tw = Math.round(M.tw * th / M.th); for (let p = a; p < b && p < W; p += tw) { if (p + tw < 0) continue; const n = Math.max(0, Math.min(M.n - 1, Math.round((offsets[k.c] + x.s + (p - a) / PPS) / M.step))); g.drawImage(stripImg, n % M.cols * M.tw, Math.floor(n / M.cols) * M.th, M.tw, M.th, p, 2, tw, th); } }
     if (PEAKS && PEAKS.clips[k.c]) { const pk = PEAKS.clips[k.c]; g.fillStyle = '#6d8db0'; for (let p = Math.max(a, 0); p < b && p < W; p += 2) { const r0 = x.s + (p - a) / PPS, i0 = Math.floor(r0 * 25), i1 = Math.max(i0 + 1, Math.floor((r0 + 2 / PPS) * 25)); let m = 0; for (let i = i0; i < i1; i++) if (pk[i] > m) m = pk[i]; const h = 1 + m / 99 * 19; g.fillRect(p, 61 - h, 1.4, h); } }
-    g.restore(); if (sc && sc.c === k.c && sc.s === k.s) { g.strokeStyle = '#ffcc1a'; g.lineWidth = 2; g.strokeRect(a + 1, 3, Math.max(2, w - 2), 58); g.lineWidth = 1; }
+    if (ST && ST.set.flip && ST.set.flip.length && w > 34 && flipOn(k)) { g.fillStyle = '#0b0c0ecc'; g.fillRect(Math.max(a, 0) + 4, 5, 32, 16); g.fillStyle = '#ebecef'; g.font = '11px "Microsoft JhengHei",sans-serif'; g.fillText('鏡像', Math.max(a, 0) + 9, 17); }
+    g.restore(); if (sc && sc.c === k.c && sc.s === k.s || window.rngHas && rngHas(k)) { g.strokeStyle = '#ffcc1a'; g.lineWidth = 2; g.strokeRect(a + 1, 3, Math.max(2, w - 2), 58); g.lineWidth = 1; }
   });
   insList().forEach(x => {
     const a = x.a * PPS - X0, b = x.b * PPS - X0; if (b < 0 || a > W) return; const w = Math.max(2, b - a - 1), on = SEL && SEL.id === x.m.id;
@@ -3365,11 +3369,13 @@ tls.addEventListener('pointerdown', e => {
     const x = at_.ins, w = (x.b - x.a) * PPS, px = (dt - x.a) * PPS, ed_ = Math.min(7, w / 4); e.preventDefault(); v.pause(); selectItem({ kind: 'mk', id: x.m.id }); seekD(dt);
     tdr = { el: document.querySelector(`.tb[data-id="${x.m.id}"]`), k: 'mk', id: x.m.id, a: x.a, b: x.b, x: 0, px: e.clientX, side: px < ed_ ? 'l' : px > w - ed_ ? 'r' : '', sl: tls.scrollLeft }; tls.setPointerCapture(e.pointerId); return;
   }
+  if (isV && !at_.ins && e.shiftKey && window.rngTo && rngTo(clipAt(t))) return; if (window.RNG && !(isV && !at_.ins && rngHas(clipAt(t)))) RNG = null;
   if (isV && at_.ins) selectItem({ kind: 'mk', id: at_.ins.m.id }); else if (isV) { const k = clipAt(t); SEL = { kind: 'clip', c: k.c, t: (k.s + k.e) / 2 }; renderInsp(); } else if (e.target !== $('#tlr')) selectItem(null);
-  v.pause(); seekD(dt); tdr = { scrub: true, x: 0 }; tls.setPointerCapture(e.pointerId);
+  v.pause(); seekD(dt); tdr = { scrub: true, x: 0, px: e.clientX, clip: isV && !at_.ins ? clipAt(t) : null }; tls.setPointerCapture(e.pointerId);
 });
 tls.addEventListener('pointermove', e => {
   if (!tdr) return; tdr.x = e.clientX;
+  if (tdr.clip && window.mvStart) { if (Math.abs(e.clientX - tdr.px) > 6) mvStart(e); return; } if (tdr.mvc) return mvMove(e);
   if (tdr.scrub) { seekD(evT(e)); return; }
   const d = (e.clientX - tdr.px) / PPS;
   if (tdr.trim) {
@@ -3392,6 +3398,7 @@ setInterval(() => { if (!tdr || !tdr.tgt) return; const r = tls.getBoundingClien
 const insAs = m => { const a = m && m.video && aByKey[m.key]; return a ? a.dur : 0; };
 async function tlUp() {
   const d = tdr; if (!d) return; $('#tlsnap').style.display = 'none'; $('#tlHint').textContent = '';
+  if (d.mvc) { tdr = null; tlSig = ''; return mvDrop(d); }
   if (d.trim) { tdr = null; if (d.raw === undefined) return; const k = d.k, e0 = d.side === 'l' ? k.s : k.e; tlSig = ''; if (Math.abs(d.raw - e0) < .02) return; const a = Math.min(d.raw, e0), b = Math.max(d.raw, e0); await (d.grow ? openRange(k.c, a, b) : cutRange(k.c, a, b)); SEL = { kind: 'clip', c: k.c, t: (Math.max(k.s, d.side === 'l' ? d.raw : k.s) + Math.min(k.e, d.side === 'r' ? d.raw : k.e)) / 2 }; renderInsp(); tlSig = ''; return; }
   if (d.scrub || !d.mv) { tdr = null; tlSig = ''; return; }
   const im = MARKS.find(m => m.id === d.id && m.kind === 'insert'), S = insAs(im); tls.style.cursor = ''; if (d.el) d.el.classList.remove('drag');
@@ -3403,7 +3410,7 @@ async function tlUp() {
   const L_ = insList(im && im.id), ea = d2e(d.na, L_).et, eb = d2e(d.nb, L_).et, len = Math.round((eb - ea) * 10) / 10, raw = editToRaw(ea), [c, ct] = clipTime(raw), p = { c, t: Math.round(ct * 100) / 100 };
   try { if (d.side === 'r') await saveSel({ dur: len }); else { if (d.k === 'pl') p.pid = nearestPid(raw); if (d.side === 'l') p.dur = len; await saveSel(p); } } finally { tdr = null; tlSig = ''; }
 }
-tls.addEventListener('pointerup', tlUp); tls.addEventListener('pointercancel', () => { if (tdr && tdr.el && tdr.el.classList) tdr.el.classList.remove('drag'); tls.style.cursor = ''; $('#tlsnap').style.display = 'none'; tdr = null; tlSig = ''; });
+tls.addEventListener('pointerup', tlUp); tls.addEventListener('pointercancel', () => { if (tdr && tdr.el && tdr.el.classList) tdr.el.classList.remove('drag'); tls.style.cursor = ''; $('#tlsnap').style.display = 'none'; if ($('#tlmv')) $('#tlmv').style.display = 'none'; tdr = null; tlSig = ''; });
 tls.addEventListener('dblclick', e => { const b = e.target.closest('.tb'); if (!b) return; if (b.dataset.k === 'sub') { if (CUR !== 'caps' || CAPMODE !== 'text') setCapMode('text'); const x = lineEl(b.dataset.id); if (x) x.querySelector('input').focus(); } else if (b.dataset.k === 'tx' && $('#inTx')) $('#inTx').focus(); });
 // ===================================================================
 //  從電腦拖檔案進來、從素材庫拖到時間軸
@@ -3416,23 +3423,25 @@ const webDrag = e => { const t = [...e.dataTransfer.types]; return !INPAGE && !t
 function dropHide() { $('#tldrop').style.display = 'none'; $('#tlsnap').style.display = 'none'; $('#libDrop').style.display = 'none'; dropL = null; if ($('#tlHint').dataset.d) { $('#tlHint').textContent = ''; delete $('#tlHint').dataset.d; } }
 // 放在哪一軌：影片軌＝插進去，其他＝蓋在畫面上，聲音＝音效軌
 function dropAim(e) {
+  if ([...e.dataTransfer.types].includes('text/va-bgm')) return { how: 'bgm', t: evT(e), len: 8 };
   const aud = [...e.dataTransfer.types].includes('text/va-sfx') || !DRAGK && [...e.dataTransfer.items].length && [...e.dataTransfer.items].every(i => /^audio\//.test(i.type));
-  const r = $('#tlv').getBoundingClientRect(), t = overHead(e) && tls.scrollLeft < 2 || evT(e) * PPS < 14 ? 0 : evT(e), a = DRAGK && aByKey[DRAGK], len = aud ? 1 : a ? (a.type === 'video' && a.dur || 4) : 4;
+  const r = $('#tlv').getBoundingClientRect(), t = overHead(e) && tls.scrollLeft < 2 || evT(e) * PPS < 14 ? 0 : evT(e), a = DRAGK && aByKey[DRAGK] || window.DRAGB && DRAGB.one, len = aud ? 1 : a ? (a.type === 'video' && a.dur || 4) : 4;
   if (aud) return { how: 'sfx', t: snapT(t), len };
   if (e.clientY >= r.top && e.clientY <= r.bottom) { const L = dropL || (dropL = insList()), tg = insTarget(t, L, e.altKey), s = L.filter(x => Math.abs(x.et - tg.et) <= .02 && x.o < tg.o); return { how: 'insert', tg, t: s.length ? s[s.length - 1].b : e2d(tg.et, false, L), len: a && a.type !== 'video' ? 3 : len }; }
   return { how: 'cover', t: snapT(t), len };
 }
 function dropShow(e) {
-  const d = dropAim(e), el = $('#tldrop'), ln = d.how === 'insert' ? $('#tlv') : tlc.querySelector(`.tln[data-lane="${d.how === 'sfx' ? 'sfx' : 'img'}"]`);
-  el.className = d.how; el.style.cssText = `display:block;left:${d.t * PPS}px;width:${Math.max(18, d.len * PPS)}px;top:${ln.offsetTop}px;height:${ln.offsetHeight - 2}px`; el.textContent = { insert: '插進影片', cover: '蓋在畫面上', sfx: '音效' }[d.how];
-  $('#tlHint').dataset.d = 1; $('#tlHint').textContent = `${fmt(d.t)}　${{ insert: '插進影片，後面會往後推', cover: '蓋在畫面上，聲音繼續', sfx: '放音效' }[d.how]}`;
+  const d = dropAim(e), el = $('#tldrop'), ln = d.how === 'insert' ? $('#tlv') : tlc.querySelector(`.tln[data-lane="${{ sfx: 'sfx', bgm: 'bgm' }[d.how] || 'img'}"]`);
+  el.className = d.how; el.style.cssText = `display:block;left:${d.t * PPS}px;width:${Math.max(18, d.len * PPS)}px;top:${ln.offsetTop}px;height:${ln.offsetHeight - 2}px`; el.textContent = { insert: '插進影片', cover: '蓋在畫面上', sfx: '音效', bgm: '配樂' }[d.how];
+  $('#tlHint').dataset.d = 1; $('#tlHint').textContent = `${fmt(d.t)}　${{ insert: '插進影片，後面會往後推', cover: '蓋在畫面上，聲音繼續', sfx: '放音效', bgm: ST && ST.set.bgm_segs.length ? '換掉這一段的配樂' : '當成整支的配樂' }[d.how]}`;
   const b = tls.getBoundingClientRect(); if (e.clientX > b.right - 40) tls.scrollLeft += 12; else if (e.clientX < b.left + 40) tls.scrollLeft -= overHead(e) ? Math.max(60, tls.scrollLeft * .15) : 12; return d;
 }
-tlm.addEventListener('dragover', e => { if (![...e.dataTransfer.types].some(t => /va-asset|va-sfx/.test(t)) && !webDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('#libDrop').style.display = 'none'; if (spans.length) dropShow(e); });
+tlm.addEventListener('dragover', e => { if (![...e.dataTransfer.types].some(t => /va-(asset|sfx|lib|bgm)/.test(t)) && !webDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('#libDrop').style.display = 'none'; if (spans.length) dropShow(e); });
 tlm.addEventListener('dragleave', e => { if (!tlm.contains(e.relatedTarget)) dropHide(); });
 tlm.addEventListener('drop', async e => {
   if (!spans.length) return; e.preventDefault(); const d = dropAim(e), k = e.dataTransfer.getData('text/va-asset'), s = e.dataTransfer.getData('text/va-sfx'), got = !k && !s ? grab(e.dataTransfer) : null; dropHide(); DRAGK = null;
-  v.pause(); if (typeof stopIns === 'function') stopIns();
+  const B_ = got || !window.DRAGB ? null : DRAGB.items;
+  v.pause(); if (typeof stopIns === 'function') stopIns(); if (B_) return binDrop(B_, d);
   if (s) { v.currentTime = editToRaw(d2e(d.t).et); return addSfx(s); }
   if (k) return dropPut([k], d); const r = await importAll(await got); if (r.length) await dropPut(r, d);
 });
@@ -3500,7 +3509,7 @@ $('#impBar button').onclick = () => { if (IMP && IMP.x) IMP.x.abort(); };
 // 視窗任何地方都能丟檔案（沒有被其他地方接走的）→ 進素材庫。也避免瀏覽器把檔案打開、離開剪輯器
 let ldT = null;
 window.addEventListener('dragover', e => { if (e.defaultPrevented) { if (!tlm.contains(e.target)) $('#libDrop').style.display = 'none'; return; } if (!webDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (osDrag(e)) $('#libDrop').style.display = 'flex'; clearTimeout(ldT); ldT = setTimeout(() => $('#libDrop').style.display = 'none', 400); });
-window.addEventListener('drop', async e => { $('#libDrop').style.display = 'none'; if (e.defaultPrevented || !webDrag(e)) return; e.preventDefault(); const g = grab(e.dataTransfer); const r = await importAll(await g); if (r.some(x => !x.sound)) openTab('assets'); else if (r.length) openTab(r.every(x => x.bgm) ? 'music' : 'sfx'); });
+window.addEventListener('drop', async e => { $('#libDrop').style.display = 'none'; if (e.defaultPrevented || !webDrag(e)) return; e.preventDefault(); const g = grab(e.dataTransfer); const r = await importAll(await g); if (window.binGot) return binGot(r); if (r.some(x => !x.sound)) openTab('assets'); else if (r.length) openTab(r.every(x => x.bgm) ? 'music' : 'sfx'); });
 
 // ===================================================================
 //  字卡、音效面板
@@ -3655,5 +3664,7 @@ load().then(() => { loadStudio(); loadNotes(); loadMarks(); loadSubs(); loadBran
 <script src="/review.js"></script>
 <script src="/sound.js"></script>
 <script src="/layout.js"></script>
+<script src="/app.js"></script>
+<script src="/bin.js"></script>
 </body>
 </html>

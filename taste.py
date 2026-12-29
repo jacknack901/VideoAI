@@ -6,7 +6,7 @@ import os
 import studio as ST
 
 FP = os.path.join(ST.BASE, "config", "taste.json")
-MOST = 40
+MOST = 60
 
 
 def get(brand=None):

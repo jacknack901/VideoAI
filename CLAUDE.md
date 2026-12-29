@@ -66,6 +66,11 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | color.py | 調色：風格在 LOOKS（一行一種）；PACK 是別人調好的色彩表，順序對應 fx\looks.bin，授權在 fx\LICENSES.txt（CC BY-SA 4.0，來源要留著），每種算成 33 格色彩表。預覽（/lut）和輸出（work\_look.cube）用同一份。suggest 看畫面推薦，fix 自動校正，都不用 AI。使用者的 .cube 在素材庫\LUT，代號 u:檔名 |
 | beauty.py | 美顏、美型、美妝：項目在 KEYS（分 skin、shape、make 三類，最小值 -100 的可以往兩邊調），顏色在 COLORS，一鍵在 PRESETS。track 用 fx\yunet.onnx 找臉、fx\facemesh.onnx 抓 478 點，一秒 30 次，記在 work\faces.json 和 faces.bin（改算法 VER 加 1）。shapes 是遮罩、brushes 是變形、shade 是顏色，render 直接從原片切有臉的片段，切和美顏一次做完，結果留在 work\segs_face（沒有臉的由 roughcut.render 照平常切）。y4 是補掉小黑點的小圖（closing，紅色那層反過來），nose 遮罩是留給鼻孔和鼻翼的 |
 | native/beauty_fast.c | 美顏的快速版（shade、加回去和變形），編成 fx\beauty_fast.dll，beauty.lib() 載入。載不進來或沒有 AVX2 就用 beauty.py 的 numpy 版。公式要跟 beauty.py、fx.js 一起改，改完執行 python native/build.py（要 pip install ziglang）。VIDEOAI_SLOW_BEAUTY=1 強制用慢速版，拿來比對 |
+| appwin.py、editor/app.js | 獨立視窗：用 Edge 或 Chrome 的 --app 開，設定放在 LOCALAPPDATA\\VideoAI\\window，VIDEOAI_TAB=1 改用一般分頁。app.js 工作台和剪輯器共用：右鍵選單 vaMenu（內容由各畫面的 vaCtx(e) 給）、擋掉瀏覽器自己的快速鍵、外面的連結走 /api/open_url 用平常的瀏覽器開。打字的框留系統的右鍵選單 |
+| editor/bin.js、binlib.py | 素材欄 #bin：在「我的素材」分頁時住在分頁裡，其他分頁時住在 #dock（bPos 搬家）。拖出去的內容在 window.DRAGB，種類 a 素材、l 素材庫、s 音效、m 配樂，放下走 binDrop。原本的素材卡片（.acard）只在「改名、說明、去背」時出現一張（binEdit）。素材庫的檔案由 /api/asset_lib 放一份進專案 |
+| 時間軸換順序（bin.js 的 mvStart、clipMove） | 換完存成 edl_final.json 的 seq（editor_server.set_order，/api/order），seq_on 是當下留著的每個字，insert_after 和 extra 清掉、cuts 留著。同一秒原片只能出現一次。/api/order 的 back 用來復原 |
+| 左右鏡像 | studio.json 的 flip [[c,s,e]]（原片秒數），輸出是 studio.flip_filter，預覽在 studioTick。只套主影片，精華不套 |
+| findfile.py | 把影片拖進工作台時，用檔名、大小、時間找出原本的位置 |
 | pieces.py | 最後合成分段同時做：在片段接點切開，每段先算好幾格，做完無損接起來。聲音另外做一條。失敗時 finish.py 改回一次做完。VIDEOAI_PIECES=1 強制一次做完，拿來比對（每一格都要一樣） |
 | editor/fx.js | 調色和美顏的即時預覽（WebGL2，蓋在 #v 上的 #fx）和介面。faceMasks、faceBrushes、face shader 對應 beauty.py 的 shapes、brushes、shade，公式要一起改 |
 | sakuga.py、editor/sakuga.js | 素材的「動畫片段」：用 Sakugabooru 公開 API 搜尋（/tag.json、/post.json），使用者挑一支、選秒數才下載，存進素材庫\動畫片段（來源記在來源.json）。中文作品名對照在 NAMES。不要讓 Claude 去抓這個網站（robots.txt 不收），不做批次下載，只顯示 rating:s |
@@ -167,5 +172,5 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 不要改動使用者的原始影片。
 
 ## 還沒做
-- 在時間軸拖動片段調換順序。
+- 主影片的慢動作和加速。
 - OmniVoice（VoiceStudio 預設模型）不允許商用，介面會優先選 VoxCPM2 或 Qwen3-TTS。MiniMax H3 建議 64GB 記憶體，標示為實驗性質。

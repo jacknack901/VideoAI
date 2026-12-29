@@ -14,12 +14,12 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-import webbrowser
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 BASE = os.path.dirname(os.path.abspath(__file__))
 PROJECTS = os.path.join(BASE, "projects")
 sys.path.insert(0, BASE)
+import appwin  # noqa: E402
 import remote  # noqa: E402
 
 BRANDS = os.path.join(BASE, "brands")
@@ -440,6 +440,14 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "max-age=60")
             self.end_headers()
             self.wfile.write(b)
+        elif path == "/app.js":
+            b = open(os.path.join(BASE, "editor", "app.js"), "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
         elif path == "/api/incoming":
             paths = INCOMING[:]
             INCOMING.clear()
@@ -468,6 +476,13 @@ class H(http.server.BaseHTTPRequestHandler):
         if path == "/api/pick":
             r = pick(b.get("kind", "files"))
             return self._json({"paths": r} if isinstance(r, list) else r)
+        if path == "/api/open_url":
+            if self.headers.get("X-VA") != "1":
+                return self._json({"error": "請重新整理工作台"}, 403)
+            return self._json(appwin.link(b.get("url"), f"http://localhost:{PORT}"))
+        if path == "/api/find_files":             # 拖進工作台的影片：找出原本的位置
+            import findfile
+            return self._json({"paths": findfile.find((b.get("files") or [])[:200], PROJECTS)})
         if path == "/api/probe":
             files = expand(b.get("paths", []))
             info = [probe(p) for p in files]
@@ -586,7 +601,7 @@ if __name__ == "__main__":
             req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/incoming",
                                          data=json.dumps({"paths": dropped}).encode("utf-8"), method="POST")
             urllib.request.urlopen(req, timeout=3)
-        webbrowser.open(url)
+        appwin.open_(url)
         sys.exit(0)
     try:
         import ctypes
@@ -611,7 +626,7 @@ if __name__ == "__main__":
         except (ValueError, OSError) as e:
             print("遠端連線沒有開成功：", e, flush=True)
     if "--no-browser" not in sys.argv:
-        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.6, lambda: appwin.open_(url)).start()
     try:
         srv.serve_forever()
     finally:
