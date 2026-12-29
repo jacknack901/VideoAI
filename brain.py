@@ -41,7 +41,7 @@ def need():
     """要用 AI 的功能開頭先叫這個：裝了 Claude 卻不能用，就停下來說原因"""
     if only():
         if not usable():
-            raise NoClaude("還沒登入 Claude，請到「AI」分頁登入")
+            raise NoClaude("還沒登入 Claude，請到剪輯器右邊的「Claude」登入")
         if time.time() < DOWN["t"]:
             raise NoClaude("Claude 現在不能用：" + DOWN["why"][:160])
 

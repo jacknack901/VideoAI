@@ -1943,11 +1943,11 @@ function renderCovers() {
   const S = CV_ST, g = S.gen || {}, sel = S.variants.find(v => v.id === cvSel);
   const short = (sel ? sel.spec.layout : S.layout) === 'short';
   let h = `<div class="cvai"><textarea id="cvSay" rows="2" placeholder="想要什麼感覺？不寫也可以，Claude 會看完影片自己想。例如：質感一點、表情要大、像電影海報">${esc2($('#cvSay') ? $('#cvSay').value : '')}</textarea>
-    <div class="cr"><button id="cAI" class="primary">讓 Claude 設計 3 張</button><div class="pills2" id="cFor" style="margin:0"><button data-for="" class="${CV_ST.bili ? '' : 'on'}">${S.layout === 'short' ? '短影音' : 'YouTube'}</button><button data-for="bili" class="${CV_ST.bili ? 'on' : ''}">B 站</button></div><small>看過畫面和內容，從頭設計，畫完自己再檢查一次</small></div></div>
+    <div class="cr"><button id="cAI" class="primary">讓 Claude 設計 3 張</button><div class="pills2" id="cFor" style="margin:0"><button data-for="" class="${CV_ST.bili ? '' : 'on'}">${S.layout === 'short' ? '短影音' : 'YouTube'}</button><button data-for="bili" class="${CV_ST.bili ? 'on' : ''}">B 站</button></div></div></div>
     <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <button id="cGen" ${g.running ? 'disabled' : ''}>${S.variants.length ? '重新套版型' : '套現成版型'}</button>
+    <button id="cGen" title="一次排出十幾種固定版型給你挑。標題由 Claude 想，用量很少" ${g.running ? 'disabled' : ''}>${S.variants.length ? '重新套版型' : '套現成版型'}</button>
     <span style="font-size:13px;color:${g.running ? 'var(--accent)' : 'var(--dim)'}">${g.running ? `${g.pct}%　${esc2(g.msg)}` : esc2(g.msg || '')}</span></div>
-    <div style="font-size:12.5px;color:var(--faint);margin-top:6px">一次排出十幾種固定版型給你挑。標題由 Claude 想，用量很少。</div>`;
+`;
   if (!S.variants.length) { $('#coverPane').innerHTML = h + (g.running ? '' : '<div class="miss" style="background:#14232a;border-color:#1f4a5a">還沒有封面。第一次會先安裝免費的去背工具。</div>'); bindCover(); return; }
   h += `<div class="cgrid ${short ? 'short' : ''}">` + S.variants.map(v => `<div class="cv ${v.id === cvSel ? 'on' : ''}" data-id="${v.id}"><img src="${cimg(v.file, v.time)}">${v.spec.layout === 'bili' ? '<span class="bl">B 站</span>' : ''}<button class="x" data-del="${v.id}" title="刪除這個">✕</button></div>`).join('') + '</div>';
   if (sel) {
@@ -2438,7 +2438,7 @@ $('#bProof').onclick = async () => {
   let st;
   try { const r = await fetch('/api/proofread_status'); if (!r.ok) throw 0; st = await r.json(); }
   catch (e) { $('#updBar').style.display = 'flex'; alert('目前開著的是舊版剪輯器，還沒有 AI 校稿功能。\n請按上方藍色列的「立即更新剪輯器」。'); return; }
-  if (!st.available) { alert('還沒登入 Claude。\n\n請到「AI」分頁安裝並登入，只要一次。'); return; }
+  if (!st.available) { alert('還沒登入 Claude。\n\n請到右邊的「Claude」安裝並登入，只要一次。'); return; }
   await post2('/api/proofread');
   $('#bProof').disabled = true;
   for (;;) {
@@ -2754,16 +2754,12 @@ function styDraw() {
 function renderStudio() {
   if (!ST) return;
   const S = ST.set, O = ST.opt, j = ST.job || {}, busy = j.running, pane = $('#studioPane'), top = pane.scrollTop;
-  const keepAsk = $('#askIn') ? $('#askIn').value : '';
   const shot = P.length ? (phraseStart(P[Math.floor(P.length / 3)].id) ?? 1) + .5 : 1;
   const opts = (key, map) => `<div class="opts" data-k="${key}">${Object.entries(map).map(([k, n]) => `<button data-v="${k}" class="${S[key] === k ? 'on' : ''}">${n.n || n}</button>`).join('')}</div>`;
   const D = ST.director, H0 = ST.shorts, RL = ((H0 && H0.items) || []).filter(x => x.reel), HS = ((H0 && H0.items) || []).filter(x => !x.reel), H = HS.length || (H0 && !RL.length) ? { ...H0, items: HS } : null, Q = ST.qc, C = ST.precheck;
   const chk = (it, ok) => `<div>${ok === true ? '✓' : ok === 'info' ? '<i class="wd i"></i>' : '<i class="wd"></i>'} ${esc2(it.msg)}${it.c != null && it.t != null ? ` <a data-go="${it.c},${it.t}">跳到這裡</a>` : ''}${it.fix === 'dodge' ? ' <a data-dodge>一次移開</a>' : ''}</div>`;
   pane.innerHTML = `
-  <div class="askbar" data-sec="ai"><textarea id="askIn" rows="3" placeholder="想怎麼改，直接打字告訴 Claude。它看得到畫面，說「這裡」就是你停著的地方">${esc2(keepAsk)}</textarea><button class="primary" id="askGo">送出</button></div>
-  <div class="askex" data-sec="ai">${['看完整支，幫我把最弱的地方改好', '這裡設計一個有質感的動畫', '開頭不夠抓人，幫我改', '你覺得這支片哪裡不好'].map(x => `<button data-ex="${x}">${x}</button>`).join('')}</div>
-  <div id="askOut" data-sec="ai"></div>
-  <div class="clbox" id="clBox" data-sec="ai"></div>
+  <div id="homeBox" data-sec="ai"></div>
   <div id="stJob" data-sec="ai reel short check" style="color:var(--accent);font-size:13px;margin-top:8px;min-height:20px">${busy ? esc2(j.msg) + ' ' + j.pct + '%' : ''}</div>
 
   <div class="stsec locai" data-sec="ai"><h3>AI 找重點 <button data-run="direct" ${busy ? 'disabled' : ''}>${D ? '重新建議' : '幫我找重點'}</button></h3>
@@ -2787,7 +2783,7 @@ function renderStudio() {
     <div class="strow"><span>人聲處理</span>${opts('voice', O.voices)}</div></div>
 
   <div class="stsec" data-sec="reel"><h3>一鍵短影音</h3>
-    <p>Claude 看完整支影片，挑重點重新剪成 60 秒內：開頭抓人、商品和價格做成整頁畫面、直式滿版沒有黑邊，最後引導去 YouTube 看完整版。做好會自己看試片、看每個接點，不滿意就重剪，大約 10～25 分鐘。做好之後按「編輯」可以自己改，不花用量。</p>
+    <p>Claude 挑重點重新剪成 60 秒內的直式短片，做好會自己看一次。之後按「編輯」自己改，不花用量。</p>
     <textarea id="rlSay" rows="2" placeholder="想強調什麼可以寫在這裡，不寫就讓 Claude 決定">${esc2(rlSay)}</textarea>
     <div class="cr"><button class="primary" id="rlGo">${RL.length ? '再剪一支不同角度的' : '剪一支精華'}</button><div class="pills2" id="rlW" style="margin:0"><button data-rw="" class="${rlWide ? '' : 'on'}">直式滿版 9:16</button><button data-rw="1" class="${rlWide ? 'on' : ''}">橫式 16:9</button></div>${RL.some(x => x.file) ? '<button id="shOpen2">打開資料夾</button>' : ''}</div>
     ${RL.length ? `<div class="rlgrid">${RL.map(x => { const q = ST.queue.indexOf(x.id), f = ST.failed[x.id]; return `<div class="shc" data-sh="${x.id}">
@@ -2817,12 +2813,9 @@ function renderStudio() {
 function ST_VERT() { return v.videoHeight > v.videoWidth; }
 function bindStudio() {
   const pane = $('#studioPane');
-  $('#askGo').onclick = askNow;
-  $('#askIn').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); askNow(); } };
   pane.onclick = async e => {
     const q = s => e.target.closest(s); let b;
-    if (b = q('[data-ex]')) { $('#askIn').value = b.dataset.ex; askNow(); }
-    else if (b = q('[data-run]')) runStudio(b.dataset.run);
+    if (b = q('[data-run]')) runStudio(b.dataset.run);
     else if (b = q('[data-go]')) { const [c, t] = b.dataset.go.split(','); goCT(+c, +t); }
     else if (b = q('[data-snd]')) playSfx(b.dataset.snd, .7);
     else if (b = q('[data-k] [data-v]')) setStudio({ [b.closest('[data-k]').dataset.k]: b.dataset.v });
@@ -2950,7 +2943,7 @@ async function runClaude(task, say) {
     if (!err && task === 'style_learn') { W.style.display = 'none'; STY = (await post2('/api/styles', {})).styles; rlSty = j.style; styOpen = false; openTab('ai'); renderClaude(); toast(j.reply || '學好了'); return; }
     if (!err && task === 'reel') { W.style.display = 'none'; rlSay = ''; ST = await jget('/api/studio'); openTab('reel'); renderStudio(); pollStudio(); toast('剪好了，正在輸出。想自己改就等輸出完按「編輯」'); return; }
     if (!err && task === 'bili') { W.style.display = 'none'; exVer = exVer === 'finish' ? 'finish_bili' : exVer; $('#bExport').click(); toast(j.n ? `找到 ${j.n} 段，勾起來就會剪掉` : '沒有找到導流的段落'); return; }
-    if (!err && task === 'teaser') { dirty = false; clearTimeout(saveTimer); try { sessionStorage.setItem('va_msg', `預告放好了，${j.n} 段，另外兩種剪法在下面可以換`); sessionStorage.setItem('va_tab', 'ai'); } catch (e) { } location.reload(); await new Promise(() => { }); }
+    if (!err && task === 'teaser') { dirty = false; clearTimeout(saveTimer); try { sessionStorage.setItem('va_msg', `預告放好了，${j.n} 段，另外兩種剪法在下面可以換`); sessionStorage.setItem('va_key', 'teaser'); } catch (e) { } location.reload(); await new Promise(() => { }); }
     if (!err && /^cover/.test(task)) { W.style.display = 'none'; cvSel = j.first; await loadCovers(); toast(task === 'cover' ? `設計好 ${j.n} 張` : '改好了，原本那張還在'); return; }
     if (!err && ['ask', 'rough', 'first', 'card', 'full', 'style'].includes(task)) {
       if (!j.applied) { W.style.display = 'none'; $('#askIn') && ($('#askIn').value = ''); await loadClaude(); return; }
@@ -2974,7 +2967,7 @@ function needBox2(nd) {
 function clResult() {
   let r = null; try { r = JSON.parse(sessionStorage.getItem('va_cl') || 'null'); sessionStorage.removeItem('va_cl'); } catch (e) { }
   const show = h => { const b = $('#clRes'); b.innerHTML = h; b.style.display = 'block'; b.onclick = e => { const x = e.target.dataset.x; if (x === 'u') clRestore(); else if (x === 'r') { b.style.display = 'none'; openTab('review'); } else if (x === 'c') b.style.display = 'none'; }; };
-  if (r) { if (r.tab && r.tab !== 'ai') openTab(r.tab); else openTab('caps'); const nd = r.needs || [], c = Object.entries(r.count || {}).filter(([k]) => k !== '缺圖建議' || !nd.length).map(([k, n]) => `${k} ${n}`).join('、'), no = r.changed === false && nd.length;
+  if (r) { const nd = r.needs || [], c = Object.entries(r.count || {}).filter(([k]) => k !== '缺圖建議' || !nd.length).map(([k, n]) => `${k} ${n}`).join('、'), no = r.changed === false && nd.length;
     show(`<b>${no ? '時間軸還沒有改：要先補圖' : c ? 'Claude 改好了' : 'Claude 看過了，沒有要改的'}</b>${c ? '：' + c : ''}${r.use ? `　<span class="dimt">${r.use.in ? `${r.use.sec} 秒，約 ${((r.use.in + r.use.out) / 1000).toFixed(1)}k token` : '這一步沒有花用量'}</span>` : ''}${r.bad && r.bad.length ? `<br><span style="color:#ffb84d">${r.bad.length} 個沒套用：${esc2(r.bad.slice(0, 3).map(x => x.line + '（' + x.why + '）').join('、'))}</span>` : ''}${r.say ? `<div class="say">Claude 說：${esc2(r.say)}</div>` : ''}${(r.found || []).length ? `<div class="say">上網找到：${r.found.map(x => `${/^http/.test(x.src) ? `<a href="${esc2(x.src)}" target="_blank" rel="noreferrer">${esc2(x.q)}</a>` : esc2(x.q)}（${x.n} 處）`).join('、')}<br><span class="dimt">點名稱看來源。圖不對就說「某某的圖不對，重新找」。</span></div>` : ''}${nd.length ? `<div class="nds"><p>${(r.found || []).length ? '其他的' : ''}這些圖沒找到${r.use && r.use.note ? '（' + esc2(r.use.note) + '）' : ''}。把圖拖進來或按「選圖」，會自動放到每一個講到的地方：</p>${nd.map((x, i) => `<div class="nd" data-nd="${i}"><span title="${esc2(x.q)}">${esc2(x.q)}</span><small>${x.ids.length} 處</small><button data-ng="${i}">Google 圖片</button><button data-nf="${i}">選圖</button></div>`).join('')}<p class="dimt">之後也能在「素材」最下面的「建議放圖的地方」找到。</p></div>` : ''}<br>${c ? '<a data-x="u">還原</a>' : ''}<a data-x="c">關閉</a>`); needBox2(nd);
     if (r.go && spans.length) { const g_ = r.go; seekRaw(offsets[g_.c] + g_.t + .05); const p = nowD() * PPS; tls.scrollLeft = Math.max(0, p - tls.clientWidth * .4); } return; }
   jget('/api/claude').then(d => { CL = d; const a = d.auto; if (!a || LS.get('auto_' + PROJECT + a.msg, 0)) return; LS.set('auto_' + PROJECT + a.msg, 1); show(a.ok ? `<b>Claude 已經粗剪好了</b>：${esc2(a.msg)}<br><a data-x="r">檢查剪接</a><a data-x="u">還原</a><a data-x="c">關閉</a>` : `<b>Claude 沒有完成，目前是本機的粗剪</b><br><span style="color:#ffb84d">${esc2(a.msg)}</span><br><a data-x="c">關閉</a>`); }).catch(() => { });
@@ -3028,10 +3021,6 @@ function openTab(t) {
 $('#rail').onclick = e => { const b = e.target.closest('button'); if (b) openTab(b.dataset.t); };
 showTab = x => openTab({ doc: 'caps', studio: 'ai' }[x] || x);
 $('#tDoc').onclick = () => openTab('caps'); $('#tStudio').onclick = () => openTab('ai'); $('#tAssets').onclick = () => openTab('assets'); $('#tCover').onclick = () => openTab('cover'); $('#tNotes').onclick = $('#bNotes2').onclick = () => openTab('notes');
-$('#bClaude').onclick = async e => { e.stopPropagation(); const m = $('#clMenu'); if (m.classList.contains('open')) return m.classList.remove('open'); if (!CL) await loadClaude(); if (!CL || !CL.st || !CL.st.ok) return openTab('ai'); const T_ = CL.tasks;
-  $('#clPop').innerHTML = `<button data-t="pick"><b>推薦給我選</b><span class="d">一題一題選</span></button><button data-t="music"><b>一鍵配樂</b><span class="d">分章節放音樂</span></button><hr>` + CLT.map(([k, d]) => `<button data-t="${k}">${T_[k]}<span class="d">${d}</span></button>`).join('') + `<hr><button data-t="">打字告訴 Claude 怎麼改</button>`; m.classList.add('open'); };
-$('#clPop').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; $('#clMenu').classList.remove('open'); if (b.dataset.t) runClaude(b.dataset.t); else { openTab('ai'); setTimeout(() => $('#askIn') && $('#askIn').focus(), 700); } };
-document.addEventListener('click', e => { if (!e.target.closest('#clMenu')) $('#clMenu').classList.remove('open'); });
 openQp = (html, kind) => {
   const q = $('#qp'); q.style.width = ''; q.innerHTML = html; q.style.display = 'block'; qpKind = kind;
   q.style.left = Math.round($('#panel').getBoundingClientRect().right + 14) + 'px'; q.style.top = '62px';
@@ -3039,7 +3028,7 @@ openQp = (html, kind) => {
 
 // ---------- 面板大小可以拉，會記住 ----------
 const LS = { get(k, d) { try { return JSON.parse(localStorage.getItem('va2_' + k)) ?? d; } catch (e) { return d; } }, set(k, v_) { try { localStorage.setItem('va2_' + k, JSON.stringify(v_)); } catch (e) { } } };
-const app = $('#app'), SZ = { panel: ['--wp', 300, 760, 420], side: ['--ws', 240, 480, 300], tl: ['--ht', 170, 560, 292] };
+const app = $('#app'), SZ = { panel: ['--wp', 300, 760, 420], side: ['--ws', 260, 560, 340], tl: ['--ht', 170, 560, 292] };
 for (const k in SZ) app.style.setProperty(SZ[k][0], LS.get(k, SZ[k][3]) + 'px');
 document.querySelectorAll('[data-sp]').forEach(h => h.onpointerdown = e => {
   const k = h.dataset.sp, [vr, lo, hi] = SZ[k], x0 = e.clientX, y0 = e.clientY, s0 = parseFloat(app.style.getPropertyValue(vr)); let s = s0; h.setPointerCapture(e.pointerId); h.classList.add('drag-on');
@@ -3658,5 +3647,6 @@ load().then(() => { loadStudio(); loadNotes(); loadMarks(); loadSubs(); loadBran
 <script src="/ui.js" onerror="document.getElementById('updBar').style.display='flex'"></script>
 <script src="/review.js"></script>
 <script src="/sound.js"></script>
+<script src="/layout.js"></script>
 </body>
 </html>

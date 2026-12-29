@@ -255,7 +255,7 @@ def make(job_path, tid="main", plats=None, hint="", say=lambda m: None):
     import claude_call as CC
     import music
     if not CC.status().get("ok"):
-        raise RuntimeError("還沒登入 Claude，請到「AI」分頁登入，只要一次")
+        raise RuntimeError("還沒登入 Claude，請到剪輯器右邊的「Claude」登入，只要一次")
     ctx = ST.context(job_path)
     t = next((x for x in targets(ctx) if x["id"] == tid), None)
     if not t:

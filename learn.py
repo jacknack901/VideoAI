@@ -168,7 +168,7 @@ STATE = os.path.join(BASE, "config", "learn_state.json")
 
 
 def distill(brand=None, least=6):
-    """新學到的夠多時，請 Claude 歸納成幾條規則，記進喜好（AI 分頁看得到、可以改）→ 新的規則"""
+    """新學到的夠多時，請 Claude 歸納成幾條規則，記進喜好（「設定」看得到、可以改）→ 新的規則"""
     import brain
     import taste
     L = [e for e in lessons(brand) if e["brand"] == brand]

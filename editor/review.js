@@ -1,7 +1,6 @@
 // 檢查剪接：剪掉的、可能還要剪的，一個一個很快看過去（資料在 review.py）。開頭預告也在這裡（teaser.py）
 let RV = null, rvI = -1, rvF = LS.get('rvf', 'ask'), rvStop = null;
-{ const g = GROUPS.find(x => x.id === 'caps'); g.t.push(['review', '檢查剪接']);
-  const p = document.createElement('div'); p.id = 'rvPane'; p.className = 'pane'; p.style.display = 'none'; $('#studioPane').after(p); }
+{ const p = document.createElement('div'); p.id = 'rvPane'; p.className = 'pane'; p.style.display = 'none'; $('#studioPane').after(p); }
 const _openTabRv = openTab; openTab = function (t) { _openTabRv(t); const on = t === 'review'; $('#rvPane').style.display = on ? 'block' : 'none'; if (on) { $('#studioPane').style.display = 'none'; rvLoad(); } else rvStop = null; };
 const rvKept = x => x.side === 'gap' ? !inR(cuts, x.c, (x.s + x.e) / 2) : x.ws.some(([p, k]) => keep[p] && keep[p][k]);
 const rvAsk = x => !x.ok && (x.side !== 'cut' || x.score >= .6), rvList = () => !RV ? [] : RV.items.filter(x => rvF === 'all' ? true : rvF === 'cut' ? x.side === 'cut' : rvF === 'more' ? x.side !== 'cut' : x.hold || rvAsk(x));
@@ -13,7 +12,7 @@ function rvDraw() {
   const L = rvList(), n = RV.items.filter(rvAsk).length, F = [['ask', `要你看的 ${n}`], ['cut', `剪掉的 ${RV.items.filter(x => x.side === 'cut').length}`], ['more', `可能還要剪 ${RV.items.filter(x => x.side !== 'cut').length}`], ['all', '全部']];
   $('#pSub').textContent = '';
   $('#rvPane').innerHTML = `<div class="pills2 rvf">${F.map(([k, t]) => `<button data-f="${k}" class="${k === rvF ? 'on' : ''}">${t}</button>`).join('')}</div>
-    <p class="rvk"><kbd>↓</kbd><kbd>↑</kbd>換一個　<kbd>空白</kbd>聽這段　<kbd>←</kbd>剪掉　<kbd>→</kbd>保留　<kbd>Enter</kbd>沒問題</p>
+    <p class="rvk"><span><kbd>↑</kbd><kbd>↓</kbd>換</span><span><kbd>空白</kbd>聽</span><span><kbd>←</kbd>剪掉</span><span><kbd>→</kbd>保留</span><span><kbd>Enter</kbd>沒問題</span></p>
     ${L.length ? L.map((x, i) => { const on = rvKept(x); return `<div class="rv ${x.ok ? 'ok' : ''} ${i === rvI ? 'on' : ''} ${on ? 'k' : 'd'}" data-i="${i}"><div class="rvt"><span class="ct">${fmt(offsets[x.c] + x.s)}</span><b>${on ? '保留' : '已剪掉'}</b><span class="rvw">${esc2(x.why)}</span></div>
       <div class="rvx"><i>${esc2(x.a)}</i><u>${esc2(x.text)}</u><i>${esc2(x.b)}</i></div>${x.note ? `<div class="rvn">留著的是：「${esc2(x.note.slice(0, 40))}」</div>` : ''}
       <div class="rvb"><button data-a="play">聽這段</button><button data-a="after">聽剪完</button><span style="flex:1"></span><button data-a="cut" class="${on ? '' : 'on'}">剪掉</button><button data-a="keep" class="${on ? 'on' : ''}">保留</button></div></div>`; }).join('')
@@ -54,20 +53,5 @@ window.addEventListener('keydown', e => {
   e.preventDefault(); e.stopImmediatePropagation(); a();
 }, true);
 
-// ---------- AI 分頁：快速或慢工、檢查剪接、開頭預告 ----------
-let TZ = null;
-const _renderClaudeRv = renderClaude; renderClaude = function (no) {
-  _renderClaudeRv(no); const b = $('#clBox .aibig'); if (!b || $('#rvGo')) return;
-  ($('#styWrap') || b).insertAdjacentHTML('beforebegin', `<div class="spd"><span class="seg"><button data-sp="fast" class="${CL.st.speed === 'deep' ? '' : 'on'}">快速</button><button data-sp="deep" class="${CL.st.speed === 'deep' ? 'on' : ''}">慢慢做</button></span><small>${CL.st.speed === 'deep' ? '自己試、自己看、改到好，一次 3～15 分鐘，用量多很多' : '一次想好、看一次成果、修一次，都是真的 Claude'}</small></div>`);
-  b.insertAdjacentHTML('afterbegin', `<button id="rvGo">${ic('blade')}<b>檢查剪接</b><small>剪錯的救回來，沒剪乾淨的剪掉</small></button><button id="tzGo">${ic('play')}<b>開頭預告</b><small>挑最強的幾句放最前面</small></button>`);
-  b.insertAdjacentHTML('afterend', '<div id="tzBox"></div>');
-  $('#rvGo').onclick = () => openTab('review'); $('#tzGo').onclick = () => runClaude('teaser');
-  document.querySelectorAll('.spd [data-sp]').forEach(x => x.onclick = async () => { CL.st = { ...CL.st, ...await post2('/api/claude_set', { speed: x.dataset.sp }) }; renderClaude(true); });
-  tzDraw();
-};
-async function tzDraw() {
-  if (!TZ) TZ = await post2('/api/teaser', {}).catch(() => null); const b = $('#tzBox'); if (!b || !TZ || !(TZ.plans || []).length) return;
-  b.innerHTML = `<h4>開頭預告</h4>${TZ.plans.map((p, i) => `<div class="tzp ${TZ.on === i ? 'on' : ''}" data-tz="${i}"><div><b>${esc2(p.name)}</b><span>${p.score} 分　${p.sec} 秒</span></div><small>${esc2(p.why)}</small><p>${p.clips.map(c => esc2(c.text)).join('<br>')}</p></div>`).join('')}<div class="cr">${TZ.on >= 0 ? '<button data-tz="off">拿掉預告</button>' : ''}<span class="dimt">分數是 Claude 照留住觀眾的程度打的，不是保證。</span></div>`;
-  b.querySelectorAll('[data-tz]').forEach(x => x.onclick = async () => { const i = x.dataset.tz; if (+i === TZ.on) return; b.style.opacity = .5; await save(false, true); clearTimeout(saveTimer); const r = await post2('/api/teaser', i === 'off' ? { off: 1 } : { i: +i }); b.style.opacity = ''; if (r.error) return toast(r.error); dirty = false; sessionStorage.setItem('va_msg', i === 'off' ? '預告拿掉了' : '換好了'); sessionStorage.setItem('va_tab', 'ai'); location.reload(); });
-}
-{ const t = sessionStorage.getItem('va_tab'); if (t) { sessionStorage.removeItem('va_tab'); setTimeout(() => openTab(t), 300); } }
+// 開頭預告的介面在 layout.js
+let TZ = null, tzDraw = null;

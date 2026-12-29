@@ -286,13 +286,13 @@ def _friendly(t):
     s = t.lower()
     if "sign" in s or "log in" in s or "login" in s or "authenticat" in s:
         _ST.clear()
-        return "還沒登入 Claude，請到「AI」分頁按「登入」"
+        return "還沒登入 Claude，請到剪輯器右邊的「Claude」按「登入」"
     if "limit" in s and ("reach" in s or "hit" in s or "usage" in s):
         return "這個帳號的 Claude 用量到上限了：" + t.strip()[:160]
     if "overloaded" in s or "529" in s:
         return "Claude 現在很忙，等一下再按一次"
     if "model" in s and ("not exist" in s or "not found" in s or "may not have access" in s or "invalid" in s):
-        return "這個帳號不能用 Opus 5.6。請先到「AI」分頁更新 Claude Code；還是不行，就要換成有 Opus 的付費方案"
+        return "這個帳號不能用 Opus 5.6。請先更新 Claude Code；還是不行，就要換成有 Opus 的付費方案"
     return "Claude 沒有成功：" + (t.strip()[:240] or "沒有回應")
 
 
@@ -342,7 +342,7 @@ def call(prompt, what="", model=None, tools=(), system=None, cwd=None, effort=No
     """images：圖檔路徑，直接附在訊息裡（不用開 Read 工具，一趟就回答）"""
     x = exe()
     if not x:
-        raise RuntimeError("還沒安裝 Claude Code，請到「AI」分頁按「安裝」")
+        raise RuntimeError("還沒安裝 Claude Code，請到剪輯器右邊的「Claude」按「安裝」")
     c = conf()
     cwd = cwd or HOME          # 空資料夾：不會讀到任何專案檔案
     os.makedirs(cwd, exist_ok=True)
@@ -376,7 +376,7 @@ def call(prompt, what="", model=None, tools=(), system=None, cwd=None, effort=No
         d = {}
     if not d or d.get("is_error") or not d.get("result"):
         if "unknown option" in err.lower():
-            raise RuntimeError("Claude Code 版本太舊，請到「AI」分頁按「更新」")
+            raise RuntimeError("Claude Code 版本太舊，請到剪輯器右邊的「Claude」按「更新」")
         raise RuntimeError(_friendly(str(d.get("result") or err or out)))
     u = d.get("usage") or {}
     use = {"in": sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")), "out": u.get("output_tokens") or 0,

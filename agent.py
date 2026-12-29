@@ -68,7 +68,7 @@ def run(prompt, what, tools, cwd, system, prog=lambda m: None, alive=lambda: Tru
     """→ (最後說的話, 用量)"""
     x = CC.exe()
     if not x:
-        raise RuntimeError("還沒安裝 Claude Code，請到「AI」分頁按「安裝」")
+        raise RuntimeError("還沒安裝 Claude Code，請到剪輯器右邊的「Claude」按「安裝」")
     c, key, busy = CC.conf(), secrets.token_hex(16), {"t": False, "err": ""}
     srv = Listener(("127.0.0.1", 0), authkey=key.encode())
     tools = {**tools, "wait": ("等還沒做完的工具，拿它的結果", {}, None)}

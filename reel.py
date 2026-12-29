@@ -1286,7 +1286,7 @@ def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lam
         got = _hands(job_path, ctx, new, d, base, how, old, say, done, vids, songs, snds, W, H, gz, wide, prog, alive, sty=sty, ec=ec, main=main)
     except agent.Unsupported as e:
         if sty:
-            raise RuntimeError("照風格剪需要新版的 Claude Code，請到「AI」分頁按「更新」") from None
+            raise RuntimeError("照風格剪需要新版的 Claude Code，請到剪輯器右邊的「Claude」按「更新」") from None
         print("改用一問一答的方法：", e, flush=True)
     if got:
         R, parts, gs, cl, bgm, use = got

@@ -50,6 +50,7 @@
   .mask { position:fixed; inset:0; background:#000b; display:none; align-items:center; justify-content:center; z-index:20; } .mbox { background:var(--panel); border:1px solid var(--line2); border-radius:12px; padding:22px 24px; width:min(520px,94vw); max-height:88vh; overflow:auto; } .mbox h2 { margin:0 0 6px; font-size:17px; font-weight:600; } .mbox h4 { margin:16px 0 4px; font-size:12.5px; color:var(--faint); font-weight:400; } .mbox ul { margin:0; padding-left:18px; } .mbox li { margin:3px 0; } .mbox p { color:var(--dim); font-size:13px; margin:14px 0 0; } .mbox .end { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; } #bUp.hasnew { color:var(--accent); }
   .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:#2c2f36; padding:9px 18px; border-radius:8px; opacity:0; transition:opacity .25s; pointer-events:none; z-index:99; box-shadow:0 8px 24px #0008; } .toast.show { opacity:1; }
   @media (max-width:820px) { .new { flex-direction:column; align-items:flex-start; } .new .btns { margin-left:0; } .sys { display:none; } }
+  .mnu { position:relative; } .mnu > div { display:none; position:absolute; right:0; top:42px; min-width:180px; padding:4px; background:var(--card); border:1px solid var(--line2); border-radius:10px; box-shadow:0 16px 40px #000a; } .mnu.open > div { display:block; } .mnu > div button { width:100%; height:36px; color:var(--text); }
 </style>
 </head>
 <body>
@@ -57,11 +58,8 @@
   <div class="logo"><span class="m"></span>VideoAI</div>
   <span class="sp"></span>
   <div class="sys" id="sys"></div>
-  <button class="ghost" id="bReport" title="系統從你的修改學到了什麼">學習報告</button>
   <button class="ghost" id="bUp" title="檢查有沒有新版">檢查更新</button>
-  <button class="ghost" id="bRem" title="讓其他電腦用瀏覽器連進來剪">遠端連線</button>
-  <button class="ghost" id="bLib" title="音效、背景音樂、迷因放在哪個資料夾">素材庫</button>
-  <button class="ghost" id="bShortcut" title="在桌面建立工作台圖示">桌面捷徑</button>
+  <div class="mnu" id="mnu"><button class="ghost" id="bMnu">設定</button><div><button class="ghost" id="bLib" title="音效、背景音樂、迷因放在哪個資料夾">素材庫</button><button class="ghost" id="bRem" title="讓其他電腦用瀏覽器連進來剪">遠端連線</button><button class="ghost" id="bReport" title="系統從你的修改學到了什麼">學習報告</button><button class="ghost" id="bShortcut" title="在桌面建立工作台圖示">桌面捷徑</button></div></div>
 </header>
 <main>
   <div class="new" id="drop">
@@ -103,6 +101,7 @@
 <script>
 const $ = s => document.querySelector(s);
 let BRANDS = [], pending = [];
+document.addEventListener('click', e => $('#mnu').classList.toggle('open', !!e.target.closest('#bMnu') && !$('#mnu').classList.contains('open')));
 // ---- 更新
 let UP = null;
 async function upCheck(f) { try { UP = await (await fetch('/api/update' + (f ? '?force=1' : ''))).json(); } catch (e) { UP = null; } const b = document.querySelector('#bUp'); b.textContent = UP && UP.new ? '有新版' : '檢查更新'; b.classList.toggle('hasnew', !!(UP && UP.new)); return UP; }
