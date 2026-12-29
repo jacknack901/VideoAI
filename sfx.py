@@ -15,7 +15,7 @@ import subprocess
 import threading
 import wave
 
-VER = 1
+VER = 2
 BASE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(BASE, "config", "sfx")
 SR, HOP = 48000, 240                                             # 5 毫秒一格
@@ -117,6 +117,19 @@ def _own(X, E):
         if own[i] and i + 1 < len(E) and at[i + 1] - a <= .7 * SR / HOP and b >= at[i + 1] - 2:      # 這個檔案已經有自己的聲音了，結尾又冒出來的是下一個的開頭
             i += 1
         own[i].append((a, b, p))
+    for i in range(1, len(E)):                                   # 整個檔案都算成前一個的（中間沒有空隙）：從突然變大聲的地方分開
+        if own[i] or not own[i - 1] or own[i - 1][-1][1] < at[i] + 20:
+            continue
+        a, b, p = own[i - 1][-1]
+        e = E[i][:min(b - at[i], int(1.6 * SR / HOP))]
+        up = [(float(e[k + 1:k + 5].max() - np.median(e[max(0, k - 20):k])), k) for k in range(4, len(e) - 5)]
+        if up and max(up)[0] >= 15:
+            k = next(k for v, k in up if v >= max(up)[0] - 3)
+            while k < len(e) - 1 and e[k] < np.median(e[max(0, k - 20):k]) + 6:
+                k += 1
+            z = max(a + 1, at[i] + k - 10)
+            own[i - 1][-1] = (a, z, float(np.concatenate(E)[a:z].max()))
+            own[i].append((at[i] + k, b, p))
     return at, own
 
 
@@ -189,7 +202,7 @@ def build(files, say=lambda m: None):
                         continue
                     done[f] = {**r, "raw": round(raw, 3), "cut": round((a0 - at[i]) * HOP / SR, 3), "end": round((b0 - at[i + 1]) * HOP / SR, 3)}
     with LOCK:
-        d = {**_index(), **{_key(f): v for f, v in done.items()}}
+        d = {**{k: v for k, v in _index().items() if v["sig"].startswith(f"{VER}:")}, **{_key(f): v for f, v in done.items()}}
         p = os.path.join(OUT, "index.json")
         with open(p + ".part", "w", encoding="utf-8") as h:
             json.dump(d, h, ensure_ascii=False)
