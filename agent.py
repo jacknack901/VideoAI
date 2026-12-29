@@ -2,6 +2,7 @@
 """讓軟體裡的 Claude 自己動手：給它工具，它自己試、自己看結果、不滿意再改，做到好才停（跟 Claude 桌面版的做法一樣）。
 run 在背景開 claude -p，另外用 MCP 接上這裡提供的工具（tools：{名稱: (說明, 參數, 函式)}）。工具在剪輯器裡執行，
 claude 開的 agent.py --serve 只負責轉送。Claude 只能讀寫 cwd 這個資料夾，不能執行指令。"""
+import base64
 import json
 import os
 import re
@@ -25,6 +26,42 @@ class Unsupported(RuntimeError):
 def _schema(args):
     kinds = {"字": {"type": "string"}, "數": {"type": "number"}, "數列": {"type": "array", "items": {"type": "number"}}}
     return {"type": "object", "properties": {k: {**kinds[t], "description": d} for k, (t, d) in args.items()}, "required": [k for k, (_, d) in args.items() if not d.startswith("（可不填）")]}
+
+
+PIC = re.compile(r"[\w\-]+\.(?:jpg|jpeg|png|webp)", re.I)
+
+
+def pics(text, cwd, most=10, size=4_500_000):
+    """文字裡提到、資料夾裡真的有的圖 → MCP 和訊息都能用的格式。直接附上去，Claude 就不用一張一張打開（每張省一趟來回，約 4 秒）"""
+    out, total, seen = [], 0, set()
+    for n in PIC.findall(text):
+        f = os.path.join(cwd, n)
+        if n in seen or len(out) >= most or not os.path.isfile(f):
+            continue
+        seen.add(n)
+        k = os.path.getsize(f)
+        if total + k > size:
+            break
+        total += k
+        with open(f, "rb") as h:
+            out.append((n, {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[n.rsplit(".", 1)[1].lower()], base64.b64encode(h.read()).decode()))
+    return out
+
+
+def message(text, P):
+    """一則使用者訊息：文字加圖（stream-json 格式的一行）"""
+    c = [{"type": "text", "text": text}]
+    for n, m, d in P:
+        c += [{"type": "text", "text": f"{n}："}, {"type": "image", "source": {"type": "base64", "media_type": m, "data": d}}]
+    return (json.dumps({"type": "user", "message": {"role": "user", "content": c}}, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+HINT = """
+
+# 省時間
+- 上面提到的圖已經附在這則訊息裡；工具回傳的圖也會直接附上。看得到就不要再用 Read 打開一次。
+- 互相不影響的工具，在同一則回覆裡一次全部呼叫（例如同時聽三段、同時看兩支原片），不要一個一個來。
+- 先想好整套做法，一次改完再看結果。看到沒問題就結束，不要為了保險重複檢查同一件事。"""
 
 
 def run(prompt, what, tools, cwd, system, prog=lambda m: None, alive=lambda: True, effort=None):
@@ -76,7 +113,7 @@ def run(prompt, what, tools, cwd, system, prog=lambda m: None, alive=lambda: Tru
                     print(f"工具 {name} 失敗：", repr(e), flush=True)
                     out = (True, f"沒有成功：{e}")
                 busy["t"] = False
-                con.send(out)
+                con.send((out[0], out[1], [] if out[0] else pics(out[1], cwd, 6)))
         except (EOFError, OSError):
             pass
 
@@ -97,7 +134,7 @@ def run(prompt, what, tools, cwd, system, prog=lambda m: None, alive=lambda: Tru
         json.dump(cfg, f)
     cmd = [x, "-p", "--restricted", "--setting-sources", "", "--tools", "Read,Write,Edit", "--strict-mcp-config", "--mcp-config", fc, "--permission-mode", "dontAsk",
            "--allowedTools", "Read(./**),Edit(./**),Write(./**),mcp__va", "--no-session-persistence", "--model", CC.MODEL, "--effort", effort or c["effort"],
-           "--output-format", "stream-json", "--verbose", "--system-prompt", system]
+           "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--system-prompt", system]
     t0, last, res, err = time.time(), "", {}, []
     env = {**CC.env(), "MCP_TIMEOUT": "60000", "MCP_TOOL_TIMEOUT": str(LIMIT * 1000), "MAX_MCP_OUTPUT_TOKENS": "40000", "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": str(LIMIT * 1000)}
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=env, creationflags=CC.NOWIN)
@@ -113,7 +150,8 @@ def run(prompt, what, tools, cwd, system, prog=lambda m: None, alive=lambda: Tru
             time.sleep(1)
     threading.Thread(target=watch, daemon=True).start()
     try:
-        p.stdin.write(prompt.encode("utf-8"))
+        P0 = pics(prompt, cwd)
+        p.stdin.write(message(prompt + HINT, P0))
         p.stdin.close()
         n = 0
         for ln in p.stdout:
@@ -187,8 +225,8 @@ def relay():
                 say(i, {"content": [{"type": "text", "text": "沒有這個工具"}], "isError": True})
                 continue
             con.send((a["name"], a.get("arguments") or {}))
-            bad, t = con.recv()
-            say(i, {"content": [{"type": "text", "text": t}], "isError": bad})
+            bad, t, P = con.recv()
+            say(i, {"content": [{"type": "text", "text": t + ("\n（圖附在下面，不用再 Read）" if P else "")}] + [x for n, k, d in P for x in ({"type": "text", "text": n + "："}, {"type": "image", "data": d, "mimeType": k})], "isError": bad})
         else:
             say(i, e={"code": -32601, "message": "not supported"})
 

@@ -30,12 +30,23 @@ def conf():
         c = json.load(open(CONF, encoding="utf-8"))
     except (OSError, ValueError):
         c = {}
-    return {"model": "opus", "account": 2 if c.get("account") == 2 else 1, "effort": c.get("effort") if c.get("effort") in EFFORT else "medium"}
+    return {"model": "opus", "account": 2 if c.get("account") == 2 else 1, "effort": c.get("effort") if c.get("effort") in EFFORT else "medium", "speed": "deep" if c.get("speed") == "deep" else "fast"}
 
 
 def best():
     """封面和「想怎麼改」多傳的參數"""
     return {"effort": conf()["effort"]}
+
+
+def fast():
+    """快速：一次想好、看一次成果、修一次。慢工（deep）：讓它自己試到好，要 3～10 分鐘"""
+    return conf()["speed"] == "fast"
+
+
+def see(prompt, what, files, cwd, system=None, effort=None):
+    """圖直接附在訊息裡問一次。files 是 cwd 裡的檔名"""
+    prompt = re.sub(r"(?:請|先)*用 Read (?:一張一張)?打開", "看", prompt)
+    return call(prompt + ("\n\n（圖都附在下面，直接看就好。）" if files else ""), what, system=system, cwd=cwd, effort=effort, images=[os.path.join(cwd, f) for f in dict.fromkeys(files)][:14])
 
 
 def conf_exe():
@@ -47,7 +58,7 @@ def conf_exe():
 
 
 def set_conf(patch):
-    c = {**conf(), **({"exe": conf_exe()} if conf_exe() else {}), **{k: v for k, v in patch.items() if k in ("account", "effort", "exe")}}
+    c = {**conf(), **({"exe": conf_exe()} if conf_exe() else {}), **{k: v for k, v in patch.items() if k in ("account", "effort", "exe", "speed")}}
     os.makedirs(os.path.dirname(CONF), exist_ok=True)
     json.dump(c, open(CONF, "w", encoding="utf-8"))
     return conf()
@@ -298,13 +309,37 @@ def kill(p):
         pass
 
 
+GROUP = {}                                                        # 主執行緒 → 它同時開的其他執行緒
+
+
 def stop(thread):
-    p = RUN.get(thread)
-    if p:
-        kill(p)
+    for t in [thread, *GROUP.get(thread, ())]:
+        p = RUN.get(t)
+        if p:
+            kill(p)
 
 
-def call(prompt, what="", model=None, tools=(), system=None, cwd=None, effort=None):
+class together:
+    """with together(主執行緒)：裡面用 under 開的 Claude，按取消時會一起停"""
+    def __init__(self, me):
+        self.me = me
+
+    def __enter__(self):
+        GROUP[self.me] = set()
+
+    def __exit__(self, *a):
+        GROUP.pop(self.me, None)
+
+
+def under(me, f):
+    def go(*a):
+        GROUP.setdefault(me, set()).add(threading.get_ident())
+        return f(*a)
+    return go
+
+
+def call(prompt, what="", model=None, tools=(), system=None, cwd=None, effort=None, images=()):
+    """images：圖檔路徑，直接附在訊息裡（不用開 Read 工具，一趟就回答）"""
     x = exe()
     if not x:
         raise RuntimeError("還沒安裝 Claude Code，請到「AI」分頁按「安裝」")
@@ -313,20 +348,27 @@ def call(prompt, what="", model=None, tools=(), system=None, cwd=None, effort=No
     os.makedirs(cwd, exist_ok=True)
     cmd = [x, "-p", "--safe-mode", "--tools", ",".join(tools), "--strict-mcp-config", "--no-session-persistence", "--model", MODEL,
            "--effort", effort or c["effort"],
-           "--output-format", "json", "--system-prompt", system or SYSTEM]
+           *(("--input-format", "stream-json", "--output-format", "stream-json", "--verbose") if images else ("--output-format", "json")), "--system-prompt", system or SYSTEM]
     if tools:
         cmd += ["--permission-mode", "dontAsk", "--allowedTools", ",".join("Read(./**)" if t == "Read" else t for t in tools)]        # 只能讀這次的資料夾
     t0 = time.time()
     try:
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=env(), creationflags=NOWIN)
         RUN[threading.get_ident()] = p
-        out, err = p.communicate(prompt.encode("utf-8"), timeout=900)
+        if images:
+            import agent
+            data = agent.message(prompt, [x for f in images for x in agent.pics(os.path.basename(f), os.path.dirname(os.path.abspath(f)))])
+        else:
+            data = prompt.encode("utf-8")
+        out, err = p.communicate(data, timeout=900)
     except subprocess.TimeoutExpired:
         kill(p)
         raise RuntimeError("Claude 太久沒有回應，請再按一次") from None
     finally:
         RUN.pop(threading.get_ident(), None)
     out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+    if images:                                                   # 一行一個事件，最後的 result 才是答案
+        out = next((x for x in reversed(out.splitlines()) if '"type":"result"' in x.replace(" ", "")[:400] or '"type":"result"' in x), out)
     m = re.search(r"\{.*\}", out, re.S)
     try:
         d = json.loads(m.group(0)) if m else {}

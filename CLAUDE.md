@@ -38,6 +38,10 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | 想怎麼改的工具（edit_ai._hands） | look、footage、source 看；listen、transcript 聽和改字；apply 指令；shots 整支鏡頭清單重排（autocut.set_shots，存成 seq）；versions、go_back、reset。reset 用這次對話開始時的 snapshot，不靠硬碟備份。備份要有 _ok 或 edl_final.json 才算完整（claude_pack._stack），刪備份一律走 _drop |
 | styles.py | 剪輯風格（config\styles.json，使用者自己的，不進公開版）。learn：measure 量每一刀、sheet 拼總覽（用 FFmpeg 取圖，OpenCV 讀不到 AV1）→ Claude 寫成 guide。project 挑這支影片用哪一種，記在 work\style.json。edit_text 給粗剪、字卡、全部一次做、想怎麼改；text 給 reel.make(style=…) |
 | 照風格剪成片（reel.py） | make 的 style 有值時走這條：parts 可以是 {"clip","s","e","mute","zoom"} 直接挑原始鏡頭，texts 是自己寫的字幕（記原片時間），gfx 用 part 或 at，beat 是對拍（_beats）。存在 shorts.json 的 cut、mute、zoom、texts。tidy 用 raw（不拿掉短鏡頭），framing、exposed 用 near=20（換鏡頭不算跳接），reel.js 的 reFrm、reMute 要一起改。只有 agent 這條路，舊的 Claude Code 不能用 |
+| 快速和慢慢做（claude_call.fast） | config\claude.json 的 speed，預設 fast。快速：claude_call.see 把圖直接附在訊息裡，一次寫完 → 套用 → 看一次修一次（edit_ai.run_fast、reel._hands 的 quick、cover_ai._fast 三張同時）。Claude 要聽、要看原片就回 ```need，軟體查好再問一次；換鏡頭用 ```shots、改逐字稿 ```script、記喜好 ```remember。deep 才走 agent.py。慢的原因是來回次數，不是模型：新功能先做快速版，能一次給的圖和資料就一次給。工具回傳的圖由 agent.pics 直接附上 |
+| review.py、editor/review.js | 檢查剪接：剪掉的、可能還要剪的、停太久的，在本機算分數（score ≥ .6 才列進「要你看的」），Claude 粗剪時寫的理由和 ? 拿不準的行在 claude\why.json（sig 對不上就不用）。看過的在 work\review.json |
+| learn.py | 使用者改過 AI 剪接的地方。基準是 work\ai_base.json（AI 存過 edl 之後，使用者第一次存檔前記下），差別就是 lessons；text 放進每個剪接提示；distill 在輸出成品時請 Claude 歸納成規則存進 taste。AI 改 edl_final.json 時 _saved_by 一定不可以寫 "transcript editor"，不然會把 AI 做的當成使用者的 |
+| teaser.py | 開頭預告：一次問三種剪法（work\teaser.json），用 insert 標記（teaser 欄）放最前面，字幕畫在切好的小影片上。輸出時 ready 用原片重做（美顏、調色、B 站簡體），一定要在切正片之前叫 |
 | taste.py | 剪輯師的喜好（config\taste.json，* 是每個品牌）。Claude 用 remember 工具自己記，使用者在 AI 分頁看和改。提示裡都要加 taste.text(品牌) |
 | brain.py | 軟體裡要想、要看圖的事都走這裡，只用真的 Claude（Opus 5.6）。裝了 Claude Code 就不可以退回本機 AI 或用規則頂替：沒登入、用量到上限、出錯都丟 NoClaude，呼叫的地方不要吞掉，讓使用者看到原因。完全沒裝 Claude Code 的人才用本機 Ollama。proofread.ask、assets.ask_vision、studio.ask_json 會先問它。要用 AI 的功能開頭叫 brain.need()。新功能要用 AI 就呼叫這些，不要直接叫 Ollama |
 | motion.py | B 畫面動畫：num、rank、bars、list |

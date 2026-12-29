@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
 
 import agent
@@ -219,6 +220,8 @@ def make(job_path, say="", layout=None, n=3, prog=lambda f, m: None, alive=lambd
     if not alive():
         return None
     prog(.4, "Claude 正在設計封面…")
+    if CC.fast():
+        return _fast(proj, work, d, rid, layout, n, base, want, old, how, prog, alive)
     ask = base + f"\n\n設計 {n} 張完全不同的封面。" + (f"之前做過的概念不要重複：{'、'.join(x for x in old if x)}。" if any(old) else "") + want
     try:
         items, use = _hands(work, d, rid, {"layout": layout}, range(1, n + 1), ask, "設計封面", ST._read(job_path, {}).get("brand"), prog, alive)
@@ -251,6 +254,96 @@ def make(job_path, say="", layout=None, n=3, prog=lambda f, m: None, alive=lambd
         st["layout"] = st.get("layout") or layout
     CV.save_state(proj, st)
     return {"n": len(items), "first": items[0]["id"], "use": use}
+
+
+WAYS = ("主角是人：用最有戲的表情放最大，字短而狠，情緒一眼就懂。", "主角是東西：商品、數字或結果放到最大，像雜誌或電影海報那樣有設計感，跟一般 YouTuber 的封面不一樣。",
+        "主角是衝突：對比、反差、還沒說完的問題，用構圖製造「到底怎麼回事」。", "主角是字：版面靠大字和留白撐起來，圖只留一個。", "照這個頻道以前沒做過的方向，大膽一點。")
+
+
+def _fast(proj, work, d, rid, layout, n, base, want, old, how, prog, alive):
+    """快速：每張各開一個 Claude 同時設計，畫出來再各自看一次、修一次。一張一個方向，不會長得一樣"""
+    from concurrent.futures import ThreadPoolExecutor
+    me = threading.get_ident()
+    see0, tot, done = [f for f in ("圖片總覽.jpg",) if os.path.exists(os.path.join(d, f))], {"in": 0, "out": 0, "sec": 0}, []
+    brand_ = ST._read(os.path.join(proj, "job.json"), {}).get("brand")
+    more = taste.text(brand_)
+    t0 = time.time()
+
+    def one(i):
+        way = "" if n == 1 else f"\n\n這次有 {n} 位設計師同時各做一張，你負責的方向：{WAYS[i % len(WAYS)]}"
+        r = CC.see(base + more + "\n\n設計 1 張封面，只輸出一個區塊。" + way + (f"\n之前做過的概念不要重複：{'、'.join(x for x in old if x)}。" if any(old) else "") + want, "設計封面", see0, d, SYSTEM)
+        done.append(i)
+        prog(.4 + .3 * len(done) / n, f"設計好 {len(done)} 張，共 {n} 張…")
+        return r
+    prog(.4, "Claude 正在設計封面…" if n == 1 else f"{n} 張封面同時設計中…")
+    items, err = [], None
+    with ThreadPoolExecutor(n) as ex, CC.together(me):
+        fs = [ex.submit(CC.under(me, one), i) for i in range(n)]
+        for i, f in enumerate(fs):
+            try:
+                text, u = f.result()
+            except RuntimeError as e:
+                err = e
+                continue
+            for k in ("in", "out"):
+                tot[k] += u[k]
+            use = u
+            if B := _blocks(text)[:1]:
+                p = os.path.join(d, f"c{i + 1}.html")
+                with open(p, "w", encoding="utf-8") as fh:
+                    fh.write(B[0][2])
+                items.append({"id": f"{rid}_{i + 1}", "spec": {"ai": True, "layout": layout, "html": os.path.relpath(p, work).replace("\\", "/"), "name": B[0][0] or f"設計 {i + 1}", "why": B[0][1]}})
+    if not alive():
+        return None
+    if not items:
+        raise err or RuntimeError("Claude 這次沒有給出封面，請再按一次")
+    prog(.72, "畫出來…")
+    items, u = _look_all(work, d, items, base + more + want, prog, alive, me)
+    for k in ("in", "out"):
+        tot[k] += u[k]
+    if not alive():
+        return None
+    st = CV.load_state(proj)
+    st["variants"] = items + st.get("variants", [])
+    if layout != "bili":
+        st["layout"] = st.get("layout") or layout
+    CV.save_state(proj, st)
+    return {"n": len(items), "first": items[0]["id"], "use": {**use, **tot, "sec": round(time.time() - t0)}}
+
+
+def _look_all(work, d, items, base, prog, alive, me):
+    """每張各自看成品、修一次（同時做）→ ([封面], 用量)"""
+    from concurrent.futures import ThreadPoolExecutor
+    note, tot = _show(work, d, items), {"in": 0, "out": 0, "sec": 0}
+    if not alive():
+        return items, tot
+    prog(.8, "Claude 正在看成品、修細節…")
+
+    def one(i):
+        v, k = items[i], items[i]["id"].split("_")[-1]
+        src = open(os.path.join(work, v["spec"]["html"]), encoding="utf-8").read()
+        return CC.see(base + f"\n\n這張封面是你剛剛設計的，畫出來是「看_{k}.jpg」（左邊大圖，右邊是手機縮圖的大小" + ("，也就是裁成 4:3 的樣子" if v["spec"]["layout"] == "bili" else "") + f"）。{note[i]}\n```html {v['spec']['name']}|{v['spec']['why']}\n{src}\n```"
+                      + "\n\n像很挑剔的藝術總監看一次：人有沒有懸空或被切得奇怪、字有沒有蓋到臉、超出、太擠、縮圖看不清楚、對比不夠、構圖沒有重點、看起來像套版。要改就輸出改好的完整區塊，名稱不變；夠好就只回「好」。", "修封面細節", [f"看_{k}.jpg"], d, SYSTEM, "low")
+    redo = []
+    with ThreadPoolExecutor(len(items)) as ex, CC.together(me):
+        for v, f in [(v, ex.submit(CC.under(me, one), i)) for i, v in enumerate(items)]:
+            try:
+                text, u = f.result()
+            except RuntimeError as e:                            # 用量到了之類：第一版還是留著
+                print("封面第二輪略過：", e, flush=True)
+                continue
+            for k in tot:
+                tot[k] += u[k]
+            if B := _blocks(text)[:1]:
+                p = os.path.join(work, v["spec"]["html"])
+                shutil.copy(p, p + ".1")
+                with open(p, "w", encoding="utf-8") as fh:
+                    fh.write(B[0][2])
+                redo.append(v)
+    if redo and alive():
+        prog(.94, "重新畫…")
+        _show(work, d, redo)
+    return items, tot
 
 
 def _show(work, d, items):
@@ -394,10 +487,11 @@ def revise(job_path, vid, say, to=None, prog=lambda f, m: None, alive=lambda: Tr
     with open(f, "w", encoding="utf-8") as fh:
         fh.write(f"<!-- {nm}|{'B 站版' if to == 'bili' else say.strip()[:60]} -->\n" + open(src, encoding="utf-8").read())
     try:
+        if CC.fast():
+            raise agent.Unsupported("快速模式")
         L, use = _hands(work, d, rid, {**sp, "layout": lay, "name": nm}, [k], base + f"\n\n這是現在的封面「{sp['name']}」，先用 Read 看「現在.jpg」。上面的字現在是：{tx}\n原始碼已經放在 c{k}.html，直接改這個檔。" + want
                         + "\n照要求改，沒提到的地方保持原樣（除非不改會不協調）。", "改封面", ST._read(job_path, {}).get("brand"), prog, alive)
     except agent.Unsupported as e:
-        print("改用一問一答的方法：", e, flush=True)
         L = None
     if L is not None:
         if not alive():
@@ -406,8 +500,8 @@ def revise(job_path, vid, say, to=None, prog=lambda f, m: None, alive=lambda: Tr
             raise RuntimeError("Claude 沒有改，換個說法再試一次")
         it = L[0]
     else:
-        text, use = CC.call(base + f"\n\n這是現在的封面「{sp['name']}」，先用 Read 看「現在.jpg」。上面的字現在是：{tx}\n```html {sp['name']}|{sp.get('why', '')}\n" + open(src, encoding="utf-8").read() + "\n```"
-                            + want + "\n照要求改，沒提到的地方保持原樣（除非不改會不協調）。輸出改好的完整區塊，一張。", "改封面", **how)
+        text, use = CC.see(base + taste.text(ST._read(job_path, {}).get("brand")) + f"\n\n這是現在的封面「{sp['name']}」，看「現在.jpg」。上面的字現在是：{tx}\n```html {sp['name']}|{sp.get('why', '')}\n" + open(src, encoding="utf-8").read() + "\n```"
+                            + want + "\n照要求改，沒提到的地方保持原樣（除非不改會不協調）。輸出改好的完整區塊，一張。", "改封面", [x for x in ("現在.jpg", "圖片總覽.jpg") if os.path.exists(os.path.join(d, x))], d, SYSTEM)
         B = _blocks(text)
         if not B:
             raise RuntimeError(CP.re.sub(r"\s+", " ", text)[:200] or "Claude 沒有改，換個說法再試一次")
@@ -418,7 +512,8 @@ def revise(job_path, vid, say, to=None, prog=lambda f, m: None, alive=lambda: Tr
         if not alive():
             return None
         prog(.6, "畫出來…")
-        use = _polish(work, d, [it], base, want, how, use, prog, alive)
+        (it,), u = _look_all(work, d, [it], base + want, prog, alive, threading.get_ident())
+        use = {**use, **{x: use[x] + u[x] for x in ("in", "out", "sec")}}
     st = CV.load_state(proj)
     i = next((n for n, x in enumerate(st["variants"]) if x["id"] == vid), 0)
     st["variants"].insert(i, it)

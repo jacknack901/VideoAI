@@ -63,18 +63,21 @@ def ask(prompt, what, images=()):
     d = tempfile.mkdtemp(prefix="videoai_see_")
     try:
         names = []
+        images = images[:40]
         for i, f in enumerate(images):
             n = f"{i + 1}{os.path.splitext(f)[1].lower() or '.jpg'}"
             shutil.copy(f, os.path.join(d, n))
             names.append(n)
+        if len(names) <= 14:                                     # 圖直接附上，一趟就回答；太多張才讓它自己開
+            return _call("這些圖片附在下面：" + "、".join(names) + "\n\n" + prompt, what, (), d, [os.path.join(d, n) for n in names])
         return _call("先用 Read 打開這些圖片看：" + "、".join(names) + "\n\n" + prompt, what, ("Read",), d)
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
 
-def _call(prompt, what, tools, cwd):
+def _call(prompt, what, tools, cwd, images=()):
     try:
-        return CC.call(prompt, what, tools=tools, system=SYSTEM, cwd=cwd)[0]
+        return CC.call(prompt, what, tools=tools, system=SYSTEM, cwd=cwd, images=images)[0]
     except RuntimeError as e:
         if "用量到上限" in str(e) or "還沒登入" in str(e):
             DOWN.update(t=time.time() + 600, why=str(e))

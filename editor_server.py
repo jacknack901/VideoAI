@@ -249,9 +249,29 @@ def sound_library():
 AG.CTX["sounds"] = sound_library
 
 
+AIBASE = os.path.join(WORK, "ai_base.json")
+
+
+def keep_base(old):
+    """使用者第一次動 AI 剪好的版本之前，先記下它的樣子。之後的差別就是「AI 剪錯的地方」"""
+    if old.get("state") and old.get("_saved_by") != "transcript editor":
+        dump_json({"t": old.get("_saved_at") or 0, "sig": learn.sig(AUTO), **{k: old["state"].get(k) or {} for k in ("status", "wkeep")}}, AIBASE)
+
+
+def distill_soon():
+    """輸出成品代表剪接定案了：學到的夠多就請 Claude 歸納成規則"""
+    def go():
+        try:
+            r = fresh("learn").distill(job.get("brand"))
+            print("學到新的剪接規則：" + "；".join(r) if r else "剪接習慣：還沒有新規則", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print("歸納習慣略過：", str(e)[:200], flush=True)
+    threading.Thread(target=go, daemon=True).start()
+
+
 def learn_now(state=None, ins=None):
     """record the user's corrections for the learning system (never blocks editing)."""
-    if NOCUT() or SEQ():
+    if NOCUT():
         return   # 已剪好的影片不是自動粗剪的結果，不拿來學習
     try:
         if state is None:
@@ -261,7 +281,7 @@ def learn_now(state=None, ins=None):
             if "state" not in e:
                 return
             state, ins = e["state"], e.get("insert_after", {})
-        learn.record(os.path.basename(PROJ), job.get("brand"), AUTO, state, ins, load_notes())
+        learn.record(os.path.basename(PROJ), job.get("brand"), AUTO, state, ins, load_notes(), json.load(open(AIBASE, encoding="utf-8")) if os.path.exists(AIBASE) else None)
     except Exception as ex:  # noqa: BLE001
         print("學習紀錄略過：", ex, flush=True)
 
@@ -469,7 +489,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "ears.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "ears.py", "review.py", "teaser.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -593,6 +613,18 @@ def run_claude(jid, task, say, at=None):
             r = fresh("edit_ai").run(JOB, f"http://127.0.0.1:{port}/", say, sound_library(), at, msg, alive, refresh_subtitles_soon)
             if alive():
                 CLJ.update(running=False, task=task, **(r or {}))
+            return
+        if task == "teaser":                                    # 開頭預告
+            r = fresh("teaser").make(JOB, say, sound_library(), msg, alive)
+            if alive():
+                CLJ.update(running=False, task=task, **(r or {}))
+            return
+        if task in ("rough", "first") and fresh("claude_call").fast():      # 快速粗剪：讀逐字稿一次剪完，十幾秒。要細看的在「檢查剪接」
+            msg("Claude 正在讀逐字稿、粗剪…")
+            r, use = fresh("claude_pack").run(JOB, task, [], "", lambda f, m: msg(m))
+            refresh_subtitles_soon()
+            if alive():
+                CLJ.update(running=False, task=task, applied=r, use={**use, "note": ""}, reply="")
             return
         if task in ("rough", "first", "card", "full"):          # 粗剪、字卡、全部一次做：也讓 Claude 自己做、自己看、自己改
             E = fresh("edit_ai")
@@ -827,7 +859,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b)
         elif path == "/api/presence":
             self._json({"proj": os.path.basename(PROJ)})
-        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/fixed.js", "/reel.js", "/ui.css"):
+        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/fixed.js", "/reel.js", "/review.js", "/ui.css"):
             b = open(os.path.join(BASE, "editor", path[1:]), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", ("text/css" if path.endswith(".css") else "text/javascript") + "; charset=utf-8")
@@ -1587,6 +1619,26 @@ class H(http.server.BaseHTTPRequestHandler):
             ov[body["id"]] = o
             dump_json(ov, sp)
             return self._json({"ok": True})
+        if path == "/api/review":                                 # 檢查剪接：清單、記下看過的
+            try:
+                RV = fresh("review")
+                if body.get("keys"):
+                    RV.mark(WORK, [str(k) for k in body["keys"]], bool(body.get("ok", True)))
+                    if not body.get("list"):
+                        return self._json({"ok": True})
+                return self._json(RV.build(JOB))
+            except Exception as e:  # noqa: BLE001
+                return self._json({"error": str(e)[:300] or type(e).__name__})
+        if path == "/api/teaser":                                 # 開頭預告：看、換一種、拿掉
+            try:
+                TZ = fresh("teaser")
+                if body.get("off"):
+                    TZ.off(WORK)
+                elif isinstance(body.get("i"), int):
+                    TZ.put(JOB, body["i"], sound_library())
+                return self._json(TZ.load(WORK) or {"plans": []})
+            except Exception as e:  # noqa: BLE001
+                return self._json({"error": str(e)[:300] or type(e).__name__})
         if path == "/api/bili_keep":
             if body.get("r"):
                 fresh("bili").skip(WORK, body["r"], bool(body.get("v")))
@@ -1981,6 +2033,7 @@ class H(http.server.BaseHTTPRequestHandler):
                    "extra": body.get("extra", old.get("extra", [])), "cuts": body.get("cuts", old.get("cuts", [])),
                    "splits": body.get("splits", old.get("splits", [])), "_notes": old.get("_notes", {}),
                    "nocut": NOCUT(), **SEQ()}
+            keep_base(old)
             dump_json(new, EDL)
             if not NOCUT():
                 learn_now(body["state"], body.get("insert_after", {}))
@@ -1996,6 +2049,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     return self._json({"ok": True, "render": "already running"})
                 log = open(render_proc["log"], "w", encoding="utf-8")
                 script = "finish.py" if str(body.get("render")).startswith("finish") else "roughcut.py"
+                if script == "finish.py":
+                    distill_soon()
                 more = {"finish_bili": ["--bili"], "finish_both": ["--both"]}.get(body.get("render"), [])
                 render_proc["p"] = run_export([sys.executable, os.path.join(BASE, script), JOB, *more], log)
             self._json({"ok": True, "outputs": output_state()})

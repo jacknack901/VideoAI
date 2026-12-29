@@ -107,7 +107,9 @@ I|素材編號|秒數|%分數 理由　（主影片停住插播這段素材影�
 音效清單：{sfxs}"""
 RULE = {
     "cut": """剪輯{cut}
--12 刪整行　-12|原文 刪這幾個字　+12 救回整行　+12|原文 救回這幾個字""",
+-12 刪整行　-12|原文 刪這幾個字　+12 救回整行　+12|原文 救回這幾個字
+刪整行可以多寫理由（4～8 字）：-12||重講　-13||拍攝對話
+?12|理由　這一行拿不準要不要刪：先留著，請剪輯師自己決定（最多 8 行，理由 12 字內）""",
     "fix": """錯字（同音字、作品名、角色名、店名；用台灣繁體；不要改寫說法）
 =12|錯的字|對的字（同一行重複的會一起改）　　G|正確名稱（以後常會出現的專有名詞，自動記住）
 字幕斷句（{brk}）
@@ -326,6 +328,10 @@ def export(job_path, task="full", say="", sounds=None):
         rule = rule.replace(HEAD, HEAD_ASK, 1) + "\n所有動畫（A 的第三欄可以用這些代號，欄位照順序，最後可加 @位置 秒數 音效）：" + anim_list() + "\n\n設定（J）：" + set_text(work)
     al, tl = [a for a in assets(work) if not re.match(r"[0-9a-f]{8}-[0-9a-f]{4}-", a.get("user_title") or a.get("title") or a["file"])], on_timeline(work, ph) if task in ("ask", "pick") else []
     terms = [t for t in PR.glossary_terms(job, work) if 2 <= len(t) <= 16][:60]
+    if "cut" in secs and task != "ask":                          # 他的喜好和他改過的例子（ask 由 edit_ai 加）
+        import learn
+        import taste
+        rule += taste.text(job.get("brand")) + learn.text(job.get("brand"))
     txt = (rule + f"\n\n影片：{job.get('title', '')}（{job.get('brand') or '未指定品牌'}，{'短影音' if short else '長片'}，{mins:.0f} 分鐘）"
            + "\n專有名詞：" + "、".join(terms)
            + ("" if not {"card", "pick"} & set(secs) else "\n素材清單：" + ("；".join(f"{i + 1} {a.get('user_title') or a.get('title') or a['file']}" + (f"（{a['user_note']}）" if a.get("user_note") else "")
@@ -413,7 +419,7 @@ def parse(job_path, text, task="full"):
     keys = order if order is not None else list(al)
     items = ST._read(os.path.join(_dir(work), "items_order.json"), []) if task == "ask" else []
     nocut = job.get("mode") == "nocut" or edl.get("nocut")
-    ops, bad = [], []
+    ops, bad, doubt = [], [], {}
     said = re.sub(r"[,，\s]", "", "".join(w["x"] for p in ph for w in p["words"]))
     htm = {n.strip(): b for n, b in re.findall(r"```html[ \t]*([^\n]*)\n(.*?)```", text, re.S)}      # 自己設計的動畫
     text = re.sub(r"```html.*?```", "", text, flags=re.S)
@@ -421,6 +427,9 @@ def parse(job_path, text, task="full"):
     for raw in ("\n".join(m) if m else text).splitlines():
         ln = raw.strip()
         if not ln:
+            continue
+        if (q := re.match(r"^[?？]\s*(\d+)\s*(?:\|(.*))?$", ln)):        # 拿不準的：不改，列進「檢查剪接」
+            doubt[q.group(1)] = (q.group(2) or "").strip()[:24]
             continue
         g = re.match(r"^([-+=/CAPNSGLXEMZIHJVOK])\s*(\d*)\s*(?:\|(.*))?$", ln)
         if not g:
@@ -587,7 +596,7 @@ def parse(job_path, text, task="full"):
         if op not in TASKS[task][2]:
             continue
         ops.append(o)
-    return {"ops": ops, "bad": [{"line": a, "why": b} for a, b in bad]}
+    return {"ops": ops, "bad": [{"line": a, "why": b} for a, b in bad], "doubt": doubt}
 
 
 def _stack(work):
@@ -731,7 +740,8 @@ def run(job_path, task, sounds, say="", progress=lambda f, m: None, apply_now=Tr
             files, info, _ = edit_ai.see(job_path, url, d)
             if files:
                 e["text"] += "\n\n畫面（先用 Read 打開看，再決定放什麼、放哪裡）：" + "、".join(files) + "。每一格上面是成品時間和第幾行。" + edit_ai.times(info)
-                kw = {"tools": ("Read",), "cwd": d}
+                kw = {"cwd": d, "images": [os.path.join(d, f) for f in files][:14]}
+                e["text"] = e["text"].replace("畫面（先用 Read 打開看，再決定放什麼、放哪裡）", "畫面（圖附在下面，看完再決定放什麼、放哪裡）")
         progress(0.1, "Claude 處理中…")
         text, use = CC.call(e["text"], TASKS[task][0], **kw)
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
@@ -922,6 +932,10 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
         say = re.sub(r"```.*?```", "", text, flags=re.S).strip()
         if task == "ask" and say:
             raise ValueError(say[:200])
+        if r["doubt"]:
+            import learn
+            wk, _, ph, *_ = load(job_path)
+            ST._write(os.path.join(_dir(wk), "why.json"), {"sig": learn.sig(ph), "cut": {}, "doubt": r["doubt"]})
         if "```" in text or not bad:                         # 看過了，沒有要改的
             return {"count": {}, "bad": bad, "time": time.strftime("%m-%d %H:%M"), "none": True}
         raise ValueError("沒有讀到任何修改，請確認整段都有貼上")
@@ -929,6 +943,11 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
     proj = os.path.dirname(work)
     backup(work)
     byid = {p["id"]: p for p in ph}
+    if r["doubt"] or any(o["op"] == "-" for o in ops):           # 給「檢查剪接」看的理由
+        import learn
+        wy, sg = ST._read(os.path.join(_dir(work), "why.json"), {}), learn.sig(ph)
+        wy = wy if wy.get("sig") == sg else {}
+        ST._write(os.path.join(_dir(work), "why.json"), {"sig": sg, "cut": {**(wy.get("cut") or {}), **{str(o["id"]): o["f"][1][:16] for o in ops if o["op"] == "-" and o["f"][1]}}, "doubt": {**(wy.get("doubt") or {}), **r["doubt"]}})
     first = lambda cov: min(cov)  # noqa: E731
     clips = ST._read(os.path.join(work, "clips.json"), [])
     vert = (clips[0].get("h") or 0) > (clips[0].get("w") or 0)

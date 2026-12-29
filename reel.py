@@ -255,6 +255,7 @@ def _endcard(ctx, d):
     return "endcard.jpg"
 
 
+BLACK = '<div style="position:absolute;inset:0;background:#000"></div>'
 ENDHTML = """<style>@keyframes endin{from{transform:scale(1.05)}to{transform:scale(1)}}</style><div style="position:absolute;inset:0;background:#000;overflow:hidden"><img src="pic/endcard.jpg" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:endin 3.4s cubic-bezier(.1,.7,.2,1) both"></div>"""
 
 
@@ -755,8 +756,11 @@ def film(R, gs, d, W, H, k, say):
     key = hashlib.md5(f"{_page(R, 'cta')}|{CTA}|{k}".encode()).hexdigest()[:10]
     out = os.path.join(d, f"cta_{key}.webm")
     if not os.path.exists(out):
-        say("製作結尾引導…")
-        _film(_page(R, "cta"), d, W, H, CTA, out, k)
+        if R["html"].get("cta") == BLACK:                        # 主影片不放結尾，只是占位：不用真的拍
+            subprocess.run([ST.FF, "-y", "-v", "error", "-f", "lavfi", "-i", f"color=black:s={int(W * k)}x{int(H * k)}:r=30:d={CTA}", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-pix_fmt", "yuva420p", out], stdin=subprocess.DEVNULL, creationflags=NOWIN, timeout=120, check=True)
+        else:
+            say("製作結尾引導…")
+            _film(_page(R, "cta"), d, W, H, CTA, out, k)
     return out
 
 
@@ -982,7 +986,7 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
         if sty:
             R["style"] = {k: sty[k] for k in ("id", "len")}
         if ec:
-            R["html"]["cta"] = ENDHTML if ec != "none" else '<div style="position:absolute;inset:0;background:#000"></div>'
+            R["html"]["cta"] = ENDHTML if ec != "none" else BLACK
         parts, gs, cl, bgm, bad = build(ctx, R, vids, songs, snds, W, H, gz)
         R.setdefault("extra", {})["raw"] = main
         for i, (c, s, e) in enumerate(parts if main else ()):
@@ -1066,6 +1070,105 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
         return "改好了。行號整個重編，cut.json 裡用到行號的地方要照新的改：\n" + "\n".join(f"{i + 1} {x['oe'] - x['o']:.1f}s {x['ac'] + 1}｜{x['at']:.1f} {x['text']}" for i, x in enumerate(L))
     EAR = {"listen": ("聽某一支原片的一段，回傳聽到的字和時間", {"clip": ("數", "第幾支，從 1 算"), "start": ("數", "從第幾秒"), "end": ("數", "到第幾秒，一次最多 90 秒"), "names": ("字", "（可不填）可能出現的名稱，用頓號分開")}, listen),
            "transcript": ("把原片某一段的逐字稿改成對的", {"clip": ("數", "第幾支，從 1 算"), "start": ("數", "從第幾秒"), "end": ("數", "到第幾秒"), "text": ("字", "這幾秒完整講的話，沒有話就給空字串")}, transcript)}
+    def follow(o, R):
+        """逐字稿改過、行號變了：計畫裡的行號換成新的"""
+        def f(i, end=False):
+            i = _num(i)
+            if not 1 <= i <= len(o) or not L:
+                return i
+            c, t = o[i - 1]["ac"], o[i - 1]["at"] + ((o[i - 1]["oe"] - o[i - 1]["o"]) * .8 if end else .05)
+            return 1 + min(range(len(L)), key=lambda k: (L[k]["ac"] != c, 0 if L[k]["at"] <= t < L[k]["at"] + L[k]["oe"] - L[k]["o"] else min(abs(L[k]["at"] - t), abs(L[k]["at"] + L[k]["oe"] - L[k]["o"] - t))))
+        p = R["plan"]
+        p["parts"] = [[f(x[0]), f(x[1], True)] if isinstance(x, list) and len(x) > 1 else x for x in p["parts"]]
+        for g in (p.get("gfx") or []) + (p.get("clips") or []):
+            for q in ("from", "to"):
+                if g.get(q):
+                    g[q] = f(g[q], q == "to")
+        return R
+
+    def quick(q, what):
+        """快速：一次寫好 → 程式檢查、修 → 出一次試片 → 看一次、修一次"""
+        see0 = [f for f in ["圖片總覽.jpg", "人的畫面.jpg"] + sorted(f for f in os.listdir(d) if f.startswith("鏡頭總覽")) if os.path.exists(os.path.join(d, f))]
+        q = q.replace("看不清楚、想知道動作從哪裡開始，就用 source 看那幾秒連續的畫面。", "看不清楚、想知道動作從哪裡開始，就用 need 要那幾秒連續的畫面。").replace("就用 listen 去聽，再用 transcript 把字改對（字幕會跟著對）。你聽得到，不要叫使用者去聽。", "就用 need 去聽，再用 script 區塊把字改對（字幕會跟著對）。")
+        tail = ("\n\n# 要快：想清楚，一次寫完\n照上面的輸出格式直接輸出 ```json、```css、```html 區塊，軟體會馬上做成試片給你看一次。"
+                "\n真的需要細看或細聽才先要資料：這次只回一個 ```need 區塊，一行一個：看|第幾支|秒數,秒數,秒數　聽|第幾支|從第幾秒|到第幾秒|可能出現的名稱。軟體查好會馬上再問你一次，只能要一次，要就一次要完。"
+                "\n逐字稿有漏字、錯字，可以多放一個 ```script 區塊，一行一段：第幾支|從第幾秒|到第幾秒|這幾秒完整講的話。") if sty else "\n\n一次想清楚寫完，照上面的輸出格式直接輸出全部區塊。"
+        if old:
+            tail += "\n\n## 現在這一支\n" + _dump(old) + "\n只輸出有改的區塊（json 有改就給完整的 json）。"
+        text, u = CC.see(q + tail, what, see0, d, how["system"])
+        tot = dict(u, steps=1)
+
+        def more(x):
+            for k in ("in", "out", "sec"):
+                tot[k] += x[k]
+            tot["steps"] += 1
+        if sty and alive() and (n := ED._block(text, "need")):
+            got, pics = ED._need(job_path, n, d, not wide, prog)
+            if alive():
+                prog("Claude 正在剪…")
+                text, u = CC.see(q + tail + "\n\n你要的資料查好了，現在直接剪，不要再用 need：\n" + got + ("\n原片畫面：" + "、".join(pics) if pics else ""), what, see0 + pics, d, how["system"])
+                more(u)
+        if not alive():
+            return "", tot
+        for t in range(2):                                       # 格式壞掉的話再要一次
+            try:
+                R = _parse(text, old)
+                break
+            except RuntimeError as e:
+                if t or not alive():
+                    raise
+                text, u = CC.see(q + tail + f"\n\n你剛剛的回答不能用：{e}。請重新輸出完整的區塊。", what, see0, d, how["system"])
+                more(u)
+        o, n = [dict(x) for x in L], 0
+        for ln in (ED._block(text, "script").splitlines() if sty else ()):
+            f = [x.strip() for x in ln.split("|", 3)]
+            try:
+                transcript(f[0], f[1], f[2], f[3])
+                n += 1
+            except Exception as e:  # noqa: BLE001
+                print("更正逐字稿略過：", ln[:40], repr(e), flush=True)
+        R = follow(o, R) if n else R
+        _write_desk(d, R)
+        note = ED._talk(text)
+
+        def fix(msg, pics, effort="low"):
+            """→ 有沒有改"""
+            t, x = CC.see(q + "\n\n## 現在這一支\n" + _dump(_desk(d, old)) + "\n\n" + msg + "\n只輸出有改的區塊（json 有改就給完整的 json），不要用 need。", "修" + what, pics, d, how["system"], effort)
+            more(x)
+            if "```" not in t:
+                return False
+            _write_desk(d, _parse(t, _desk(d, old)))
+            return True
+        for k in range(2):
+            bad = lay()[-1]
+            if not bad or not alive():
+                break
+            prog(f"Claude 正在修 {len(bad)} 個地方…")
+            if not fix("程式檢查到這些問題，請修好。「畫面.jpg」是現在的樣子，灰底是透明的地方：\n- " + "\n- ".join(bad[:24]), ["畫面.jpg"] if os.path.exists(os.path.join(d, "畫面.jpg")) else []):
+                break
+        if not alive():
+            return note, tot
+        r = preview()
+        if not st.get("ok"):                                     # 還不合格：把問題一次講清楚，再修一次
+            fix(r, [])
+            r = preview()
+        keep = st.get("ok")
+        pics = [f for f in re.findall(r"(?:試片|接點)\d+\.jpg", r) if os.path.exists(os.path.join(d, f))]
+        if keep and pics and alive():
+            prog("Claude 正在看試片…")
+            try:
+                if fix(f"這是做好的試片：{'、'.join(pics)}。接點圖每 4 格是同一個接點的 -0.3、-0.06、+0.06、+0.3 秒。用挑剔的觀眾和專業剪輯師的眼睛一次看完：開頭會不會讓人停下來、字有沒有蓋到臉或看不清楚、商品有沒有切到、接點會不會跳、鏡頭有沒有晃或沒對焦、節奏會不會拖、結尾會不會太草率。"
+                       "\n有要改的就輸出有改的區塊，都很好就只回「好」。\n" + r.split("\n\n試片做好了")[0], pics[:8]):
+                    prog("修正中…")
+                    _, parts, gs, cl, bgm, bad = lay()
+                    if bad and fix("改過之後程式檢查到這些問題，請修好：\n- " + "\n- ".join(bad[:20]), []):
+                        _, parts, gs, cl, bgm, bad = lay()
+                    if len(bad) > 3 or not parts or sum(e - s for _, s, e in parts) + CTA > lim:
+                        _write_desk(d, keep)                     # 越改越壞：用看過的那一版
+            except Exception as e:  # noqa: BLE001
+                print("看試片這一輪略過：", repr(e), flush=True)
+                _write_desk(d, keep)
+        return note or "剪好了", tot
     if old:
         _write_desk(d, old)
         ask = f"\n\n桌上已經是現在這一支的檔案。照這個要求改，沒提到的不要動：{say.strip()[:800]}"
@@ -1075,9 +1178,13 @@ def _hands(job_path, ctx, rid, d, base, how, old, say, done, vids, songs, snds, 
         ask = "\n\n剪一支精華短影音。" + (f"之前剪過的主題換一個角度：{'、'.join(done)}。" if done else "") + (f"\n剪輯師的要求（最重要）：{say.strip()[:800]}" if say.strip() else "")
     prog("Claude 正在看整支影片、想怎麼剪…")
     try:
-        text, use = agent.run(base + HANDS.format(n=most) + ask, "改精華短影音" if old else f"照風格剪：{sty['name']}" if sty else "剪精華短影音",
-                              {"check": ("照現在的檔案排一次，檢查長度、時間、排版", {}, check), "preview": ("做成真的試片，拼成圖給你看", {}, preview),
-                               "look": ("看試片裡指定的秒數", {"times": ("數列", "要看的秒數，最多 16 個")}, see), **({"source": ("看原始素材指定秒數的畫面，挑鏡頭用", {"clip": ("數", "第幾支"), "times": ("數列", "那一支的第幾秒，最多 20 個")}, source), **EAR} if sty else {}), **taste.tool(ctx["job"].get("brand"))}, d, how["system"], prog, alive)
+        what = "改精華短影音" if old else f"照風格剪：{sty['name']}" if sty else "剪精華短影音"
+        if CC.fast():
+            text, use = quick(base + ask, what)
+        else:
+            text, use = agent.run(base + HANDS.format(n=most) + ask, what,
+                                  {"check": ("照現在的檔案排一次，檢查長度、時間、排版", {}, check), "preview": ("做成真的試片，拼成圖給你看", {}, preview),
+                                   "look": ("看試片裡指定的秒數", {"times": ("數列", "要看的秒數，最多 16 個")}, see), **({"source": ("看原始素材指定秒數的畫面，挑鏡頭用", {"clip": ("數", "第幾支"), "times": ("數列", "那一支的第幾秒，最多 20 個")}, source), **EAR} if sty else {}), **taste.tool(ctx["job"].get("brand"))}, d, how["system"], prog, alive)
     except agent.Unsupported:
         raise
     except RuntimeError as e:                                    # 做到一半用量到上限：已經有試片就用最後那一版
@@ -1135,7 +1242,7 @@ def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lam
     gz = _gaze(ctx, prog) if not sty else {}
     src = _source(ctx, d, not wide, prog) if sty else []
     ec = _endcard(ctx, d) if sty and sty["end"] == "brand" and not wide else None
-    if main and not ec:
+    if main:                                                     # 主影片的結尾卡輸出時由品牌設定放，這裡只是占位
         ec = "none"
     songs, snds = _songs(sounds), CP.snd_list(work, list(sounds))
     who = _who(ctx["job"])
@@ -1160,7 +1267,8 @@ def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lam
             k = base.index("## 逐字稿")
             base = base[:k] + base[k:].split("\n", 1)[0] + "\n" + "\n".join(f"{i + 1} {x['oe'] - x['o']:.1f}s {x['ac'] + 1}｜{x['at']:.1f} {x['text']}" for i, x in enumerate(L))
         base += "\n\n## 原始素材\n" + "\n".join(f"第 {i + 1} 支：{c['duration']:.1f} 秒" for i, c in enumerate(ctx["clips"])) + "\n先用 Read 看完：" + "、".join(src) + styles.text(not wide, style)
-    base += taste.text(ctx["job"].get("brand"))
+    import learn
+    base += taste.text(ctx["job"].get("brand")) + learn.text(ctx["job"].get("brand"))
     how = {**CC.best(), "tools": ("Read",), "system": SYSTEM, "cwd": d}
     want = f"\n\n剪輯師的要求（最重要）：{say.strip()[:800]}" if say.strip() else ""
     done = [x["title"] for x in _items(work) if x.get("reel")][:6]
@@ -1249,7 +1357,7 @@ def make(job_path, say="", sounds=(), wide=False, prog=lambda m: None, alive=lam
     for f in os.listdir(d):                                      # 桌上的東西收掉，plan.json 裡都有
         if f in ("cut.json", "style.css") or re.fullmatch(r"[a-z][\w\-]*\.html", f):
             os.remove(os.path.join(d, f))
-    if s_ > 1080:                                                # 成品是 4K：畫面重拍成兩倍，字才會銳利
+    if s_ > 1080 and not main:                                                # 成品是 4K：畫面重拍成兩倍，字才會銳利
         cta = film(R, gs, d, W, H, s_ / 1080, prog)
         _save(ctx, new, R, parts, gs, cl, bgm, cta, _voice(R["plan"].get("say"), d, prog), wide, say, snds, W)
     _store(d, R, vids)

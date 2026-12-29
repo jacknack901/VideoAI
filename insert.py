@@ -367,7 +367,7 @@ def render_clip(m, a, body, at, W, H, fps, root, out):
     return out
 
 
-def clips_for(work, spans, body, W, H, fps, root, say=print, full=True, skip=()):
+def clips_for(work, spans, body, W, H, fps, root, say=print, full=True, skip=(), over=None):
     """→ [(成品時間, 檔案, 秒數, 標記)]"""
     cache, out, jobs = vcut.live_all(ST._read(os.path.join(work, "assets.json"), {}), work), [], []
     for i, m in enumerate(x for x in ST._read(os.path.join(work, "marks.json"), []) if x.get("kind") == "insert" and x.get("key") not in skip):
@@ -382,6 +382,8 @@ def clips_for(work, spans, body, W, H, fps, root, say=print, full=True, skip=())
         if t is None or not a or not os.path.exists(a["path"]):
             say(f"  插入片段「{m.get('label', '')}」略過（{'放在被剪掉的地方' if t is None else '找不到檔案'}）")
             continue
+        if (over or {}).get(m.get("id")):                        # 開頭預告：輸出用的那一份（有美顏、調色）
+            a = {**a, "path": over[m["id"]]}
         jobs.append((t, m, a, os.path.join(work, f"_ins{i}.mp4")))
     with ThreadPoolExecutor(3) as ex:                                              # 同時做 3 個
         for (t, m, a, _), f in zip(jobs, ex.map(lambda j: render_clip(j[1], j[2], body, j[0], W, H, fps, root, j[3]), jobs)):

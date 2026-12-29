@@ -18,7 +18,7 @@ import studio as ST
 import styles
 import taste
 
-SYSTEM = """你是 Claude，現在在一個影片剪輯軟體裡，跟剪輯師一起剪這支影片。你看得到畫面（用 Read 打開他給的圖），也能直接改影片。
+SYSTEM = """你是 Claude，現在在一個影片剪輯軟體裡，跟剪輯師一起剪這支影片。你看得到畫面（他給的圖），也能直接改影片。
 
 怎麼做事：
 - 先弄懂他真正要的效果，再決定怎麼做。他說得很籠統時（「不夠有趣」「開頭很弱」），你要自己看畫面和逐字稿，做出具體的判斷並動手，不要反問，也不要只做最小的修改。
@@ -44,7 +44,7 @@ class Look:
     """在背景打開剪輯器，跳到某一秒，把畫面拍下來"""
 
     def __init__(self, url, job_path):
-        self.url, self.gone = url, [p["id"] for p in CP.load(job_path)[2] if p["status"] != "K"]      # 剪掉的行不用標時間
+        self.url, self.job, self.gone = url, job_path, [p["id"] for p in CP.load(job_path)[2] if p["status"] != "K"]      # 剪掉的行不用標時間
 
     def __enter__(self):
         self.e = eyes.Eye(1500, 1040, offline=False).__enter__()
@@ -101,9 +101,28 @@ def _line_at(info, t):
 
 
 def pictures(L, d, times, name, tall, big=False):
-    shots = []
-    for k, t in enumerate(times):
-        shots.append((L.shot(t, os.path.join(d, f"_{name}{k}.jpg")), f"{tc(t)}  第{_line_at(L.info, t)}行"))
+    """拍指定的秒數，拼成總覽。張數多就同時開三個視窗分著拍（每一格都要等畫面出來，一個一個拍 24 張要 15 秒）"""
+    from concurrent.futures import ThreadPoolExecutor
+    got = [None] * len(times)
+
+    def some(Q, ks):
+        for k in ks:
+            got[k] = Q.shot(times[k], os.path.join(d, f"_{name}{k}.jpg"))
+
+    def extra(ks):
+        try:
+            with Look(L.url, L.job) as Q:
+                some(Q, ks)
+        except Exception as e:  # noqa: BLE001                   多開的視窗失敗就由原本的補拍
+            print("多開的視窗略過：", repr(e)[:120], flush=True)
+    n = 3 if len(times) >= 9 else 2 if len(times) >= 6 else 1
+    with ThreadPoolExecutor(3) as ex:
+        fs = [ex.submit(extra, range(i, len(times), n)) for i in range(1, n)]
+        some(L, range(0, len(times), n))
+        for f in fs:
+            f.result()
+    some(L, [k for k, x in enumerate(got) if not x])
+    shots = [(got[k], f"{tc(t)}  第{_line_at(L.info, t)}行") for k, t in enumerate(times)]
     n, cols, cw = ((4, 4, 380) if tall else (6, 2, 760)) if big else ((12, 6, 252) if tall else (20, 4, 384))
     out = []
     for k in range(0, len(shots), n):
@@ -174,7 +193,7 @@ def _tall(work):
     return (c.get("h") or 0) > (c.get("w") or 0)
 
 
-def see(job_path, url, d, at=None):
+def see(job_path, url, d, at=None, most=0):
     """整支影片從頭到尾截圖 → (檔名, 時間資料, 看不到時的說明)。放在 d，Claude 用 Read 打開"""
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d, exist_ok=True)
@@ -182,7 +201,7 @@ def see(job_path, url, d, at=None):
     try:
         with Look(url, job_path) as L:
             info = L.info
-            n = min(24 if tall else 40, max(6, round(info["total"] / (1.6 if info["total"] < 90 else 6))))
+            n = min(most or (24 if tall else 40), max(6, round(info["total"] / (1.6 if info["total"] < 90 else 6))))
             files = pictures(L, d, [info["total"] * (k + .5) / n for k in range(n)], "all", tall)
             if at is not None and 0 <= at <= info["total"] + .1:
                 L.shot(min(at, max(0, info["total"] - .05)), os.path.join(d, "now.jpg"))
@@ -244,13 +263,16 @@ def brand(job_path):
     return ST._read(job_path, {}).get("brand")
 
 
-def run(job_path, url, say, sounds, at=None, say_now=lambda m: None, alive=lambda: True, after=lambda: None, name=None):
-    """→ {reply, applied（有改影片時是 apply 的結果）, use}。alive() 變成 False 代表使用者按了取消"""
+def run(job_path, url, say, sounds, at=None, say_now=lambda m: None, alive=lambda: True, after=lambda: None, name=None, deep=None):
+    """→ {reply, applied（有改影片時是 apply 的結果）, use}。alive() 變成 False 代表使用者按了取消。
+    deep：讓它自己試到好（慢）；沒指定就看設定，預設是快速"""
+    if not (deep if deep is not None else not CC.fast()):
+        return run_fast(job_path, url, say, sounds, at, say_now, alive, after, name)
     try:
         return _hands(job_path, url, say, sounds, at, say_now, alive, after, name)
     except agent.Unsupported as e:
         print("改用一問一答的方法：", e, flush=True)
-    return run_simple(job_path, url, say, sounds, at, say_now, alive, after)
+    return run_fast(job_path, url, say, sounds, at, say_now, alive, after, name)
 
 
 def _hands(job_path, url, say, sounds, at, say_now, alive, after, name=None):
@@ -457,59 +479,219 @@ def _hands(job_path, url, say, sounds, at, say_now, alive, after, name=None):
 WHEN = "(()=>{const L=insList();return SEE.map(([c,t,d])=>{const m=insList().find(x=>x.m.c===c&&Math.abs(x.m.t-t)<.02);if(m)return m.a+Math.min(m.d*.5,2);const e=rawToEdit(offsets[c]+t+.02);return e==null||isNaN(e)?null:e2d(e,true,L)+Math.min(d*.55,1.6)}).filter(x=>x!=null)})()"
 
 
-def run_simple(job_path, url, say, sounds, at=None, say_now=lambda m: None, alive=lambda: True, after=lambda: None):
-    """→ {reply, applied（有改影片時是 apply 的結果）, use}。alive() 變成 False 代表使用者按了取消"""
+FAST = """
+
+# 你怎麼做這件事（要快：想清楚，一次寫完）
+你一次把所有修改寫好，軟體馬上套用，再拍改到的地方給你看一次。除了上面的指令，還有兩種區塊：
+- 重排鏡頭、換鏡頭、加長、變快、補原片裡的某一段：把整份鏡頭清單改好送出，沒動的照抄。clip 是第幾支原片，mute 關現場聲音，zoom 稍微推近，不用就不寫。同一秒原片只能出現一次。
+```shots
+[{"clip":1,"s":12.3,"e":15.0,"mute":1}]
+```
+- 更正逐字稿（漏字、聽錯，字幕會跟著對）：第幾支|從第幾秒|到第幾秒|這幾秒完整講的話
+```script
+2|220|231.5|這次贊助我們的是玩具之丘
+```
+他說「我有講」、或你要用的地方聽不清楚、看不清楚，就先要資料：這次只回一個區塊，軟體查好會馬上再問你一次。聽一次最多 90 秒，看是原片的秒數。只在真的需要時才要，要就一次要完。
+```need
+聽|第幾支|從第幾秒|到第幾秒|可能出現的名稱
+看|第幾支|秒數,秒數,秒數
+```
+他講出來的品名、角色名、比例、尺寸、價格、贊助、感謝都是要留的內容，除非他說不要。
+他說出長期的喜好（「以後都…」「我不喜歡…」），或同樣的事講第二次，就多放一個 ```remember 區塊，一行一句寫清楚以後要怎麼做；一次性的要求不要記。"""
+
+
+def _need(job_path, text, d, tall, say_now):
+    """它要聽、要看的原片，一次查好 → (文字, [圖])"""
+    from concurrent.futures import ThreadPoolExecutor
+    import cover as CV
+    import ears
+    out, pics, ctx = [], [], ST.context(job_path)
+    for n, ln in enumerate([x for x in text.splitlines() if "|" in x][:8]):
+        f = [x.strip() for x in ln.split("|")] + ["", ""]
+        try:
+            c = int(f[1]) - 1
+            clip = ctx["clips"][c] if c >= 0 else None
+            if f[0] == "聽":
+                say_now("Claude 正在聽你講的話…")
+                a = max(0.0, float(f[2]))
+                out.append(f"第 {c + 1} 支 {a:.0f}～{float(f[3]):.0f} 秒聽到的：\n" + ears.say(ears.listen(ctx["work"], c, a, min(float(f[3]), a + 90, clip["duration"]), f[4])))
+            elif f[0] == "看":
+                say_now("Claude 正在看原片…")
+                ts = [min(max(0.0, float(t)), clip["duration"] - .05) for t in re.split(r"[,，、\s]+", f[2]) if t][:20]
+                with ThreadPoolExecutor(6) as ex:
+                    ok = list(ex.map(lambda k: CV.grab(clip["path"], ts[k], os.path.join(d, f"_n{n}_{k}.jpg"), 960 if tall else 540), range(len(ts))))
+                fs = [(os.path.join(d, f"_n{n}_{k}.jpg"), f"{c + 1}｜{t:.2f}") for k, t in enumerate(ts) if ok[k]]
+                if fs:
+                    pics.append(f"原片{n + 1}.jpg")
+                    sheet(fs, os.path.join(d, pics[-1]), 5 if tall else 4, 340 if tall else 480)
+        except Exception as e:  # noqa: BLE001                   一項查不到不影響其他的
+            out.append(f"「{ln}」查不到：{str(e)[:80]}")
+    return "\n\n".join(out), pics
+
+
+def _shots_text(job_path):
+    import autocut
+    return "\n\n現在的鏡頭（成品時間｜第幾支 原片秒數）：\n" + "\n".join(f"{i + 1}. {a:.1f}～{b:.1f}｜{c} {s:.2f}～{e:.2f}{' 靜音' if m else ''}{' 推近' if z else ''}" for i, (a, b, c, s, e, m, z) in enumerate(autocut.shots(job_path)[:400]))
+
+
+def _footage(job_path, d, tall, say_now):
+    """原始素材的總覽圖。素材沒換就用上次的"""
+    import reel
+    ctx = {**ST.context(job_path)}
+    keep = os.path.join(ctx["work"], "claude", "footage")
+    sig = [[c["path"], c["duration"]] for c in ctx["clips"]]
+    old = ST._read(os.path.join(keep, "i.json"), {})
+    if old.get("sig") != sig or any(not os.path.exists(os.path.join(keep, f)) for f in old["fs"]):
+        shutil.rmtree(keep, ignore_errors=True)
+        os.makedirs(keep)
+        old = {"sig": sig, "fs": reel._source(ctx, keep, tall, say_now)}
+        for f in os.listdir(keep):
+            if f.startswith("_"):
+                os.remove(os.path.join(keep, f))
+        ST._write(os.path.join(keep, "i.json"), old)
+    return old["fs"][:4]
+
+
+def _block(text, k):
+    m = re.search(r"```" + k + r"[^\n]*\n(.*?)```", text, re.S)
+    return m.group(1).strip() if m else ""
+
+
+def _no_block(text, *ks):
+    return re.sub(r"```(?:" + "|".join(ks) + r")[^\n]*\n.*?```", "", text, flags=re.S)
+
+
+def _do(job_path, text, sounds, say_now, use):
+    """套用一份回答：指令 → 更正逐字稿 → 重排鏡頭（逐字稿一改行號就變，所以指令先做）→ (結果, 用量, 做了幾種)"""
+    import autocut
+    work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
+    shots, script, cmd = _block(text, "shots"), _block(text, "script"), _no_block(text, "shots", "script", "need", "remember")
+    for x in _block(text, "remember").splitlines()[:3]:
+        taste.add(brand(job_path), x.strip("- 　"))
+    r = CP.parse(job_path, cmd, "ask") if "```" in cmd else {"ops": [], "bad": []}
+    res, n = {"count": {}, "bad": list(r["bad"]), "found": [], "needs": [], "task": "照你說的改", "changed": True, "time": time.strftime("%m-%d %H:%M")}, 0
+    if r["ops"]:
+        if any(o["op"] == "N" for o in r["ops"]):
+            use = CP.web_images(job_path, cmd, use, lambda f, m: say_now(m))
+        say_now("設計動畫中…" if any(o["op"] == "H" for o in r["ops"]) else "套用中…")
+        res, n = CP.apply(job_path, cmd, sounds, lambda f, m: say_now(m), "ask"), 1
+    if (shots or script) and not n:
+        CP.backup(work, "照你說的改")
+    if script:
+        import ears
+        say_now("更新逐字稿…")
+        k = 0
+        for ln in script.splitlines():
+            f = [x.strip() for x in ln.split("|", 3)]
+            try:
+                ears.write(job_path, int(f[0]) - 1, float(f[1]), float(f[2]), f[3], keep=True)
+                k += 1
+            except Exception as e:  # noqa: BLE001
+                res["bad"].append({"line": ln[:60], "why": str(e)[:60] or "格式不對"})
+        if k:
+            res["count"]["更正逐字稿"] = k
+            n = 1
+    if shots:
+        say_now("重排鏡頭…")
+        try:
+            bad = autocut.set_shots(job_path, json.loads(re.search(r"\[.*\]", shots, re.S).group(0)))
+        except (AttributeError, ValueError):
+            bad = ["鏡頭清單的 JSON 看不懂"]
+        res["bad"] += [{"line": "鏡頭清單", "why": x} for x in bad[:12]]
+        if not bad:
+            res["count"]["重排鏡頭"] = 1
+            n = 1
+    return res, use, n
+
+
+def _join(a, b):
+    """兩次修改的結果合在一起"""
+    return {**a, "count": {k: a["count"].get(k, 0) + b["count"].get(k, 0) for k in {**a["count"], **b["count"]}}, "found": (a.get("found") or []) + (b.get("found") or []), "needs": (a.get("needs") or []) + (b.get("needs") or []), "bad": b["bad"]}
+
+
+def run_fast(job_path, url, say, sounds, at=None, say_now=lambda m: None, alive=lambda: True, after=lambda: None, name=None):
+    """快速：看 → 一次改完 → 看改到的地方，最多再修一次。通常 3 趟以內"""
+    import learn
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
     d = os.path.join(work, "claude", "see")
-    tall, hist = _tall(work), history(work)
+    tall, hist, first = _tall(work), history(work), CP.snapshot(work)
     say_now("Claude 正在看你的影片…")
-    files, info, blind = see(job_path, url, d, at)
+    seq = bool(ST._read(os.path.join(work, "edl_final.json"), {}).get("seq"))
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(1) as ex:                            # 重排過鏡頭的影片常要換鏡頭：原片總覽一起給，不用再問一次。跟拍畫面同時做
+        ft = ex.submit(_footage, job_path, d, tall, lambda m: None) if seq or tall else None
+        files, info, blind = see(job_path, url, d, at, 16 if tall else 24)
+        try:
+            foot = [] if not ft else ft.result()
+            for f in foot:
+                shutil.copy(os.path.join(work, "claude", "footage", f), d)
+        except Exception as e:  # noqa: BLE001
+            print("原片總覽略過：", repr(e), flush=True)
+            foot = []
     if not alive():
         return None
+    base = lambda fs, inf, a, h, more="": _prompt(job_path, say, sounds, fs, inf, a, h, _shots_text(job_path) + (f"\n原片總覽（每格是第幾支｜第幾秒）：{'、'.join(foot)}" if foot else "") + FAST + styles.edit_text(job_path, tall, bool(name)) + taste.text(brand(job_path)) + learn.text(brand(job_path)) + more)  # noqa: E731
     say_now("Claude 正在想怎麼改…")
-    how = {**CC.best(), "tools": ("Read",) if files else (), "system": SYSTEM, "cwd": d}
-    text, use = CC.call(_prompt(job_path, say, sounds, files, info, at, hist), "照你說的改", **how)
+    text, use = CC.see(base(files, info, at, hist), name or "照你說的改", files + foot, d, SYSTEM)
+    add = lambda u: use.update({k: use[k] + u[k] for k in ("in", "out", "sec")}, steps=use.get("steps", 1) + 1)  # noqa: E731
+    if alive() and (q := _block(text, "need")):
+        got, pics = _need(job_path, q, d, tall, say_now)
+        if alive():
+            say_now("Claude 正在想怎麼改…")
+            text, u = CC.see(base(files, info, at, hist, "\n\n你要的資料查好了，現在直接改，不要再用 need：\n" + got + ("\n原片畫面：" + "、".join(pics) if pics else "")), name or "照你說的改", files + pics + foot, d, SYSTEM)
+            add(u)
     with open(os.path.join(work, "claude", "last_answer.txt"), "w", encoding="utf-8") as f:
         f.write(text)
     if not alive():
         return None
-    use = {**use, "note": ""}
-    reply, r = _talk(text), CP.parse(job_path, text, "ask")
-    if not r["ops"]:
-        remember(work, say, reply or "看過了，沒有要改的", "")
-        return {"reply": (reply or "看過了，沒有要改的") + ("\n" + blind if blind else ""), "bad": r["bad"], "use": use}
-    if any(o["op"] == "N" for o in r["ops"]):
-        use = CP.web_images(job_path, text, use, lambda f, m: say_now(m))
+    use, reply, before = {**use, "note": ""}, _talk(text), _state(work)
+    res, use, n = _do(job_path, text, sounds, say_now, use)
     if not alive():
-        return None
-    say_now("設計動畫中…" if any(o["op"] == "H" for o in r["ops"]) else "套用中…")
-    before = _state(work)
-    res = CP.apply(job_path, text, sounds, lambda f, m: say_now(m), "ask")
+        return _undo(work, first, after)
+    if not n and not res["bad"]:
+        remember(work, name or say, reply or "看過了，沒有要改的", "")
+        return {"reply": (reply or "看過了，沒有要改的") + ("\n" + blind if blind else ""), "use": use}
     after()
-    ch = _changed(work, before)
-    if files and ch and alive():                                # 改完自己看一次
-        try:
-            say_now("Claude 正在檢查改好的畫面…")
+    try:                                                         # 改完自己看一次。只動字幕、音效、音量就不用再看
+        ch, moved = _changed(work, before), bool({"重排鏡頭"} & set(res["count"]))
+        if files and (ch or moved or res["bad"]):
+            say_now("Claude 正在檢查改好的地方…")
             with Look(url, job_path) as L:
-                at_ = L.e.js("(()=>{const L=insList();return " + json.dumps(ch) + ".map(([c,t,d])=>{const m=insList().find(x=>x.m.c===c&&Math.abs(x.m.t-t)<.02);if(m)return m.a+Math.min(m.d*.5,2);const e=rawToEdit(offsets[c]+t+.02);return e==null||isNaN(e)?null:e2d(e,true,L)+Math.min(d*.55,1.6)}).filter(x=>x!=null)})()")
-                at_ = sorted({round(min(x, L.info["total"] - .05), 1) for x in at_})
-                pics, inf2 = pictures(L, d, at_, "after", tall, True) if at_ else [], L.info
-            if pics and alive():
-                ask = ("\n\n這是第二輪檢查。你剛剛已經套用了：" + "、".join(f"{k} {v}" for k, v in res["count"].items()) + (f"。沒做成的：{json.dumps(res['bad'][:6], ensure_ascii=False)}" if res["bad"] else "")
-                       + "\n改完的畫面是 " + "、".join(pics) + "，時間軸編號已經是新的。用 Read 打開，挑剔地看：有沒有擋到臉、擋到字幕、彼此重疊、超出畫面、字看不清楚、醜、或不符合他的要求。"
-                         "沒有問題就只回「好」。有問題才輸出 ``` 指令修正（只修這次做的東西），外面一句話說修了什麼。")
-                t2, u2 = CC.call(_prompt(job_path, say, sounds, pics, inf2, None, [], ask), "檢查改好的畫面", **how)
-                use = {**use, **{k: use[k] + u2[k] for k in ("in", "out", "sec")}}
-                if alive() and CP.parse(job_path, t2, "ask")["ops"]:
+                inf2, ts = L.info, L.e.js(WHEN.replace("SEE", json.dumps(ch))) if ch else []
+                if moved:
+                    import autocut
+                    S = autocut.shots(job_path)
+                    ts = [(a + b) / 2 for a, b, *_ in S][::max(1, len(S) // 16 + 1)] + list(ts or [])
+                ts = sorted({round(min(x, inf2["total"] - .05), 1) for x in ts or []})[:16]
+                pics = pictures(L, d, ts, "after", tall, not moved) if ts else []
+            if alive() and (pics or res["bad"]):
+                t2, u = CC.see(base(pics, inf2, None, [], "\n\n這是檢查。你剛剛已經套用了：" + ("、".join(f"{k} {v}" for k, v in res["count"].items()) or "沒有") + (f"。沒做成的：{json.dumps(res['bad'][:8], ensure_ascii=False)}" if res["bad"] else "")
+                                    + "\n圖是改完的樣子，編號已經是新的。看有沒有擋到臉或字幕、重疊、超出、看不清楚、跟他要的不一樣。沒問題就只回「好」。有問題才輸出區塊修正（只修這次做的），外面一句話說修了什麼。不要再用 need。"), "檢查改好的畫面", pics, d, SYSTEM, "low")
+                add(u)
+                if alive() and "```" in t2:
                     say_now("修正中…")
-                    r2 = CP.apply(job_path, t2, sounds, lambda f, m: say_now(m), "ask")
-                    CP.merge_undo(work)                          # 兩次修改算一步，按一次還原就全部回去
-                    after()
-                    res["bad"] += r2["bad"]
-                    if _talk(t2):
-                        reply += "\n看過成果後又調整：" + _talk(t2)[:300]
-        except Exception as e:  # noqa: BLE001                   檢查失敗不影響已經改好的
-            print("改完檢查略過：", repr(e), flush=True)
-    did = "、".join(f"{k} {v}" for k, v in res["count"].items())
-    remember(work, say, reply, did)
-    return {"reply": reply + ("\n" + blind if blind else ""), "applied": {**res, "say": reply}, "use": use}
+                    r2, use, n2 = _do(job_path, t2, sounds, say_now, use)
+                    if n2:
+                        if n:
+                            CP.merge_undo(work)                  # 兩次修改算一步，按一次還原就全部回去
+                        res, n = _join(res, r2), 1
+                        after()
+                        reply += "\n看過成果後又調整：" + _talk(t2)[:300] if _talk(t2) else ""
+    except Exception as e:  # noqa: BLE001                       檢查失敗不影響已經改好的
+        print("改完檢查略過：", repr(e), flush=True)
+    if not alive():
+        return _undo(work, first, after)
+    if not n:
+        remember(work, name or say, reply, "")
+        return {"reply": (reply or "這次沒有做成") + "\n沒做成：" + "、".join(str(b.get("why") if isinstance(b, dict) else b) for b in res["bad"][:3]), "use": use}
+    remember(work, name or say, reply, "、".join(f"{k} {v}" for k, v in res["count"].items()))
+    out = {**res, "say": reply}
+    ST._write(os.path.join(work, "claude", "applied.json"), out)
+    return {"reply": reply + ("\n" + blind if blind else ""), "applied": out, "use": use}
+
+
+def _undo(work, first, after):
+    """按了取消：全部放回去"""
+    CP.put_back(work, first)
+    after()
+    return None

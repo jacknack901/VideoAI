@@ -506,6 +506,10 @@ def main(bl=False):
             os.remove(old)
         except OSError:
             pass
+    tz = {}
+    if not short and not reel:
+        import teaser
+        tz = teaser.ready(sys.argv[1], W, H, bfps, R.venc_for(18, body_h, bfps, True), lambda x: print(x, flush=True), *((bili.zh, bili.FAMILY) if bl else ()))
     vlist, body, segs = R.render(spans, clips, work, work, face=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18, fps=bfps, tick=lambda f: pro("cut", f, "切片段"), split=True)
 
     # 3) brand package
@@ -542,10 +546,11 @@ def main(bl=False):
         seq.append(idx)
         idx += 1
 
-    intro_mark = False
+    intro_mark = lead = False
     try:
         mk = json.load(open(os.path.join(work, "marks.json"), encoding="utf-8")) if os.path.exists(os.path.join(work, "marks.json")) else []
-        intro_mark = any(m.get("kind") == "intro" for m in mk)
+        lead = any(m.get("teaser") for m in mk) and not short     # 有開頭預告：片頭接在預告後面
+        intro_mark = any(m.get("kind") == "intro" for m in mk) or lead
     except ValueError:
         pass
     if intro and not intro_mark:
@@ -729,7 +734,7 @@ def main(bl=False):
         fc.append(f"{vsrc}{af0},volume={gain}dB[a{b}]")
     idx = nxt
     import insert
-    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, segs, W, H, fps, sfx_root(style), lambda x: print(x, flush=True), not short, bili.drops(work) if bl else ())] if not reel else []
+    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, segs, W, H, fps, sfx_root(style), lambda x: print(x, flush=True), not short, bili.drops(work) if bl else (), tz)] if not reel else []
     if cuts:
         print(f"  插入片段：{len(cuts)} 個，成品多 {sum(x[2] for x in cuts):.1f} 秒", flush=True)
     ins_at = [(t, d, m) for t, _, d, m in cuts]
@@ -738,7 +743,7 @@ def main(bl=False):
             cuts.append((intro_at, intro, 0, None))
             print(f"  片頭過場：放在 {int(intro_at // 60)}:{int(intro_at % 60):02d}（你在剪輯器指定的位置）", flush=True)
         else:                        # 片頭標記落在被剪掉的地方 → 放最前面
-            cuts.insert(0, (0.0, intro, 0, None))
+            cuts.append((0.0, intro, 0, None)) if lead else cuts.insert(0, (0.0, intro, 0, None))
     cuts.sort(key=lambda x: x[0])
     total_b = sum(e - s for _, s, e in spans)
     pts = sorted({round(t, 3) for t, *_ in cuts if 0.05 < t < total_b - 0.05})
