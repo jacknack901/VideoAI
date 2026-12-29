@@ -42,6 +42,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | review.py、editor/review.js | 檢查剪接：剪掉的、可能還要剪的、停太久的，在本機算分數（score ≥ .6 才列進「要你看的」），Claude 粗剪時寫的理由和 ? 拿不準的行在 claude\why.json（sig 對不上就不用）。看過的在 work\review.json |
 | learn.py | 使用者改過 AI 剪接的地方。基準是 work\ai_base.json（AI 存過 edl 之後，使用者第一次存檔前記下），差別就是 lessons；text 放進每個剪接提示；distill 在輸出成品時請 Claude 歸納成規則存進 taste。AI 改 edl_final.json 時 _saved_by 一定不可以寫 "transcript editor"，不然會把 AI 做的當成使用者的 |
 | teaser.py | 開頭預告：一次問三種剪法（work\teaser.json），用 insert 標記（teaser 欄）放最前面，字幕畫在切好的小影片上。輸出時 ready 用原片重做（美顏、調色、B 站簡體），一定要在切正片之前叫 |
+| sfx.py、editor/sound.js | 音效整理：合輯照整秒切出來的檔案，前面有空白、頭尾混到隔壁檔案。build 做一份乾淨的（config\sfx，index.json），lead 是要提早多少重音才會落在標記上。所有要播或混音效的地方都要用 sfx.get(檔案)（輸出）、/asset?fx=1（預覽），不可以直接用原檔。時間軸播放是 snxTick，用成品時間算，不可以用原片時間比大小（照風格剪的影片是跳著播的）。改算法 VER 加 1 |
 | taste.py | 剪輯師的喜好（config\taste.json，* 是每個品牌）。Claude 用 remember 工具自己記，使用者在 AI 分頁看和改。提示裡都要加 taste.text(品牌) |
 | brain.py | 軟體裡要想、要看圖的事都走這裡，只用真的 Claude（Opus 5.6）。裝了 Claude Code 就不可以退回本機 AI 或用規則頂替：沒登入、用量到上限、出錯都丟 NoClaude，呼叫的地方不要吞掉，讓使用者看到原因。完全沒裝 Claude Code 的人才用本機 Ollama。proofread.ask、assets.ask_vision、studio.ask_json 會先問它。要用 AI 的功能開頭叫 brain.need()。新功能要用 AI 就呼叫這些，不要直接叫 Ollama |
 | motion.py | B 畫面動畫：num、rank、bars、list |

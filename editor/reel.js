@@ -70,7 +70,7 @@ function reSeek(t, keep) { if (!RE) return; RE.t = Math.max(0, Math.min(t, RE.to
 function reNext() { const b = reV[1 - RE.act]; b.pause(); b.muted = true; if (RE.k + 1 < RE.parts.length) { const w = reSrc(RE.k + 1, RE.at[RE.k + 1]); if (Math.abs(b.currentTime - w) > .02) b.currentTime = w; } }
 function reStart() { const a = reV[RE.act]; reV[1 - RE.act].muted = true; a.muted = reMute(RE.k); if (RE.t < RE.total) a.play().catch(() => { }); else a.pause(); RE.last = performance.now(); if (RE.st.bgm) { try { RE.au.currentTime = RE.t % (RE.au.duration || 1e9); } catch (e) { } RE.au.play().catch(() => { }); } }
 function rePlay() { if (RE.t >= RE.total + RE.cta - .05) RE.t = 0; RE.play = true; RE.sel = RE.sel && RE.sel.el ? null : RE.sel; reSeek(RE.t, true); reSide(); }
-function rePause() { RE.play = false; reV.forEach(x => x.pause()); RE.au.pause(); reDraw(); }
+function rePause() { RE.play = false; snxStop('reel'); reV.forEach(x => x.pause()); RE.au.pause(); reDraw(); }
 function reMusic() { const u = RE.st.bgm ? '/asset?p=' + encodeURIComponent(RE.st.bgm) : ''; if (RE.auU !== u) { RE.auU = u; RE.au.pause(); if (u) RE.au.src = u; } RE.au.volume = REV[RE.st.vol] || .18; if (RE.play && u) RE.au.play().catch(() => { }); }
 function reTick(now) {
   if (!RE) return; requestAnimationFrame(reTick); if (!RE.play) return; const was = RE.t;
@@ -78,7 +78,7 @@ function reTick(now) {
     const a = reV[RE.act], [c, s, e] = RE.parts[RE.k], x = a.currentTime - offsets[c] - s; if (!a.seeking) RE.t = Math.max(RE.t, RE.at[RE.k] + Math.min(x, e - s));
     if (!a.seeking && x >= e - s - .012) { if (RE.k + 1 < RE.parts.length) { a.pause(); a.muted = true; RE.act = 1 - RE.act; RE.k++; RE.t = RE.at[RE.k]; const b = reV[RE.act]; b.muted = reMute(RE.k); b.play().catch(() => { }); reNext(); } else { a.pause(); RE.t = RE.total; } }
   } else RE.t += Math.min(.1, (now - RE.last) / 1000);
-  RE.last = now; for (const g of RE.sfx) if (was <= g.s && g.s < RE.t || was === 0 && g.s === 0 && RE.t > 0) playSfx(g.snd, .55); if (RE.t >= RE.total + RE.cta - .04) { RE.t = RE.total + RE.cta - .04; rePause(); } reDraw();
+  RE.last = now; for (const g of RE.sfx) { const at = Math.max(0, g.s - snxLead(g.snd)); if (was <= at && at < RE.t || was === 0 && at === 0 && RE.t > 0) snxHit(g.snd, .55 * SNX.g, 'reel'); } if (RE.t >= RE.total + RE.cta - .04) { RE.t = RE.total + RE.cta - .04; rePause(); } reDraw();
 }
 function reDraw() {
   if (!RE) return; const t = RE.t, g = reNow(), a = reV[RE.act]; reV[1 - RE.act].style.opacity = 0; a.style.opacity = 1; $('#reS').style.setProperty('--on', 1);

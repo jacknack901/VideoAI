@@ -896,6 +896,9 @@ def _mux(cta, vo, snd, d):
     for f, v, ms in ((snd, "volume=.5", 0), (vo, "loudnorm=I=-15:TP=-2", 250)):
         if f and os.path.exists(f):
             i = len(lab) + 1
+            if f == snd:
+                import sfx as FX
+                f = FX.get(f)["file"]
             a += ["-i", f]
             fl.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,{v},aresample=48000,adelay={ms}|{ms}[x{i}]")
             lab.append(f"[x{i}]")

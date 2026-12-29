@@ -315,6 +315,9 @@ def render_clip(m, a, body, at, W, H, fps, root, out):
     at = max(0, min(at, x - .1))
     fx = ST.sound_path(root, m["sfx"]) if m.get("sfx") else None
     st = lambda f: (f, os.path.getsize(f), int(os.path.getmtime(f))) if f and os.path.exists(f) else f  # noqa: E731
+    if fx and os.path.exists(fx):
+        import sfx as FX
+        fx = FX.get(fx)["file"]
     key = hashlib.md5(repr((3, d, ss, vol, a["type"], alpha, cutv, st(a["path"]), st(seg), round(at, 3), W, H, fps, st(fx))).encode()).hexdigest()
     if os.path.exists(out) and ST._read(out + ".json", {}).get("k") == key:
         return out

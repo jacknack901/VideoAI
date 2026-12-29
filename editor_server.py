@@ -240,6 +240,14 @@ def sound_library():
         for f in sorted(os.listdir(ST0.AI_MUSIC), reverse=True):
             if f.lower().endswith((".mp3", ".wav")):
                 out.append({"p": ST0.AI_PRE + f, "d": None, "kind": "BGM", "ai": True})
+    try:                                                         # 整理過的音效：長度寫真正有聲音的那一段
+        import sfx
+        ix = sfx._index()
+        for o in out:
+            if o["kind"] == "SFX" and (r := ix.get(sfx._key(ST0.sound_path(ASSET_ROOT, o["p"])))):
+                o["d"] = r["d"]
+    except Exception:  # noqa: BLE001
+        pass
     favs = {n for v in (_style.get("audio", {}).get("sfx_map") or {}).values() for n in (v if isinstance(v, list) else [v])}
     for o in out:
         o["fav"] = os.path.splitext(os.path.basename(o["p"].replace("\\", "/")))[0] in favs
@@ -247,6 +255,37 @@ def sound_library():
 
 
 AG.CTX["sounds"] = sound_library
+
+
+FXSCAN = {"on": False}
+
+
+def scan_sfx():
+    """打開剪輯器時在背景把還沒整理過的音效整理好，用的時候才不用等"""
+    if FXSCAN["on"]:
+        return
+    FXSCAN["on"] = True
+    try:
+        n = fresh("sfx").scan([ST0.sound_path(ASSET_ROOT, s["p"]) for s in sound_library() if s["kind"] == "SFX"])
+        if n:
+            print(f"整理好 {n} 個音效（拿掉前面的空白、大小聲調成一樣）", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print("音效整理略過：", repr(e)[:200], flush=True)
+    finally:
+        FXSCAN["on"] = False
+
+
+def voice_gain():
+    """輸出時人聲會調到 -16；預覽播的是原音，所以音效要反過來縮放，聽起來的比例才跟成品一樣"""
+    def go():
+        n = t = 0.0
+        for i, c in enumerate(json.load(open(os.path.join(WORK, "clips.json"), encoding="utf-8"))):
+            f = os.path.join(WORK, f"clip{i}.wav")
+            if os.path.exists(f):
+                n += ST0.level(f) * c["duration"]
+                t += c["duration"]
+        return max(.3, min(1.6, 10 ** (-(n / t if t else 0) / 20)))
+    return QK.cached("voice_gain", go, 1e9)
 
 
 AIBASE = os.path.join(WORK, "ai_base.json")
@@ -489,7 +528,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "ears.py", "review.py", "teaser.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -859,7 +898,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b)
         elif path == "/api/presence":
             self._json({"proj": os.path.basename(PROJ)})
-        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/fixed.js", "/reel.js", "/review.js", "/ui.css"):
+        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/fixed.js", "/reel.js", "/review.js", "/sound.js", "/ui.css"):
             b = open(os.path.join(BASE, "editor", path[1:]), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", ("text/css" if path.endswith(".css") else "text/javascript") + "; charset=utf-8")
@@ -1027,7 +1066,21 @@ class H(http.server.BaseHTTPRequestHandler):
             fp = os.path.realpath(ST0.sound_path(ASSET_ROOT, rel))
             if not fp.startswith((os.path.realpath(ASSET_ROOT), os.path.realpath(ST0.AI_MUSIC))) or not os.path.isfile(fp):
                 return self.send_error(404)
+            if "fx=1" in self.path and not rel.upper().startswith("BGM"):       # 整理過的音效：前面沒有空白、大小聲一致，跟輸出用同一份
+                x = fresh("sfx").get(fp)
+                with open(x["file"], "rb") as f_:
+                    b_ = f_.read()
+                self.send_response(200)
+                self.send_header("Content-Type", mimetypes.guess_type(x["file"])[0] or "application/octet-stream")
+                self.send_header("Content-Length", str(len(b_)))
+                self.send_header("X-Lead", str(x["lead"]))
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                return self.wfile.write(b_)
             self._file(fp, mimetypes.guess_type(fp)[0] or "application/octet-stream")
+        elif path == "/api/fx":                                    # 音效的狀況、預覽時要配合人聲的大小
+            L_ = [ST0.sound_path(ASSET_ROOT, s["p"]) for s in sound_library() if s["kind"] == "SFX"]
+            self._json({"g": voice_gain(), "busy": FXSCAN["on"], "list": fresh("sfx").report(L_) if "list" in self.path else None})
         elif path.startswith("/notes/"):
             fp = os.path.realpath(os.path.join(NOTEDIR, urllib.parse.unquote(path[7:])))
             if not fp.startswith(os.path.realpath(NOTEDIR)) or not os.path.isfile(fp):
@@ -2221,6 +2274,7 @@ if __name__ == "__main__":
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
     url = f"http://localhost:{port}/"
     threading.Thread(target=prepare, daemon=True).start()
+    threading.Thread(target=scan_sfx, daemon=True).start()
     threading.Thread(target=lambda: (take_over(port), QK.cached("vlm", AS.vlm_ok, 30), QK.cached("ollama", PR.ollama_ok, 30), AT.status()), daemon=True).start()   # 先查好，打開時不用等
     print(f"剪輯器網址：{url}\n剪輯時請保持這個視窗開著，剪完再關掉。\n修改會自動儲存。\n", flush=True)
     if "--no-browser" not in sys.argv:

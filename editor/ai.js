@@ -366,7 +366,7 @@ document.addEventListener('keydown', e => { if ($('#insDlg').style.display === '
 
 // ---------- 預覽：播到插入點，主影片停住，播插入的片段 ----------
 stage.insertAdjacentHTML('beforeend', '<div id="insL"><canvas width="96" height="96"></canvas><div class="m"></div></div>');
-let insPrev = null, insWas = false; const insFx = new Audio();
+let insPrev = null, insWas = false;
 const insEt = m => rawToEdit(markRaw(m));
 // 插入的影片先載好、停在第一格；畫面真的出來了才蓋上去，切換時才不會閃
 const IPOOL = new Map();
@@ -390,11 +390,11 @@ function insShow(m, play, off = 0, ready = () => { }, chain = false) {
   // 停在第一格、畫好了才蓋上去並開始播，不會少播開頭
   const paint = () => requestAnimationFrame(() => requestAnimationFrame(go)); vd.pause(); if (vd.readyState >= 2 && !vd.seeking) paint(); else ['seeked', 'loadeddata'].forEach(k => vd.addEventListener(k, () => { if (vd.readyState >= 2 && !vd.seeking) paint(); })); setTimeout(go, 900);
 }
-function stopIns() { if (INS.now) { clearTimeout(INS.now.tm); clearTimeout(INS.now.pre); INS.now = null; } insFx.pause(); const L = $('#insL'), vd = L && L.querySelector('video'); if (vd) vd.pause(); if (L) { L.style.display = 'none'; L.dataset.k = ''; } }
+function stopIns() { if (INS.now) { clearTimeout(INS.now.tm); clearTimeout(INS.now.pre); INS.now = null; } snxStop('ins'); const L = $('#insL'), vd = L && L.querySelector('video'); if (vd) vd.pause(); if (L) { L.style.display = 'none'; L.dataset.k = ''; } }
 function playIns(m, off = 0, chain = false) {             // chain：接在另一個插入後面，舊的留到新的畫面出來
   if (off >= m.dur - .05) off = 0; if (chain && m.video) { clearTimeout(INS.now.tm); clearTimeout(INS.now.pre); } else stopIns(); INS.hold = null; const now = INS.now = { m, off, t0: performance.now(), vt: chain && INS.now ? INS.now.vt : v.currentTime }; v.pause();
   insShow(m, true, off, () => {
-    if (INS.now !== now) return; now.t0 = performance.now(); if (m.sfx && !off) { insFx.src = '/asset?p=' + encodeURIComponent(m.sfx); insFx.volume = Math.min(1, .7 * (m.vol ?? 1)); insFx.play().catch(() => { }); }
+    if (INS.now !== now) return; now.t0 = performance.now(); if (m.sfx && !off) { snxHit(m.sfx, .7 * (m.vol ?? 1) * SNX.g, 'ins'); }
     now.tm = setTimeout(() => insDone(m), (m.dur - off) * 1000);
     now.pre = setTimeout(() => { const n = insNext(m); if (INS.now === now && n) v.currentTime = n.ps; }, Math.max(60, (m.dur - off) * 1000 - 500));      // 蓋住的時候，先把主影片轉到下一段
   }, chain && m.video);
@@ -404,7 +404,7 @@ const insNext = m => { const at = insEt(m), i = spans.findIndex((x, k) => Math.a
 window.insHit = et => { if (INS.now || mode !== 'edit' || peekEnd !== null) return !!INS.now; const x = insList().find(y => !INS.seen.has(y.m.id) && Math.abs(y.et - et) < .03); if (!x) return false; insPrev = et; playIns(x.m); return true; };
 function insDone(m) {                 // 播完：同一個位置還有就接著播；後面還有主影片就繼續，片尾就停在插入的最後一格
   INS.seen.add(m.id); const at = insEt(m), nx = insList().find(x => Math.abs(x.et - at) < .02 && !INS.seen.has(x.m.id)); if (nx) return playIns(nx.m, 0, !!INS.now);
-  const now = INS.now, end = () => { if (INS.now !== now) return; if (at >= editLen - .08 && m.video) { const L = $('#insL'), x = L.querySelector('video'), h = Math.max(0, m.dur - .04); clearTimeout(now.tm); clearTimeout(now.pre); insFx.pause(); if (x) x.pause(); INS.now = null; insWas = false; INS.hold = { m, off: h }; L.dataset.k = m.id + m.key + m.ss + '_' + h.toFixed(2); insPrev = rawToEdit(v.currentTime); return; } stopIns(); insPrev = rawToEdit(v.currentTime); if (at < editLen - .08) v.play().catch(() => { }); else insWas = false; }, n = insNext(m);
+  const now = INS.now, end = () => { if (INS.now !== now) return; if (at >= editLen - .08 && m.video) { const L = $('#insL'), x = L.querySelector('video'), h = Math.max(0, m.dur - .04); clearTimeout(now.tm); clearTimeout(now.pre); snxStop('ins'); if (x) x.pause(); INS.now = null; insWas = false; INS.hold = { m, off: h }; L.dataset.k = m.id + m.key + m.ss + '_' + h.toFixed(2); insPrev = rawToEdit(v.currentTime); return; } stopIns(); insPrev = rawToEdit(v.currentTime); if (at < editLen - .08) v.play().catch(() => { }); else insWas = false; }, n = insNext(m);
   if (n && Math.abs(v.currentTime - n.ps) > .05) v.currentTime = n.ps; if (!v.seeking) return end(); v.addEventListener('seeked', end, { once: true }); setTimeout(end, 1200);      // 下一段的畫面好了才拿掉
 }
 setInterval(() => {
@@ -775,7 +775,7 @@ function qzLay(fresh) {                 // 把選到的東西畫在影片上
   else if (o.op === 'P') { L.innerHTML = `<img style="${pos}">`; const i = L.firstChild; i.onload = () => { const a = qzAns(), r = i.naturalHeight / i.naturalWidth; if (a && Math.abs((a.r || 1) - r) > .02) { a.r = r; const c = qzBox(qzOpt()); i.style.left = c.x * 100 + '%'; i.style.top = c.y * 100 + '%'; i.style.width = c.w * 100 + '%'; } }; i.src = qzPic(qzKey(o)); }
   else L.innerHTML = `<div class="ph" style="left:25%;top:30%;width:50%">影片停住，插播「${esc2(qzName(o))}」${qzDur(o)} 秒</div>`;
 }
-const qzFx = new Audio(); const qzSfx = k => { const x = qzSnd(k); if (!x) qzFx.pause(); else { qzFx.src = '/asset?p=' + encodeURIComponent(x.p); qzFx.volume = .6; qzFx.play().catch(() => { }); } };
+const qzFx = new Audio(); const qzSfx = k => { const x = qzSnd(k); if (!x) qzFx.pause(); else { playSfx(x.p, .6); } };
 function qzPlay() { const q = QZ.items[QZ.i]; $('#qzL').style.display = 'none'; QZ.play = 1; seekRaw(Math.max(offsets[q.c], qzT(q) - 1.2)); v.play().catch(() => { }); }
 setInterval(() => { if (!QZ || !QZ.play) return; const q = QZ.items[QZ.i], o = q && qzOpt(); if (!o) { QZ.play = 0; return; } const t = v.currentTime - qzT(q); if (QZ.play === 1 && t >= 0 && t < 3) { QZ.play = 2; qzLay(true); qzSfx(o.snd); } else if (QZ.play === 2 && (t > qzDur(o) || v.paused)) { QZ.play = 0; v.pause(); seekRaw(qzT(q) + .02); } }, 40);
 const qzClean = s => s.replace(/[|\n@`]/g, ' ').trim(), qzLine = i => { const q = QZ.items[i], o = qzOpt(i), sn = o.op !== 'I' && o.snd ? '音' + o.snd : '', x = [...o.w, sn].filter(Boolean).join(' '); if (o.op === 'Z') return sn ? [`Z${q.id}`, q.quote, sn].join('|') : ''; return [`${o.op}${q.id}`, q.quote, ...o.f.map(qzClean), ...(x ? ['@' + x] : [])].join('|'); };

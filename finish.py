@@ -722,14 +722,16 @@ def main(bl=False):
         print(f"  人聲處理：{vox[0]}", flush=True)
     if sfx:
         labs = []
+        import sfx as FX
         for k, (st, f, vol) in enumerate(sfx):
-            inputs += ["-i", f]
-            ms = int(st * 1000)
-            fc.append(f"[{nxt}:a]aresample=48000,aformat=channel_layouts=stereo,volume={vol:.2f},adelay={ms}|{ms}[sx{k}]")
+            x = FX.get(f)                                        # 前面空白拿掉、大小聲調好的那一份；慢慢變大的提早一點，重音才落在標記上
+            inputs += ["-i", x["file"]]
+            ms = round((st - x["lead"]) * 1000)
+            fc.append(f"[{nxt}:a]aresample=48000,aformat=channel_layouts=stereo,{f'atrim=start={-ms / 1000:.3f},asetpts=PTS-STARTPTS,' if ms < 0 else ''}volume={vol:.2f},adelay={max(0, ms)}|{max(0, ms)}[sx{k}]")
             labs.append(f"[sx{k}]")
             nxt += 1
-        fc.append(f"{vsrc}{af0}[ab{b}]")
-        fc.append(f"[ab{b}]{''.join(labs)}amix=inputs={len(labs) + 1}:duration=first:normalize=0,volume={gain}dB[a{b}]")
+        fc.append(f"{vsrc}{af0},volume={gain}dB[ab{b}]")           # 只調人聲：音效本來就調好了，不可以跟著放大
+        fc.append(f"[ab{b}]{''.join(labs)}amix=inputs={len(labs) + 1}:duration=first:normalize=0[a{b}]")
     else:
         fc.append(f"{vsrc}{af0},volume={gain}dB[a{b}]")
     idx = nxt

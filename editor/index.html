@@ -2294,9 +2294,6 @@ const _renderNotes = renderNotes; renderNotes = function () { _renderNotes(); re
 const _build2 = build; build = function () { _build2(); markChips(); gapChips(); if (SUBS && SUBS.lines) subMarks(); };
 // ---- 播放時預覽：音效會響、字卡會出現
 function marksTick(t) {
-  if (!v.paused && t > prevT && t - prevT < 0.5) {
-    MARKS.forEach(m => { if (m.kind === 'sfx') { const x = markRaw(m); if (x > prevT && x <= t) playSfx(m.p, m.vol); } });
-  }
   prevT = t;
   const im = MARKS.find(m => m.kind === 'image' && t >= markRaw(m) && t < markRaw(m) + (m.dur || 4));
   const oi = $('#ovlI');
@@ -3660,5 +3657,6 @@ load().then(() => { loadStudio(); loadNotes(); loadMarks(); loadSubs(); loadBran
 <script src="/reel.js"></script>
 <script src="/ui.js" onerror="document.getElementById('updBar').style.display='flex'"></script>
 <script src="/review.js"></script>
+<script src="/sound.js"></script>
 </body>
 </html>
