@@ -178,7 +178,9 @@ def cut(ctx, k, out, src=None, enc=None, cube=None, conv=None, font=None):
     sub = _ass(ctx, k, os.path.join(cwd, a), conv, font)
     import finish as F
     fonts = os.path.join(ST.BASE, "fonts").replace("\\", "/").replace(":", "\\:")
-    vf = "setsar=1,format=yuv420p" + (f",{cube}" if cube else "") + (f",ass={a}:fontsdir='{fonts}'" if sub else "")
+    import frame
+    tall, fw = frame.tall(ctx["clips"], ctx["job"]), min(clip["w"], clip["h"])
+    vf = ("" if src or not frame.odd(clip, tall) else frame.fit(clip, tall, *frame.size(tall, fw)) + ",") + "setsar=1,format=yuv420p" + (f",{cube}" if cube else "") + (f",ass={a}:fontsdir='{fonts}'" if sub else "")
     cmd = [ST.FF, "-y", "-v", "error"] + (["-i", src, "-ss", f"{k['s']:.3f}", "-t", f"{d:.3f}", "-i", clip["path"]] if src else ["-ss", f"{k['s']:.3f}", "-t", f"{d:.3f}", "-i", clip["path"]])
     ai = 1 if src else 0
     au = F.has_audio(clip["path"])
@@ -262,6 +264,9 @@ def ready(job_path, W, H, fps, enc, say=print, conv=None, font=None):
         return out
     say(f"  開頭預告：{len(todo)} 段")
     got, sp = {}, [[k["c"], k["s"], k["e"]] for _, k, _ in todo]
+    import frame
+    tall = frame.tall(ctx["clips"], ctx["job"])
+    face = face and not any(frame.odd(c, tall) for *_, c in todo)       # 橫直混拍的預告不做美顏，臉的位置對不上
     if face:
         z = lambda c: min(1.0, max(W / c["w"], H / c["h"]))  # noqa: E731
         got = B.render(sp, [max(1, round((e - s) * fps)) for _, s, e in sp], [(int(c["w"] * z(c)) // 2 * 2, int(c["h"] * z(c)) // 2 * 2) for *_, c in todo], fps, ctx["clips"], work, st["beauty"], enc, (), say)

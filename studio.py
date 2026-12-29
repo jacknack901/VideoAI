@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 
 import color
@@ -98,7 +99,7 @@ def _read(p, d):
 
 
 def _write(p, o):
-    tmp = f"{p}.{os.getpid()}.tmp"
+    tmp = f"{p}.{os.getpid()}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(o, f, ensure_ascii=False, indent=1)
     for _ in range(40):
@@ -193,8 +194,9 @@ def context(job_path, raw=False):
     R.apply_edl(phrases, edl)
     spans = [list(x) for x in R.final_spans(copy.deepcopy(phrases), clips, work, edl)]
     PR.apply_to_phrases(phrases, work)
-    vert = (clips[0].get("h") or 0) > (clips[0].get("w") or 0)
-    kind = job.get("type") or ("short" if vert else "long")
+    import frame
+    vert = frame.tall(clips, job)
+    kind = frame.kind(job, clips)
     ch = SB.chunks(phrases, job, (SB.style_for(kind) or {}).get("max_chars_per_line", 16), spans, SB.breaks(work))
     lines = []
     for x in ch:
@@ -686,6 +688,8 @@ def face_x(ctx_work, clips, spans, progress=None):
         print("  找臉略過（用畫面中間）：", ex, flush=True)
     first = next((x for x in out if x is not None), 0.5)
     out = [first if x is None else x for x in out]
+    import frame
+    out = [.5 if frame.odd(clips[c], False) else x for (c, _, _), x in zip(spans, out)]      # 直的素材在橫式畫面的正中間
     return out + [first] * (len(spans) - len(out))
 
 

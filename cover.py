@@ -232,6 +232,8 @@ def pick_frames(proj, sents, log, progress, n_cand=48, ai=True):
     d = os.path.join(work, "covers", "frames")
     os.makedirs(d, exist_ok=True)
     clips = json.load(open(os.path.join(work, "clips.json"), encoding="utf-8"))
+    import frame
+    tall = frame.tall(clips, work=work)
     # candidate moments: middle of kept sentences, spread over the whole video
     step = max(1, len(sents) // n_cand)
     moments = [(s["c"], (s["s"] + s["e"]) / 2) for s in sents[::step]][:n_cand]
@@ -239,7 +241,7 @@ def pick_frames(proj, sents, log, progress, n_cand=48, ai=True):
     for i, (c, t) in enumerate(moments):
         progress(0.05 + 0.35 * i / max(len(moments), 1), f"找表情最好的畫面 {i + 1}/{len(moments)}")
         px = os.path.join(work, f"proxy_c{c}.mp4")
-        src = px if os.path.exists(px) else source_for(clips, c, work)[0]
+        src = px if os.path.exists(px) and not frame.odd(clips[c], tall) else source_for(clips, c, work)[0]      # 橫直混拍的工作檔有補邊，封面要用原本的畫面
         if not src:
             continue
         f = os.path.join(d, f"s_{c}_{t:.2f}.jpg")
@@ -1143,7 +1145,7 @@ def run(job_path, progress=None):
     need_libs(prog)
     sents = AS.sentences(proj)
     clips = json.load(open(os.path.join(work, "clips.json"), encoding="utf-8"))
-    layout = job.get("type") or ("short" if (clips[0].get("h") or 0) > (clips[0].get("w") or 0) else "long")
+    layout = __import__("frame").kind(job, clips)
     st = load_state(proj)
     frames = pick_frames(proj, sents, log, prog)
     prog(0.5, "AI 想封面標題…")

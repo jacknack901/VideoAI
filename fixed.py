@@ -137,8 +137,9 @@ def clear(T, b):
 
 def dodge(pls, name, work, clips, job, only):
     """剛放上去的素材（only 是代號）避開角落的圖示"""
-    w, h = clips[0].get("w") or 16, clips[0].get("h") or 9
-    T = tops(name, work, job.get("type") or ("short" if h > w else "long"), w / h)
+    import frame
+    w, h = frame.size(frame.tall(clips, job), 1080)
+    T = tops(name, work, frame.kind(job, clips), w / h)
     for p in pls:
         if p["key"] in only and (y := clear(T, p)) is not None:
             p["y"] = y

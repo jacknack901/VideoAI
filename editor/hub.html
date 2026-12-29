@@ -135,7 +135,7 @@ async function newVideo(paths) {
   $('#mBrand').innerHTML = '<option value="">自動判斷</option>' + BRANDS.map(b => `<option>${esc(b)}</option>`).join('');
   $('#mType').value = ''; $('#mBrand').value = '';
   pills('#mBrandP', '#mBrand', [['', '自動判斷']].concat(BRANDS.map(b => [b, b])));
-  $('#mMode').value = ''; mTall = r.files[0].h > r.files[0].w; mPick = false; modePills();
+  $('#mMode').value = ''; { const sm = f => f.reduce((a, x) => a + (x.dur || 1), 0); mAuto = sm(r.files.filter(x => x.h > x.w)) * 2 > sm(r.files); } mTall = mAuto; mPick = false; modePills();
   fetch('/api/styles').then(x => x.json()).then(s => { STY = s.styles || []; modePills(); clPills(); }).catch(() => {});
   pills('#mTypeP', '#mType', [['', '自動（直式＝短影音）'], ['short', '短影音'], ['long', '長片']]);
   $('#modal').style.display = 'flex'; clPills(); $('#mModeP').addEventListener('click', () => setTimeout(() => { mPick = true; modePills(); clPills(); }, 0));
@@ -151,7 +151,7 @@ function drawFiles(F) {                 // 影片順序：拖曳或按箭頭
   let from = null; $('#mFiles').ondragstart = e => { from = +e.target.closest('[data-i]').dataset.i; }; $('#mFiles').ondragover = e => e.preventDefault();
   $('#mFiles').ondrop = e => { e.preventDefault(); e.stopPropagation(); const t = e.target.closest('[data-i]'); if (t && from !== null) mv(from, +t.dataset.i); };
 }
-let CLS = { ok: false }, STY = [], mTall = false, mPick = false;
+let CLS = { ok: false }, STY = [], mAuto = false, mTall = false, mPick = false;
 function modePills() {                  // 有學過這個方向的風格、又登入了 Claude，就預設照風格剪
   const L = CLS.ok ? STY.filter(s => s.shape === 'both' || (s.shape === 'tall') === mTall) : [], M = $('#mMode');
   if (!L.length && M.value === 'style') M.value = ''; else if (L.length && !mPick) M.value = 'style';
@@ -159,6 +159,7 @@ function modePills() {                  // 有學過這個方向的風格、又�
   $('#mStyR').style.display = M.value === 'style' ? '' : 'none'; if (M.value !== 'style' || !L.some(s => s.id === $('#mSty').value)) $('#mSty').value = 'auto';
   pills('#mStyP', '#mSty', [['auto', '自動判斷'], ...L.map(s => [s.id, s.name])]);
 }
+document.addEventListener('click', e => { if (e.target.closest('#mTypeP')) setTimeout(() => { mTall = $('#mType').value === 'long' ? false : mAuto; modePills(); clPills(); }, 0); }, true);      // 選長片一定是 16:9，風格也只列橫式的
 function clPills() {
   const n = $('#mMode').value === 'nocut', st = $('#mMode').value === 'style'; $('#mCl').value = CLS.ok ? '1' : '';
   pills('#mClP', '#mCl', st ? [['1', 'Claude 照你的風格剪，大約 3～6 分鐘']] : CLS.ok ? [['1', n ? 'Claude 修字幕' : 'Claude 粗剪、修字幕'], ['', '先不要粗剪、改字幕']] : [['', '只用本機']]);

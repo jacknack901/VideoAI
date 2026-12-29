@@ -183,14 +183,14 @@ def track(work, clips, say=lambda p: None):
             srcs.append((c["path"], total))
             offs.append(total)
             total += c["duration"]
-    v0 = clips[0]
-    k = min(1, 960 / max(v0["w"], v0["h"]))
-    W, H = round(v0["w"] * k / 2) * 2, round(v0["h"] * k / 2) * 2
+    import frame
+    W, H = frame.size(frame.tall(clips, work=work), min(540, *(min(c["w"], c["h"]) for c in clips)) // 2 * 2)
     dw, dh = (640, 360) if W >= H else (360, 640)
     net, live, done = Mesh(), [], []
     cuts = {int(round(o * FPS)) for o in offs}
-    for src, off in srcs:
-        pr = subprocess.Popen([ST.FF, "-v", "error", "-i", src, "-an", "-vf", f"fps={FPS},scale={W}:{H},format=bgr24", "-f", "rawvideo", "-"], stdout=subprocess.PIPE, creationflags=NOWIN, bufsize=W * H * 6)
+    for j, (src, off) in enumerate(srcs):
+        vf = f"scale={W}:{H}" if src == px else frame.fit(clips[j], H > W, W, H)
+        pr = subprocess.Popen([ST.FF, "-v", "error", "-i", src, "-an", "-vf", f"fps={FPS},{vf},format=bgr24", "-f", "rawvideo", "-"], stdout=subprocess.PIPE, creationflags=NOWIN, bufsize=W * H * 6)
         det, i = detector(dw, dh), int(round(off * FPS))
         while True:
             b = pr.stdout.read(W * H * 3)
@@ -1015,7 +1015,7 @@ def vram():
         return 0
 
 
-def render(spans, frames, sizes, fps, clips, work, beauty, enc, hw=(), say=print, tick=None):
+def render(spans, frames, sizes, fps, clips, work, beauty, enc, hw=(), say=print, tick=None, src=None):
     """有臉的片段直接從原片切出來，順便做美顏 → {第幾段: 檔案}。沒有臉的不在裡面，roughcut.render 照平常切。
     frames：每段幾格；sizes：每段 (寬, 高)。做過的不重做。
     用好幾個程式一起算。超過 3 分鐘一格都沒動就重開，還是不行的那幾段就照平常切（沒有美顏），不會整支卡住"""
@@ -1039,13 +1039,16 @@ def render(spans, frames, sizes, fps, clips, work, beauty, enc, hw=(), say=print
         offs = [sum(c["duration"] for c in clips[:i]) for i in range(len(clips))]
     od = os.path.join(work, "segs_face")
     os.makedirs(od, exist_ok=True)
-    out, made, todo = {}, set(), []
+    out, made, todo, frm = {}, set(), [], {}
     for i, (c, s, e) in enumerate(spans):
-        t0, f = offs[c] + s, clips[c]["path"]
+        t0, f, k0 = offs[c] + s, clips[c]["path"], s
         if not any(t["s"] / FPS < t0 + e - s + .2 and (t["s"] + t["n"]) / FPS > t0 - .2 for t in r["tracks"]):
             continue
+        if src and (g := src(i)):                                # 橫直混拍：先放進畫面再做美顏，臉的位置才對得上
+            f, s = g, 0.0
+        frm[i] = (f, s)
         st = os.stat(f)
-        k = hashlib.md5(repr((VER, 9, P, f, st.st_size, int(st.st_mtime), r["id"], s, frames[i], fps, sizes[i], enc)).encode()).hexdigest()[:16]
+        k = hashlib.md5(repr((VER, 9, P, f, st.st_size, int(st.st_mtime) if s == k0 else 0, r["id"], k0, frames[i], fps, sizes[i], enc)).encode()).hexdigest()[:16]
         out[i] = os.path.join(od, k + ".mp4")
         made.add(k + ".mp4")
         if not os.path.exists(out[i]):
@@ -1060,7 +1063,7 @@ def render(spans, frames, sizes, fps, clips, work, beauty, enc, hw=(), say=print
             except (RuntimeError, OSError, ValueError, KeyError, IndexError):
                 os.remove(f)
                 c, s, _ = spans[i]
-                todo.append((frames[i], i, (clips[c]["path"], f, offs[c] + s, P, enc, dict(ss=s, n=frames[i], fps=fps, W=sizes[i][0], H=sizes[i][1], hw=[]))))
+                todo.append((frames[i], i, (frm[i][0], f, offs[c] + s, P, enc, dict(ss=frm[i][1], n=frames[i], fps=fps, W=sizes[i][0], H=sizes[i][1], hw=[]))))
     ST._write(os.path.join(od, "_fit.json"), sorted(made | ok)[-3000:])
     go1 = 4 if os.environ.get("VIDEOAI_CALM") else max(2, min(12 if (os.cpu_count() or 4) >= 20 else 8, (os.cpu_count() or 4) - 2))
     free = vram() if hw else 0

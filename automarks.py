@@ -31,7 +31,8 @@ def brand_of(job):
 
 
 def kind_of(job, clips):
-    return job.get("type") or ("short" if (clips[0].get("h") or 0) > (clips[0].get("w") or 0) else "long")
+    import frame
+    return frame.kind(job, clips)
 
 
 def generate(job_path, force=False):

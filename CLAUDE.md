@@ -71,6 +71,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | 時間軸換順序（bin.js 的 mvStart、clipMove） | 換完存成 edl_final.json 的 seq（editor_server.set_order，/api/order），seq_on 是當下留著的每個字，insert_after 和 extra 清掉、cuts 留著。同一秒原片只能出現一次。/api/order 的 back 用來復原 |
 | 左右鏡像 | studio.json 的 flip [[c,s,e]]（原片秒數），輸出是 studio.flip_filter，預覽在 studioTick。只套主影片，精華不套 |
 | findfile.py | 把影片拖進工作台時，用檔名、大小、時間找出原本的位置 |
+| frame.py | 成品是直的還是橫的（tall、kind），所有地方都問這裡，不可以看 clips[0]。選長片一定是 16:9。橫直混拍時每段素材用 fit 放進同一個畫面：直的放進橫式是完整顯示、左右模糊補滿，橫的放進直式是裁成滿版。工作檔（proxy.json 的 frame）、輸出（roughcut.render）、預告都用它；美顏先放進畫面再做（beauty.render 的 src），臉的位置才對得上 |
 | pieces.py | 最後合成分段同時做：在片段接點切開，每段先算好幾格，做完無損接起來。聲音另外做一條。失敗時 finish.py 改回一次做完。VIDEOAI_PIECES=1 強制一次做完，拿來比對（每一格都要一樣） |
 | editor/fx.js | 調色和美顏的即時預覽（WebGL2，蓋在 #v 上的 #fx）和介面。faceMasks、faceBrushes、face shader 對應 beauty.py 的 shapes、brushes、shade，公式要一起改 |
 | sakuga.py、editor/sakuga.js | 素材的「動畫片段」：用 Sakugabooru 公開 API 搜尋（/tag.json、/post.json），使用者挑一支、選秒數才下載，存進素材庫\動畫片段（來源記在來源.json）。中文作品名對照在 NAMES。不要讓 Claude 去抓這個網站（robots.txt 不收），不做批次下載，只顯示 rating:s |

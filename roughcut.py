@@ -612,6 +612,14 @@ def find_lrf(path):
     return None
 
 
+def _dims(p):
+    try:
+        w, h = sh([FP, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", p]).stdout.strip().split(",")[:2]
+        return int(w), int(h)
+    except ValueError:
+        return None
+
+
 def _dur(path):
     try:
         return float(sh([FP, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path]).stdout)
@@ -619,17 +627,33 @@ def _dur(path):
         return 0.0
 
 
-def build_proxy(clips, work, progress=None):
+def build_proxy(clips, work, progress=None, stale_only=False):
     """540p working copy of all clips in one file + exact offsets. Tries, per clip:
     DJI .LRF (seconds) -> full-GPU decode+scale (fast) -> CPU decode (slow, clips in parallel).
     Every result is length-checked; returns {"offsets":[...], "total":s}."""
     import threading
     meta_p, out = os.path.join(work, "proxy.json"), os.path.join(work, "proxy.mp4")
+    import frame
     expect = sum(c["duration"] for c in clips)
+    tall = frame.tall(clips, work=work)                     # 每一段都放進同一個畫面大小，橫直混拍才不會一直換框
+    remake = False
+    need = ("tall" if tall else "wide") if any(frame.odd(c, tall) for c in clips) else None
     if os.path.exists(meta_p) and os.path.exists(out):
         meta = json.load(open(meta_p))
         if abs(meta.get("total", 0) - expect) < 1.5 * len(clips):
-            return meta
+            if meta.get("frame") == need:
+                return meta
+            for f_ in ("proxy.json", "strip.jpg", "strip.json", "faces.json", "faces.bin", "reel_x.json", "reel_face.json"):      # 看工作檔算出來的都重做
+                try:
+                    os.remove(os.path.join(work, f_))
+                except OSError:
+                    pass
+            shutil.rmtree(os.path.join(work, "_frames"), ignore_errors=True)
+            remake = True
+    elif stale_only:
+        return None
+    if stale_only and os.path.exists(meta_p):
+        return None
     lock = os.path.join(work, "proxy.lock")
     while os.path.exists(lock) and time.time() - os.path.getmtime(lock) < 20:   # someone else is building
         if progress:
@@ -659,18 +683,20 @@ def build_proxy(clips, work, progress=None):
     def one(i):
         c = clips[i]
         p = os.path.join(work, f"proxy_c{i}.mp4")
-        if os.path.exists(p) and abs(_dur(p) - c["duration"]) <= 1.5:
+        W, H = frame.size(tall, PROXY_SHORT)
+        if os.path.exists(p) and abs(_dur(p) - c["duration"]) <= 1.5 and (not (need or remake) or _dims(p) == (W, H)):
             frac[i] = 1.0
             return
-        vert = (c["h"] or 0) > (c["w"] or 0)
-        sw_scale = f"scale={PROXY_SHORT}:-2" if vert else f"scale=-2:{PROXY_SHORT}"
-        cu_scale = f"scale_cuda={PROXY_SHORT}:-2:format=yuv420p" if vert else f"scale_cuda=-2:{PROXY_SHORT}:format=yuv420p"
+        sw_scale, odd = frame.fit(c, tall, W, H), frame.odd(c, tall)
+        cu_scale = f"scale_cuda={W}:{H}:format=yuv420p"
         attempts = []
         lrf = find_lrf(c["path"])
         if lrf:
             attempts.append(("LRF", ["-i", lrf, "-map", "0:v:0", "-map", "0:a:0?",
                                      "-vf", f"{sw_scale},fps=30,format=yuv420p"]))
-        if nv:
+        if nv and odd:
+            attempts.append(("GPU", ["-hwaccel", "cuda", "-i", c["path"], "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"fps=30,{sw_scale},format=yuv420p"]))
+        elif nv:
             attempts.append(("GPU", ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", c["path"],
                                      "-map", "0:v:0", "-map", "0:a:0?", "-vf", cu_scale, "-r", "30"]))
         attempts.append(("CPU", ["-i", c["path"], "-map", "0:v:0", "-map", "0:a:0?",
@@ -709,7 +735,7 @@ def build_proxy(clips, work, progress=None):
                 f.write(f"file '{p}'\n")
         sh([FF, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy",
             "-movflags", "+faststart", out])
-        meta = {"offsets": offsets, "total": round(tt, 3), "how": how}
+        meta = {"offsets": offsets, "total": round(tt, 3), "how": how, **({"frame": need} if need else {})}
         json.dump(meta, open(meta_p, "w"))
         return meta
     finally:
@@ -806,11 +832,12 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=N
     fps = fps or clips[0]["fps"]
     soft = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", str(cq - 3), "-threads", "3"]
     venc = venc_for(cq, height, fps, True)
-    vert = (clips[0]["h"] or 0) > (clips[0]["w"] or 0)
+    import frame
+    vert = frame.tall(clips, work=work)
+    tag = "_" + "wt"[vert] if any(frame.odd(c, vert) for c in clips) else ""      # 橫直混拍：不要沿用以前切成別的大小的片段
 
-    def size(c):                                             # 這段原片切出來多大：短邊是 height
-        w, h = clips[c]["w"] or 1920, clips[c]["h"] or 1080
-        return (height, round(h * height / w / 2) * 2) if vert else (round(w * height / h / 2) * 2, height)
+    def size(c):                                             # 每一段都切成一樣大，短邊是 height
+        return frame.size(vert, height)
     # 每段剛好幾格：從整支的累計時間算，不是一段一段進位。不然每剪一刀多出不到一格，越後面字幕和聲音差越多
     edge, at = [0], 0.0
     for _, s, e in spans:
@@ -819,8 +846,6 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=N
     frames = [b - a for a, b in zip(edge, edge[1:])]
 
     ready = {}
-    if face:                             # 美顏：有臉的片段直接從原片切，切和美顏一次做完
-        ready = face(frames, [size(c) for c, _, _ in spans], fps, venc, HW)
 
     def one(i_span):
         i, (c, s, e) = i_span
@@ -828,7 +853,7 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=N
             return ready[i]
         n = frames[i]
         w_, h_ = size(c)
-        out = os.path.join(segdir, f"c{c}_{int(s * 1000)}_{int(e * 1000)}_f{n}.mp4")
+        out = os.path.join(segdir, f"c{c}_{int(s * 1000)}_{int(e * 1000)}_f{n}{tag}.mp4")
         d = n / fps
         if os.path.exists(out):
             try:
@@ -839,7 +864,7 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=N
                 pass
         tmp = out + ".part.mp4"
         cmd = [FF, "-y", "-loglevel", "error", *HW, "-ss", f"{s:.3f}", "-i", clips[c]["path"], "-frames:v", str(n), "-t", f"{d + .5 / fps:.4f}",
-               "-vf", f"scale={w_}:{h_},fps={fps},tpad=stop_mode=clone:stop_duration=1,format=yuv420p",
+               "-vf", f"fps={fps},{frame.fit(clips[c], vert, w_, h_)},tpad=stop_mode=clone:stop_duration=1,format=yuv420p",
                "-af", f"aresample=48000,apad=pad_dur=1,atrim=0:{d:.5f},afade=t=in:d=0.012,afade=t=out:st={max(d - 0.012, 0):.3f}:d=0.012",
                *venc, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", tmp]
         import onejob
@@ -854,6 +879,9 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=N
             raise RuntimeError(f"第 {i + 1} 段切不出來（{os.path.basename(clips[c]['path'])} 第 {int(s // 60)}:{s % 60:04.1f}）：{why.strip()[-200:]}")
         os.replace(tmp, out)
         return out
+
+    if face:                             # 美顏：有臉的片段直接從原片切，切和美顏一次做完
+        ready = face(frames, [size(c) for c, _, _ in spans], fps, venc, HW, lambda i: one((i, spans[i])) if frame.odd(clips[spans[i][0]], vert) else None)
 
     total = len(spans)
     done = 0

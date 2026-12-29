@@ -18,6 +18,7 @@ import cards
 import beauty  # noqa: E402
 import bili  # noqa: E402
 import color  # noqa: E402
+import frame as FR  # noqa: E402
 import onejob  # noqa: E402
 import pieces  # noqa: E402
 import safe  # noqa: E402
@@ -416,7 +417,7 @@ def main(bl=False):
     if lost:
         print(f"輸出失敗：找不到原始影片 {lost}。硬碟是不是沒接上，或檔案搬走了？", flush=True)
         sys.exit(1)
-    vertical = (clips[0]["h"] or 0) > (clips[0]["w"] or 0)
+    vertical = FR.tall(clips, job)
     src_vertical, short = vertical, None
     if short_id:
         sj = ST._read(os.path.join(work, "shorts.json"), {})
@@ -427,7 +428,7 @@ def main(bl=False):
         vertical = not short.get("wide")
         job = {**job, "type": "short" if vertical else "long"}
     reel = short if short and short.get("reel") else None      # 一鍵精華短影音：畫面、音效、配樂、結尾都照 reel.py 排的，不用長片的字卡和素材
-    kind = job.get("type") or ("short" if vertical else "long")
+    kind = FR.kind(job, clips) if not short_id else job["type"]
     cfg, brand, style = settings(job, kind)
     bname = job.get("brand")
     t0 = time.time()
@@ -472,15 +473,16 @@ def main(bl=False):
             studio["beauty"] = {}
 
     # 2) body at target resolution
-    src_short = min(clips[0]["w"], clips[0]["h"])
-    want, want_fps = ST.out_size(cfg, clips[0])
+    big = FR.main(clips, spans)                               # 用得最多的素材，不是第一段
+    src_short = min(big["w"], big["h"])
+    want, want_fps = ST.out_size(cfg, big)
     short_side = 1080 if preview else want
     W, H = (short_side, short_side * 16 // 9) if vertical else (short_side * 16 // 9, short_side)
     fps = 30 if preview else want_fps
     if reel and not preview:                                  # 在編輯器改過的畫面，這時候才拍
         import reel_edit
         reel = short = reel_edit.ready(work, reel, short_side / 1080, lambda m: print("  " + m, flush=True))
-    bfps = min(clips[0]["fps"] or fps, fps)                  # 原片格數比成品多時，一開始就切成成品的格數，不用白算一倍
+    bfps = min(big["fps"] or fps, fps)                  # 原片格數比成品多時，一開始就切成成品的格數，不用白算一倍
     long_ = sum(e - s for _, s, e in spans)
     free = shutil.disk_usage(proj).free / 1e9
     if free < 1 + long_ / 60 * (W * H / 2e6) * .25:
@@ -490,7 +492,7 @@ def main(bl=False):
     # 下面算時間都用 bfps：                      # 主體是原片的格數（roughcut.render）；成品可以不一樣，例如 60 格的原片輸出 30 格，算時間一定要用這個
     print(f"[1/2] 輸出主體影片 {W}x{H}，一秒 {fps} 格…", flush=True)
     print("  " + R.hw_note(), flush=True)
-    small = [t for t in ((f"{src_short}p 放大的" if src_short < short_side * .7 else ""), (f"一秒 {clips[0]['fps']:.0f} 格，畫面會補成 {fps} 格，動作不會變得更順" if clips[0]["fps"] < fps * .9 else "")) if t]
+    small = [t for t in ((f"{src_short}p 放大的" if src_short < short_side * .7 else ""), (f"一秒 {big['fps']:.0f} 格，畫面會補成 {fps} 格，動作不會變得更順" if big["fps"] < fps * .9 else "")) if t]
     if small:
         print("  原片是 " + "，".join(small), flush=True)
     reframe = bool(short) and vertical and not src_vertical
@@ -499,7 +501,7 @@ def main(bl=False):
     post = None
     if beauty.active(studio["beauty"]):
         print("  美顏：" + "、".join(f"{v[0]} {studio['beauty'][k]}" for k, v in beauty.KEYS.items() if studio["beauty"][k]), flush=True)
-        post = lambda frames, sizes, fps_, enc, hw: beauty.render(spans, frames, sizes, fps_, clips, work, studio["beauty"], enc, hw, lambda m: print(m, flush=True), lambda f: pro("face", f, "切片段和美顏"))  # noqa: E731
+        post = lambda frames, sizes, fps_, enc, hw, src=None: beauty.render(spans, frames, sizes, fps_, clips, work, studio["beauty"], enc, hw, lambda m: print(m, flush=True), lambda f: pro("face", f, "切片段和美顏"), src)  # noqa: E731
     old = os.path.join(work, "_body_short.mp4" if short else "_body.mp4")
     if os.path.exists(old):                                   # 舊版接好的大檔，現在用不到
         try:
@@ -510,6 +512,7 @@ def main(bl=False):
     if not short and not reel:
         import teaser
         tz = teaser.ready(sys.argv[1], W, H, bfps, R.venc_for(18, body_h, bfps, True), lambda x: print(x, flush=True), *((bili.zh, bili.FAMILY) if bl else ()))
+    R.build_proxy(clips, work, stale_only=True)               # 橫直混拍的舊專案：臉的位置要用新的工作檔找
     vlist, body, segs = R.render(spans, clips, work, work, face=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18, fps=bfps, tick=lambda f: pro("cut", f, "切片段"), split=True)
 
     # 3) brand package
@@ -566,7 +569,7 @@ def main(bl=False):
             xs = RL_.framing(spans, reel["gfx"], reel.get("clips") or [], RL_.track(work, clips, spans), 20 if reel.get("cut") else 0)[0]
         else:
             xs = ST.face_x(work, clips, spans) if short.get("frame") != "blur" else []
-        fc.append(ST.reframe_filter(short, spans, xs, W, H, clips[0]["w"] / clips[0]["h"], fps).replace("[IN]", f"[{b}:v]settb=1/90000,setpts=N/{bfps}/TB,").replace("[OUT]", "[rfout]"))
+        fc.append(ST.reframe_filter(short, spans, xs, W, H, 16 / 9, fps).replace("[IN]", f"[{b}:v]settb=1/90000,setpts=N/{bfps}/TB,").replace("[OUT]", "[rfout]"))
         chain = "[rfout]null"
         layers = [(*l_[:6], None, {k: v for k, v in l_[7].items() if k not in ("x", "y", "w")}) for l_ in layers]   # 橫式的位置不適合直式 → 用直式預設
     else:

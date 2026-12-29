@@ -210,8 +210,8 @@ def delete(i):
 
 # ------------------------------------------------------------------ 動畫（HyperFrames）
 def vertical():
-    c = ST._read(os.path.join(CTX["work"], "clips.json"), [{}])[0]
-    return (c.get("h") or 0) > (c.get("w") or 0)
+    import frame
+    return frame.tall(ST._read(os.path.join(CTX["work"], "clips.json"), [{}]), work=CTX["work"])
 
 
 def hf_make(kind, p, sec):

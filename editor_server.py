@@ -21,6 +21,7 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
 import appwin  # noqa: E402
+import frame as FR  # noqa: E402
 import roughcut as R  # noqa: E402
 import learn  # noqa: E402
 import brand_id as BI  # noqa: E402
@@ -443,11 +444,11 @@ def kill_tree(p):
 
 
 def movie_kind():
-    return job.get("type") or ("short" if (clips[0].get("h") or 0) > (clips[0].get("w") or 0) else "long")
+    return FR.kind(job, clips)
 
 
 def is_tall():
-    return (clips[0].get("h") or 0) > (clips[0].get("w") or 0)
+    return FR.tall(clips, job)
 
 
 def fixed_state():
@@ -528,7 +529,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -563,7 +564,7 @@ def run_studio(what):
             SJOB.update(msg=f"找到 {len(r['items'])} 段精華" + ("" if r["ai"] else "（沒有登入 Claude，只用規則評分）"))
         elif what == "precheck":
             r = ST.precheck(ctx, ASSET_ROOT)
-            w_, h_ = clips[0].get("w") or 16, clips[0].get("h") or 9
+            w_, h_ = FR.size(is_tall(), 1080)
             T_ = FX.tops(job.get("brand"), WORK, movie_kind(), w_ / h_)
             hit = [p for p in ST0._read(os.path.join(WORK, "placements.json"), []) if p.get("source") != "removed" and p.get("c") is not None and FX.clear(T_, p) is not None]
             if w_ < h_:
@@ -770,7 +771,7 @@ def strip_state():
                 step = max(2.0, total / 1500)
                 n, cols = int(total / step) + 1, 40
                 rows = -(-n // cols)
-                vert = (clips[0].get("h") or 0) > (clips[0].get("w") or 0)
+                vert = FR.tall(clips, job)
                 tw, th = (30, 54) if vert else (96, 54)
                 tmp = fp + ".tmp.jpg"
                 r = subprocess.run([FF, "-v", "error", "-y", "-skip_frame", "nokey" if total > 3600 else "default", "-i", os.path.join(WORK, "proxy.mp4"), "-an", "-frames:v", "1",
@@ -1050,7 +1051,7 @@ class H(http.server.BaseHTTPRequestHandler):
             phrases, _ins = current_state()
             ph2 = json.loads(json.dumps(phrases))              # 比 deepcopy 快好幾倍
             PR.apply_to_phrases(ph2, WORK)
-            kind = job.get("type") or ("short" if (clips[0].get("h") or 0) > (clips[0].get("w") or 0) else "long")
+            kind = FR.kind(job, clips)
             st = SB.style_for(kind)
             edl = json.load(open(EDL, encoding="utf-8")) if os.path.exists(EDL) else {}
             sp = R.final_spans(phrases, clips, WORK, {**edl, "nocut": NOCUT()})

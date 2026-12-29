@@ -203,7 +203,7 @@ def make(job_path, say="", layout=None, n=3, prog=lambda f, m: None, alive=lambd
     CV.need_libs(prog)
     st = CV.load_state(proj)
     clips = ST._read(os.path.join(work, "clips.json"), [])
-    layout = layout if layout in CV.SIZES else st.get("layout") or ("short" if (clips[0].get("h") or 0) > (clips[0].get("w") or 0) else "long")
+    layout = layout if layout in CV.SIZES else st.get("layout") or __import__("frame").kind(ST._read(job_path, {}), clips)
     if not st.get("frames"):
         prog(.05, "找表情最好的畫面…")
         st["frames"] = CV.pick_frames(proj, CV.AS.sentences(proj), lambda m: None, lambda f, m: prog(f * .3, m), ai=False)      # Claude 等一下自己會看圖挑，不用先問一次

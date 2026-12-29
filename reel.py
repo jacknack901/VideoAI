@@ -633,7 +633,8 @@ def track(work, clips, parts, say=lambda m: None):
     for i, x in enumerate(out):                                  # 找不到臉的沿用前一段的位置
         out[i] = x or [[0, last]]
         last = out[i][-1][1]
-    return out
+    import frame
+    return [[[0, .5]] if frame.odd(clips[c], False) else x for (c, _, _), x in zip(parts, out)]      # 直的素材在橫式畫面的正中間
 
 
 def framing(parts, gs, cl, xs, near=0):

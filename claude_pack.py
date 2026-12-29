@@ -955,7 +955,8 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
         ST._write(os.path.join(_dir(work), "why.json"), {"sig": sg, "cut": {**(wy.get("cut") or {}), **{str(o["id"]): o["f"][1][:16] for o in ops if o["op"] == "-" and o["f"][1]}}, "doubt": {**(wy.get("doubt") or {}), **r["doubt"]}})
     first = lambda cov: min(cov)  # noqa: E731
     clips = ST._read(os.path.join(work, "clips.json"), [])
-    vert = (clips[0].get("h") or 0) > (clips[0].get("w") or 0)
+    import frame
+    vert = frame.tall(clips, work=work)
     web = ST._read(os.path.join(_dir(work), "web.json"), {}) if task == "ask" else {}
     found = _take_web(proj, work, ops, web, AS)                   # 找到圖的 N 變成放素材
     # 1) 剪輯：先救回、再刪除
