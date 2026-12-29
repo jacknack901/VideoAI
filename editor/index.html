@@ -2884,7 +2884,14 @@ function showPlan() {
 }
 let CL = null, clText = '', clOps = null, clBusy = '';
 const CLT = [['first', '新影片從這裡開始'], ['rough', '只剪口誤、重講、贅詞'], ['fix', '錯字、斷句'], ['card', '字卡、音效、B 畫面動畫'], ['short', '挑 3 到 5 段'], ['full', '以上全部']];
-async function loadClaude() { try { CL = await jget('/api/claude'); CL.taste = await post2('/api/taste', {}).then(r => r.all ? r : null).catch(() => null); if (CL.out && !clText) { clText = CL.out; clOps = await post2('/api/claude_parse', { text: clText }); } } catch (e) { CL = null; } renderClaude(true); if (!askPlan) showPlan(); }
+let clTry = 0;
+async function loadClaude() {
+  try {
+    const d = await jget('/api/claude'); if (!d || !d.st) throw 0; d.taste = await post2('/api/taste', {}).then(r => r.all ? r : null).catch(() => null); CL = d; clTry = 0;
+    if (CL.out && !clText) { clText = CL.out; clOps = await post2('/api/claude_parse', { text: clText }).catch(() => null); }
+  } catch (e) { if (clTry++ < 8) setTimeout(loadClaude, 1500); }                       // 剛打開時剪輯器還在準備：保留原本的，等一下再讀
+  renderClaude(true); if (!askPlan) showPlan();
+}
 let clPollT = null;
 function renderClaude(no) {
   const b = $('#clBox'); if (!b) return; if (!CL) { b.style.display = 'none'; if (!no) loadClaude(); return; }
