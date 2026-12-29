@@ -277,4 +277,4 @@ header h1 { font-size:13.5px; font-weight:600; }
 #tlmv { position:absolute; display:none; height:58px; z-index:7; pointer-events:none; border:2px solid var(--accent); background:#ffcc1a33; border-radius:5px; color:#fff; font-size:12px; padding:3px 6px; box-sizing:border-box; overflow:hidden; white-space:nowrap; } #tldrop.bgm { border-color:#d9d36c; background:#6d692288; }
 #tBin.on { color:var(--accent); } .tbs { width:1px; height:18px; background:var(--line2); margin:0 6px; flex:none; }
 /* 視窗小的時候開著素材欄：其他欄縮窄，不要擠到外面 */
-@media (max-width:1320px) { #app.dock { grid-template-columns:64px minmax(0,1.15fr) 4px 200px minmax(180px,1fr) 4px 250px; } #app.dock .transport { grid-template-columns:auto 1fr auto; padding:0 8px; } }
+@media (max-width:1400px) { #app.dock { grid-template-columns:64px minmax(0,1.15fr) 4px 200px minmax(180px,1fr) 4px 250px; } #app.dock .transport { grid-template-columns:auto 1fr auto; padding:0 8px; } }
