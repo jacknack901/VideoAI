@@ -690,6 +690,8 @@ def main(bl=False):
             except Exception:  # noqa: BLE001
                 pass
             ch = SB.apply_overrides(SB.chunks(ph2, job, (SB.style_for(kind) or {}).get("max_chars_per_line", 16), spans, None if reframe else SB.breaks(work)), work)
+            if reframe or short:                                # 英文字幕只放在主影片，短片的行不一樣
+                [x.pop("en", None) for x in ch]
             if reel:                                            # 靜音的鏡頭不放逐字稿，放 Claude 寫的字
                 q = RL.ranges(spans, reel.get("mute"))
                 ch = [x for x in ch if not any(a - .05 <= (x["o"] if x.get("o") is not None else out_time(spans, x["c"], x["s"]) or -1) < b - .05 for a, b in q)] + RL.texts(reel, spans)
@@ -699,6 +701,11 @@ def main(bl=False):
             os.makedirs(os.path.join(work, "_fonts"), exist_ok=True)
             sf = bili.FONT if bl else "MantouSans-Regular.ttf"
             shutil.copy(os.path.join(BASE, "fonts", sf), os.path.join(work, "_fonts", sf))
+            if any(x.get("en") for x in ch):
+                shutil.copy(os.path.join(BASE, "fonts", SB.EN_FONT[1]), os.path.join(work, "_fonts", SB.EN_FONT[1]))
+                lost = sum(1 for x in ch if not x.get("en") and not x.get("hide"))
+                if lost:
+                    print(f"  注意：有 {lost} 行沒有英文（中文改過），到「字幕 → 英文字幕」按「補上缺的」", flush=True)
             fc.append(f"[{last}]subtitles=_subs.ass:fontsdir=_fonts[vsub]")
             last = "vsub"
             print(f"  字幕：{n_sub} 行（{'簡體，思源黑體' if bl else '饅頭黑體'}，重點句黃色）", flush=True)

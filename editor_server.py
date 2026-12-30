@@ -375,6 +375,17 @@ SUBS = {"time": None}
 _sub_timer = [None]
 
 
+def en_look(SB, ch, kind):
+    """英文字幕的大小和位置，跟輸出一樣"""
+    if not any(x.get("en") for x in ch):
+        return {}
+    for x in ch:
+        if x.get("en"):
+            x["ek"] = SB.en_fit(x["en"], kind)
+    size, y, ey = SB.EN[kind]
+    return {"en": {"size": size / SB.LINE, "y": y, "ey": ey}}
+
+
 def refresh_subtitles_soon():
     if _sub_timer[0]:
         _sub_timer[0].cancel()
@@ -529,7 +540,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "longcut.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "longcut.py", "bilingual.py", "subtitles.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -692,6 +703,12 @@ def run_claude(jid, task, say, at=None):
             else:
                 E = fresh("edit_ai")
                 r = E.run(JOB, f"http://127.0.0.1:{port}/", E.JOBS["full"] + (f"\n剪輯師另外說（最重要）：{q['say'][:800]}" if q.get("say") else ""), sound_library(), None, msg, alive, refresh_subtitles_soon, name="照我的風格剪")
+            if alive():
+                CLJ.update(running=False, task=task, **(r or {}))
+            return
+        if task == "english":                                   # 字幕順一遍、配英文
+            r = fresh("bilingual").make(JOB, msg, alive, say == "missing")
+            refresh_subtitles_soon()
             if alive():
                 CLJ.update(running=False, task=task, **(r or {}))
             return
@@ -1079,7 +1096,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 x_["k"] = SB.fit(x_["text"], kind, st)
             self._json({"on": job.get("subtitles", True), "kind": kind, "lines": ch,
                         "style": {"size": st.get("font_size", 64) / SB.LINE, "x": (st.get("position") or {}).get("x"),
-                                  "y": (st.get("position") or {}).get("y")}})
+                                  "y": (st.get("position") or {}).get("y")}, **en_look(SB, ch, kind)})
+        elif path == "/api/en":                                  # 英文字幕
+            self._json(fresh("bilingual").state(JOB))
         elif path == "/api/marks":
             try:
                 automarks = fresh("automarks")
@@ -1724,6 +1743,13 @@ class H(http.server.BaseHTTPRequestHandler):
             ch = PR.quick(JOB)
             refresh_subtitles()
             return self._json({"ok": True, "changes": len(ch), "examples": [f"{a}→{b}" for a, b in ch[:12]]})
+        if path == "/api/en":                                    # 英文字幕：開關、自己改一行
+            B = fresh("bilingual")
+            if "on" in body:
+                B.show(JOB, body["on"])
+            if body.get("w0"):
+                B.set_line(JOB, str(body["w0"]), str(body.get("en") or ""))
+            return self._json({"ok": True})
         if path == "/api/subset":
             # set line-break / glue flags for several words at once (Enter / Backspace in the transcript) → exact lines
             sp = os.path.join(WORK, "subs.json")

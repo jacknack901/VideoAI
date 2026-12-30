@@ -7,7 +7,7 @@ let HM = LS.get('hm', ''), HD = { t: 0 }, sideNow = LS.get('side', 'cl'), sideBa
     <div class="askbar"><textarea id="askIn" rows="3" placeholder="想怎麼改，直接打字。說「這裡」就是播放頭停著的地方"></textarea><button class="primary" id="askGo">送出</button></div><div id="spd"></div></div>`;
   S.innerHTML = '<div id="sideT" role="tablist"><button role="tab" data-s="cl">Claude</button><button role="tab" data-s="set">內容設定</button></div>'; S.append(cl, st);
   cl.querySelector('.scl').append($('#clRes')); $('#proj').querySelector('h4').remove();
-  for (const id of ['tzPane', 'setPane']) { const p = document.createElement('div'); p.id = id; p.className = 'pane'; p.style.display = 'none'; $('#studioPane').after(p); }
+  for (const id of ['tzPane', 'enPane', 'setPane']) { const p = document.createElement('div'); p.id = id; p.className = 'pane'; p.style.display = 'none'; $('#studioPane').after(p); }
   $('#clMenu').remove();
 }
 function sideTab(k, keep) { sideNow = k; if (!keep) { LS.set('side', k); sideBack = null; } $('#sideCl').style.display = k === 'cl' ? 'flex' : 'none'; $('#sideSet').style.display = k === 'set' ? 'block' : 'none'; document.querySelectorAll('#sideT button').forEach(b => b.classList.toggle('on', b.dataset.s === k)); if (k === 'cl') $('#sideCl .scl').scrollTop = 1e6; }
@@ -88,6 +88,23 @@ $('#tzPane').addEventListener('click', async e => {
   dirty = false; sessionStorage.setItem('va_msg', i === 'off' ? '預告拿掉了' : '換好了'); location.reload();
 });
 
+// ---------- 英文字幕：放在中文下面。Claude 照意思重新斷行，一行配一句 ----------
+let EN_ = null;
+window.enDraw = async function () {
+  EN_ = await jget('/api/en').catch(() => null); const b = $('#enPane'); if (!EN_) return b.innerHTML = '<p class="phint">請先按「立即更新剪輯器」。</p>'; const lost = EN_.n - EN_.done, has = EN_.done > 0;
+  b.innerHTML = `<p class="phint">Claude 把整支的話照意思重新斷行，每一行配一句英文，放在中文字幕下面。中文的字不會改。</p>
+    <div class="cr"><button class="primary" id="enGo">${has ? '重新順一遍' : '順字幕、配英文'}</button>${has && lost ? `<button id="enMiss">補上缺的 ${lost} 行</button>` : ''}${has ? `<label class="chk"><input type="checkbox" id="enOn" ${EN_.on ? 'checked' : ''}> 顯示英文</label>` : ''}</div>
+    ${has ? `<p class="phint">點一行會跳過去，英文可以直接改。中文改過的那一行，英文會先拿掉，按「補上缺的」重翻。</p><div class="enl">${EN_.lines.map((l, i) => `<div data-en="${i}"><span>${esc2(l.text)}</span><input value="${esc2(l.en || '').replace(/"/g, '&quot;')}" placeholder="沒有英文" spellcheck="false"></div>`).join('')}</div>` : ''}`;
+};
+$('#enPane').addEventListener('click', async e => {
+  if (e.target.closest('#enGo')) return EN_.done && !confirm('會重新斷行、重新翻譯，你自己改過的英文會換掉。不滿意可以在右邊按「還原上次修改」。要開始嗎？') ? 0 : runClaude('english'); if (e.target.closest('#enMiss')) return runClaude('english', 'missing');
+  const r = e.target.closest('[data-en]'); if (r) { const l = EN_.lines[+r.dataset.en]; v.pause(); seekRaw(offsets[l.c] + l.s + .03); }
+});
+$('#enPane').addEventListener('change', async e => {
+  if (e.target.id === 'enOn') { await post2('/api/en', { on: e.target.checked }); await loadSubs(); return toast(e.target.checked ? '會顯示英文，輸出也有' : '不顯示英文'); }
+  const r = e.target.closest('[data-en]'); if (!r) return; const l = EN_.lines[+r.dataset.en]; l.en = e.target.value.trim(); await post2('/api/en', { w0: l.w0, en: l.en }); await loadSubs(); toast('改好了');
+});
+
 // 配樂分頁：少用的幾塊先收起來，點標題打開
 const FOLD = LS.get('fold', {}), foldKey = e => e.id || 'one';
 const foldAll = () => document.querySelectorAll('#studioPane .stsec[data-sec=music]:not(#mxBox)').forEach(e => { e.classList.add('fold'); const k = foldKey(e); e.classList.toggle('open', FOLD[k] ?? (k === 'one' && !!(ST && ST.set.bgm && !(ST.set.bgm_segs || []).length))); });
@@ -96,8 +113,8 @@ $('#studioPane').addEventListener('click', e => { const h = e.target.closest('.f
 
 // ---------- 分頁 ----------
 const _openTabL = openTab; openTab = function (t) {
-  if (t === 'ai' && CL && CL.st && !CL.st.ok) sideTab('cl'); _openTabL(t); const own = t === 'teaser' || t === 'set'; $('#tzPane').style.display = t === 'teaser' ? 'block' : 'none'; $('#setPane').style.display = t === 'set' ? 'block' : 'none';
-  if (own) TAB = t; if (t === 'teaser') tzDraw(); if (t === 'ai') { homeDraw(); if (hmNow() === 'style') renderClaude(true); homeLoad(); } if (t === 'set') { if (!CL) loadClaude(); }
+  if (t === 'ai' && CL && CL.st && !CL.st.ok) sideTab('cl'); _openTabL(t); const own = t === 'teaser' || t === 'set' || t === 'en'; $('#enPane').style.display = t === 'en' ? 'block' : 'none'; $('#tzPane').style.display = t === 'teaser' ? 'block' : 'none'; $('#setPane').style.display = t === 'set' ? 'block' : 'none';
+  if (own) TAB = t; if (t === 'teaser') tzDraw(); if (t === 'en') enDraw(); if (t === 'ai') { homeDraw(); if (hmNow() === 'style') renderClaude(true); homeLoad(); } if (t === 'set') { if (!CL) loadClaude(); }
   try { sessionStorage.setItem('va_key', subKey()); } catch (e) { }
 };
 const _renderTextPaneL = renderTextPane; renderTextPane = async function () {

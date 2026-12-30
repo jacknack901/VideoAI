@@ -157,6 +157,15 @@ TAIL_BAD = ("這麼", "那麼", "多麼", "有點", "有一點", "一點點的",
 HEAD_GOOD = ("但", "不過", "雖然", "因為", "所以", "然後", "而且", "如果", "就是", "那", "其實", "像", "或者", "沒有", "真的", "是真的", "我", "你", "他", "它", "她", "這", "每", "想不到", "尤其", "可以", "換算", "大約", "台幣", "折")
 
 
+def whole(txt, ks):
+    """想斷在這些字前面 → 拿掉會把詞切成兩半的（除｜非）"""
+    _jieba()
+    e, at = _word_edges(txt), [0]
+    for t in txt:
+        at.append(at[-1] + len(t))
+    return [k for k in ks if e is None or at[k] in e]
+
+
 def _tags(text):
     """→ (每個位置結束的詞的詞性, 每個位置開始的詞的詞性)"""
     if not _JB["mod"]:
@@ -199,6 +208,11 @@ def _short_cost(ca, cb, ta, tb, gap):
     if ca.endswith("的") and gap > .15:                              # 「…上市的」說完有停一下，是正常的句尾
         c -= 6
     return c
+
+
+def _len(t):
+    """幾個字寬：英文字母和數字比較窄，不能一個算一個字，不然 Golf Simulator 會被拆成兩行"""
+    return sum(1 if ord(x) > 255 else .3 if x == " " else .58 for x in _clean(t))
 
 
 def _clean(t):
@@ -300,7 +314,7 @@ def _segment_new(ws, max_chars, target, glue=frozenset()):
     """best line breaks by dynamic programming: lines near `target` chars, never over `max_chars`,
     breaking at punctuation / pauses / before 然後·所以… / after 啦·喔…, never inside a number or after 的."""
     txt = [w.get("t2", w["t"]) for w in ws]
-    ln = [len(_clean(t)) for t in txt]
+    ln = [_len(t) for t in txt]
     n = len(ws)
     edges = _word_edges(txt)
     cum, acc = [], 0
@@ -309,13 +323,13 @@ def _segment_new(ws, max_chars, target, glue=frozenset()):
         cum.append(acc)
 
     tight = max_chars <= 12
-    ta, tb = _tags("".join(txt)) if tight else ({}, {})
+    ta, tb = _tags("".join(txt))
 
     def brk_cost(i):           # cost of breaking AFTER word i
         if i == n - 1:
             return 0.0
         a, b = txt[i] + (ws[i].get("_punct") or ""), txt[i + 1]
-        ca, cb = _clean(a), _clean(b)
+        ca, cb = _clean(a).strip(), _clean(b).strip()
         gap = ws[i + 1]["s"] - ws[i]["e"]
         c = 6.0
         if ws[i].get("_end"):
@@ -341,9 +355,8 @@ def _segment_new(ws, max_chars, target, glue=frozenset()):
         if ca[-1:].isdigit() and (cb[:1].isdigit() or cb[:1] in "萬千百元塊日年月號名"):
             c += 30                     # 36 | 500元 → keep numbers together
         if ca[-1:].isascii() and ca[-1:].isalpha() and cb[:1].isascii() and cb[:1].isalnum():
-            c += 15
-        if tight:
-            c += _short_cost(ca, cb, ta.get(cum[i], ""), tb.get(cum[i], ""), gap)
+            c += 40                     # Golf | Simulator
+        c += _short_cost(ca, cb, ta.get(cum[i], ""), tb.get(cum[i], ""), gap) * (1 if tight else .8)
         return c
     bc = [brk_cost(i) for i in range(n)]
     INF = 1e18
@@ -398,7 +411,9 @@ def chunks(phrases, job, max_chars=16, spans=None, manual=None):
         for ln in _segment(fl, max_chars, target, glue):
             text = "".join(w.get("t2", w["t"]) for w in ln)
             text = re.sub(r"(?<=\d)[,，](?=\d)", "\x00", text)          # 25,100 keeps its comma
-            text = re.sub(f"[{re.escape(PUNCT)}]+", " ", text).strip().replace("\x00", ",")
+            text = re.sub(r"(?<=\d)\.(?=\d)", "\x01", text)           # 5.5 衛
+            text = re.sub(r"(?<=[A-Za-z])['’](?=[A-Za-z])", "\x02", text)      # Let's
+            text = re.sub(f"[{re.escape(PUNCT)}]+", " ", text).strip().replace("\x00", ",").replace("\x01", ".").replace("\x02", "'")
             text = re.sub(r"\s{2,}", " ", text)
             if not text:
                 continue
@@ -442,7 +457,7 @@ def card_hides(work):
     return [m["hide_sub"] for m in [x for x in ms if x.get("kind") == "text"] + pl if isinstance(m.get("hide_sub"), dict)]
 
 
-def apply_overrides(ch, work):
+def apply_overrides(ch, work, all_en=False):
     hides = card_hides(work)
     for x in ch:
         for h in hides:
@@ -457,7 +472,31 @@ def apply_overrides(ch, work):
         if o.get("text"):
             x["text"] = o["text"]
         x["hide"] = bool(o.get("hide")) or bool(x.get("card"))
+    if ov.get("_en_on") or all_en:                       # 英文字幕：中文改過、對不上的那行先不放，免得中英文講的不一樣
+        en, zh = ov.get("_en") or {}, {}
+        for e in en.values():
+            zh.setdefault(e["zh"], e["en"])
+        for x in ch:
+            e = en.get(x.get("w0")) or {}
+            x["en"] = e["en"] if e and e["zh"] == x["text"] else zh.get(x["text"], "")
     return ch
+
+
+EN = {"long": (50, 962, 1020), "short": (46, 1185, 1256)}        # 英文的字級、有英文時中文的高度、英文的高度
+EN_FONT = ("Noto Sans CJK TC Black", "NotoSansTC-Black.otf")
+
+
+def en_fit(text, kind):
+    """英文一行放得下就好，太長縮小，最小到七成"""
+    if "e" not in _FT:
+        try:
+            from PIL import ImageFont
+            _FT["e"] = ImageFont.truetype(os.path.join(BASE, "fonts", EN_FONT[1]), 100)
+        except Exception:  # noqa: BLE001
+            _FT["e"] = None
+    w = _FT["e"].getlength(text) / 100 if _FT["e"] else len(text) * .58
+    import safe
+    return round(max(.6, min(1.0, (1080 * safe.CW if kind == "short" else 1920 * .92) / max(1, w * EN[kind][0] / LINE))), 3)
 
 
 def _col(hexc, alpha=0):
@@ -514,6 +553,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if nxt - ev[i][1] < 0.35:
             ev[i][1] = nxt
         ev[i][1] = min(ev[i][1], nxt)
+    two = any(it.get("en") for _, _, it in ev)            # 有英文：中文往上一點，整支同一個高度，不會跳
+    es, ty, ey = EN["short" if kind == "short" else "long"]
+    if two:
+        y = ty
+        hdr = hdr.replace("\n[Events]", f"Style: En,{EN_FONT[0]},{es},{white},{white},{black},{black},0,0,0,0,100,100,0,0,1,{ol * .75:.1f},{sh * .5:.1f},2,40,40,40,1\n\n[Events]")
     lines = [hdr]
     for a, b, it in ev:
         if b - a < 0.1:
@@ -526,5 +570,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if hl and hl in txt and not conv:                     # 一行裡只有幾個字是重點色（精華短影音自己寫的字幕）
             txt = txt.replace(hl, f"{{\\1c{yellow}&}}{hl}{{\\1c{white}&}}", 1)
         lines.append(f"Dialogue: 0,{ts(a)},{ts(b)},{'Key' if it['key'] else 'Sub'},,0,0,0,,{{\\an5\\pos({x},{y}){big}}}{txt}\n")
+        if it.get("en"):
+            q = en_fit(it["en"], "short" if kind == "short" else "long")
+            lines.append(f"Dialogue: 0,{ts(a)},{ts(b)},En,,0,0,0,,{{\\an5\\pos({x},{ey})" + (f"\\fs{es * q:.1f}" if q < 1 else "") + "}" + it["en"].replace("{", "(").replace("}", ")") + "\n")
     open(path, "w", encoding="utf-8-sig").writelines(lines)
     return len(ev)

@@ -1022,7 +1022,9 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
     if "=" in can and task != "ask":
         corr["ai"], corr["ai_time"] = {}, time.strftime("%Y-%m-%d %H:%M:%S")
     PR.save_corr(work, corr)
-    br = [f"{o['id']}:{k}" for o in ops if o["op"] == "/" for k in o["ws"]]
+    import subtitles as SB_
+    now_, tx_ = PR.merged(corr), {p["id"]: p for p in ST._read(os.path.join(work, "phrases.json"), [])}
+    br = [f"{o['id']}:{k}" for o in ops if o["op"] == "/" for k in (SB_.whole([now_.get(str(o["id"]), {}).get(str(n), w["t"]) for n, w in enumerate(tx_[o["id"]]["words"])], o["ws"]) if o["id"] in tx_ else o["ws"])]
     if br:
         ov = ST._read(os.path.join(work, "subs.json"), {})
         ov["_breaks"] = sorted(set(ov.get("_breaks", [])) | set(br))

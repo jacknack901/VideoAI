@@ -4,7 +4,7 @@ Object.assign(IC, { ai: '<path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><p
 const GROUPS = [
   { id: 'ai', n: '開始', t: [['ai', '開始']] },
   { id: 'cut', n: '剪接', t: [['review', '檢查剪接'], ['caps:cut', '用文字剪'], ['teaser', '開頭預告']] },
-  { id: 'caps', n: '字幕', t: [['caps:text', '字幕']] },
+  { id: 'caps', n: '字幕', t: [['caps:text', '字幕'], ['en', '英文字幕']] },
   { id: 'assets', n: '素材', t: [['assets:mine', '我的素材'], ['assets:anime', '動畫片段'], ['assets:ai', 'AI 產生']] },
   { id: 'text', n: '字卡', t: [['text', '字卡'], ['anim', '動畫']] },
   { id: 'music', n: '聲音', t: [['music', '配樂'], ['sfx', '音效'], ['voice', '配音']] },
