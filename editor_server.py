@@ -1977,6 +1977,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._json({"styles": S.load()})
         if path == "/api/listen":                               # 重新聽某一段（Claude 用的耳朵，不改任何東西）
             E = fresh("ears")
+            if body.get("cut"):                                 # 聽剪好的（成品秒數），確認有沒有剪到字
+                c_ = fresh("studio").context(JOB)
+                return self._json(E.cut_audio(WORK, c_["spans"], json.load(open(EDL, encoding="utf-8")).get("mute"), float(body["s"]), float(body["e"])))
             return self._json(E.listen(WORK, int(body["clip"]) - 1, float(body["s"]), float(body["e"]), str(body.get("names") or "")))
         if path == "/api/taste":                                # Claude 記得的喜好：看、改
             T, b = fresh("taste"), json.load(open(JOB, encoding="utf-8")).get("brand")

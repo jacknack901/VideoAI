@@ -244,6 +244,7 @@ PLAN = """你要把下面全部的原始素材剪成一支長片。你已經看�
 - 開頭 15～30 秒先放最吸引人的畫面當預告，配大字，然後主持人打招呼、講主題。
 - 每換一個地方是一章：先放幾秒實景和章節標題，再開始講。
 - 講話的鏡頭要完整：從一句話開頭剪到一句話結尾，s 和 e 用逐字稿的時間，中間講錯的地方切成兩個鏡頭跳過去。
+- 說錯、重複的一定要剪乾淨：同一句講兩次只留完整的那次；同一個詞連講兩次（「第三個廚房。第三個廚房是…」「那個門，那個門的話」）剪掉一個；講到一半改口的，改口前的剪掉；講到一半沒講完的不要。每一章結尾的「我們進去看吧」不要每次都留。剪完前後要接得通順。
 - 講話超過 12 秒就要蓋上對得上的畫面（講到什麼就給看什麼），每段 3～6 秒，主持人的臉也要常常出現，不要整段都蓋住。
 - 沒講話的實景每個 3～6 秒，連續不超過 25 秒。
 - 同一秒的原片整支只能出現一次，shots 和 over 之間也不可以重複。
@@ -253,6 +254,45 @@ PLAN = """你要把下面全部的原始素材剪成一支長片。你已經看�
 
 {format}
 """
+
+
+def missed(work, phrases, clips, say):
+    """有人聲、逐字稿卻沒有字的地方重聽一次。這種地方常常是說錯重講，或漏掉的內容 → 給 Claude 看的文字"""
+    import ears
+    W, no, out = {}, set(upright(clips)), []
+    for p in phrases:
+        for w in p["words"]:
+            W.setdefault(w["c"], []).append((w["s"], w["e"]))
+    for c, L in W.items():
+        L.sort()
+        if c in no or len(L) < 25:                               # 沒講幾個字的多半是雜音
+            continue
+        G = [(max(a[0], a[1] - .3) if a[1] - a[0] < 1.5 else a[0] + .3, b[0]) for a, b in zip(L, L[1:]) if b[0] - a[0] > 1.8]
+        for s, e in [g for g in G if g[1] - g[0] > 1.4][:6]:
+            if len(out) >= 24:
+                return "\n".join(out)
+            try:
+                say("重聽逐字稿漏掉的地方…")
+                r = ears.listen(work, c, s - 2, min(e, s + 40) + 2)
+                if sum(max(0, min(b, e) - max(a, s)) for a, b in r["voice"]) > .9:
+                    out.append(f"第 {c + 1} 支 {s:.1f}～{e:.1f} 秒重聽：\n{ears.say(r)}")
+            except Exception as x:  # noqa: BLE001                重聽失敗就用原本的逐字稿
+                print("重聽略過：", repr(x), flush=True)
+                return "\n".join(out)
+    return "\n".join(out)
+
+
+def spoken(P, phrases, fixes):
+    """成品照順序講的話：一行一個鏡頭"""
+    out = []
+    for n, x in enumerate(P["shots"], 1):
+        if x.get("mute"):
+            continue
+        c, L = int(x["clip"]) - 1, []
+        for p in phrases:
+            L += [(w["s"], fixes.get(str(p["id"]), {}).get(str(i), w["t"])) for i, w in enumerate(p["words"]) if w["c"] == c and x["s"] <= (w["s"] + w["e"]) / 2 < x["e"]]
+        out.append(f"{n}（第 {c + 1} 支）" + "".join(t for _, t in sorted(L)))
+    return "\n".join(out)
 
 
 def shots_len(P):
@@ -540,6 +580,7 @@ def run(job_path, sounds=(), root="", ask="", say=lambda m: None, alive=lambda: 
         except Exception:  # noqa: BLE001
             pass
     ph = ST._read(os.path.join(work, "phrases.json"), [])
+    lost = missed(work, ph, clips, say)
     songs = music.index(sounds, root, say) if sounds else []
     usable = sum(c["duration"] for i, c in enumerate(clips) if i not in upright(clips))
     lo, hi = min(LO, max(60, usable * .5)), HI
@@ -549,6 +590,7 @@ def run(job_path, sounds=(), root="", ask="", say=lambda m: None, alive=lambda: 
             + ("\n附圖：" + "、".join(f"{a} 是「{b}」" for a, b in named) + "\n" if named else "")
             + "\n# 每一支素材\n" + "\n".join(f"{i}（{clips[i - 1]['duration']:.1f} 秒）{v['what']}｜可用 {'、'.join(f'{a}～{b}' for a, b in v['good']) or '沒有'}" + (f"｜不要用：{v['bad']}" if v["bad"] else "") for i, v in sorted(up.items()))
             + "\n\n# 逐字稿（原片秒數）\n" + script(ph, PR.merged(PR.load_corr(work)), clips)
+            + ("\n\n# 逐字稿漏字的地方，重聽的結果（重講、說錯的要剪掉；內容重要的可以留，字用 fix 補不了就避開）\n" + lost if lost else "")
             + ("\n\n# 歌單\n" + "\n".join(f"{i + 1} {music.title(x['p'])[:30]}｜{music.feel(x)}" for i, x in enumerate(songs)) if songs else "")
             + styles.edit_text(job_path, False, True) + taste.text(job.get("brand")) + learn.text(job.get("brand")))
     files = [f for f, _ in S][:11] + [a for a, _ in named]
@@ -575,7 +617,7 @@ def run(job_path, sounds=(), root="", ask="", say=lambda m: None, alive=lambda: 
         raise ValueError("Claude 排了三次還是不對，先不動你的影片：" + "、".join(bad[:3]))
     try:                                                         # 看一次成品
         say("Claude 正在看剪好的樣子…")
-        t, u = CC.see("這是你剪好的長片，每格是一個鏡頭（第幾個｜成品時間），「蓋上」是講話時蓋的畫面。\n看順序順不順、有沒有連續很像的畫面、畫面和內容對不對得上、有沒有穿幫。\n沒問題只回「好」。有問題就輸出改好的整份 JSON（同樣格式、同樣規則）。\n\n你的清單：\n```json\n" + json.dumps(P, ensure_ascii=False) + "\n```\n\n" + body, "長片：看成品", _result_sheet(P, clips, work, d), d, sysm)
+        t, u = CC.see("這是你剪好的長片，每格是一個鏡頭（第幾個｜成品時間），「蓋上」是講話時蓋的畫面。\n看順序順不順、有沒有連續很像的畫面、畫面和內容對不對得上、有沒有穿幫。\n再把下面成品裡講的話從頭唸一次：有沒有說錯、重複、講到一半、接不通的，有就剪掉。\n沒問題只回「好」。有問題就輸出改好的整份 JSON（同樣格式、同樣規則）。\n\n你的清單：\n```json\n" + json.dumps(P, ensure_ascii=False) + "\n```\n\n成品裡講的話（鏡頭編號）：\n" + spoken(P, ph, PR.merged(PR.load_corr(work))) + "\n\n" + body, "長片：看成品", _result_sheet(P, clips, work, d), d, sysm)
         add(u)
         if "```" in t:
             Q = _json(t, "{")
