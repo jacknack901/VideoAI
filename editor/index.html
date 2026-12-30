@@ -684,7 +684,7 @@
 <script>
 const $ = s => document.querySelector(s);
 const v = $('#v');
-let P = [], byId = {}, keep = {}, ins = {}, extra = [], cuts = [], splits = [], MUTES = [], ZOOMS = [], STYLED = false, order = [], words = [], offsets = [], rawTotal = 0;
+let EDLREV = null, P = [], byId = {}, keep = {}, ins = {}, extra = [], cuts = [], splits = [], MUTES = [], ZOOMS = [], STYLED = false, order = [], words = [], offsets = [], rawTotal = 0;
 let spans = [], cum = [], editLen = 0, cur = -1, mode = 'edit';
 let selA = null, selB = null, dirty = false, undo = [], redo = [], qHits = [], qIdx = -1;
 const WHY = { 'repeat': '重複', 'filler': '贅詞', 'retake-cue': '重來', 'stutter': '疊字', 'review': '審稿', 'editor': '手動', 'learned': '習慣' };
@@ -701,7 +701,7 @@ async function load() {
   $('#title').textContent = d.title || '剪輯器'; PROOF_T = d.proof && d.proof.ai_time; OUT = d.outputs || {};
   document.title = '剪輯器 - ' + (d.title || '');
   P = d.phrases; offsets = d.proxy.offsets; rawTotal = d.proxy.total;
-  MUTES = d.mute || []; ZOOMS = d.zoom || []; STYLED = !!d.styled; ins = d.insert_after || {}; extra = d.extra || []; cuts = d.cuts || []; splits = d.splits || [];
+  EDLREV = d.rev; MUTES = d.mute || []; ZOOMS = d.zoom || []; STYLED = !!d.styled; ins = d.insert_after || {}; extra = d.extra || []; cuts = d.cuts || []; splits = d.splits || [];
   if (d.nocut) $('#nocutTag').style.display = ''; $('#subOn').checked = d.subtitles !== false;
   P.forEach(p => { byId[p.id] = p; keep[p.id] = p.w.map(w => w[3]); });
   $('#sRaw').textContent = fmt(rawTotal);
@@ -1252,8 +1252,9 @@ async function save(render, quiet) {
   clearTimeout(saveTimer); subsSoon();
   await refreshSpans();
   let r;
-  try { r = await (await fetch('/api/save', { method: 'POST', body: JSON.stringify({ state: state(), insert_after: ins, extra, cuts, splits, render }) })).json(); }
+  try { r = await (await fetch('/api/save', { method: 'POST', body: JSON.stringify({ state: state(), insert_after: ins, extra, cuts, splits, render, rev: EDLREV }) })).json(); }
   catch (err) { $('#sDirty').textContent = '儲存失敗，剪輯器的黑色視窗是不是關掉了？'; $('#sDirty').style.color = 'var(--del)'; return; }
+  if (r.stale) { dirty = false; clearTimeout(saveTimer); try { sessionStorage.setItem('va_msg', '剪接剛才更新過，已經換成最新的。剛剛那一步請再做一次'); } catch (e) { } location.reload(); await new Promise(() => { }); }
   if (r.outputs) showOutputs(r.outputs);
   if (r.ok && quiet) { loadSubs(); dirty = false; paint(); $('#sDirty').textContent = '✓ 已自動儲存'; $('#sDirty').style.color = '#8fd18f'; return; }
   if (r.ok) { dirty = false; paint(); toast(String(render).startsWith('finish') ? '已儲存，開始輸出成品（原始解析度，需要一些時間）…' : render ? '已儲存，開始輸出粗剪…' : '已儲存'); }

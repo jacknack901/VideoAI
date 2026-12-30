@@ -3,6 +3,7 @@ usage: python editor_server.py <project>/job.json
 Builds a 540p working copy (first run only), then opens http://localhost:<port> in the browser.
 """
 import base64
+import hashlib
 import http.server
 import json
 import mimetypes
@@ -907,6 +908,11 @@ def SEQ():
     return {k: e[k] for k in ("seq", "seq_on", "mute", "zoom") if e.get(k)}
 
 
+def REV():
+    """現在鏡頭順序的代號：畫面打開以後，剪接被別的地方（Claude、還原、手動換檔）換掉就會不一樣"""
+    return hashlib.md5(json.dumps(SEQ().get("seq") or []).encode()).hexdigest()[:10]
+
+
 OKEYS = ("seq", "seq_on", "mute", "zoom", "insert_after", "extra", "cuts", "splits")
 
 
@@ -943,7 +949,7 @@ def set_order(b):
     keep_base(e)
     new["_saved_by"], new["_saved_at"] = "transcript editor", time.strftime("%Y-%m-%d %H:%M:%S")
     dump_json(new, EDL)
-    return {"ok": True, "old": old, "now": {k: new.get(k) for k in OKEYS}}
+    return {"ok": True, "old": old, "now": {k: new.get(k) for k in OKEYS}, "rev": REV()}
 
 
 def spans_for(state, insert_after, extra=None, cuts=None):
@@ -1000,7 +1006,7 @@ class H(http.server.BaseHTTPRequestHandler):
                           "available": None},
                 "title": job.get("title", ""), "nocut": NOCUT(), "subtitles": job.get("subtitles", True), "proxy": PROXY or {"offsets": EST_OFFSETS, "total": EST_TOTAL},
                 "proxy_ready": PROXY is not None, "outputs": output_state(), "spec": {**ST0.out_spec(), "sizes": ST0.SIZE_ZH, "fpss": ST0.FPS_ZH},
-                "insert_after": ins, **{k: (json.load(open(EDL, encoding="utf-8")).get(k, []) if os.path.exists(EDL) else []) for k in ("extra", "cuts", "splits", "mute", "zoom")}, "styled": bool(SEQ()),
+                "rev": REV(), "insert_after": ins, **{k: (json.load(open(EDL, encoding="utf-8")).get(k, []) if os.path.exists(EDL) else []) for k in ("extra", "cuts", "splits", "mute", "zoom")}, "styled": bool(SEQ()),
                 "phrases": [{"id": p["id"], "c": p["c"], "why": p.get("why", ""), "flag": p.get("flag", ""),
                              "auto": p.get("why", "") if p["status"] == "D" else "",
                              "w": [[round(w["s"], 2), round(w["e"], 2),
@@ -2206,6 +2212,8 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/api/spans":
             self._json({"spans": spans_for(body["state"], body.get("insert_after", {}), body.get("extra"), body.get("cuts"))})
+        elif path == "/api/save" and body.get("rev") and body["rev"] != REV():
+            return self._json({"error": "剪接剛才更新過，這個畫面是舊的", "stale": True}, 409)
         elif path == "/api/save":
             old = json.load(open(EDL, encoding="utf-8")) if os.path.exists(EDL) else {}
             if os.path.exists(EDL):

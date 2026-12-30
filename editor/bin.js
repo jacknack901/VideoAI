@@ -116,8 +116,8 @@ let mvBusy = false;
 async function clipMove(a, b, j) {                         // 第 a～b 段移到第 j 段前面
   if (mvBusy) return; mvBusy = true; const L = tlClips().map(k => [k.c, r3(k.s), r3(k.e)]), M_ = L.splice(a, b - a + 1), at = j > b ? j - M_.length : j; L.splice(at, 0, ...M_);
   try {
-    v.pause(); await save(false, true); const was = snap(), r = await post2('/api/order', { seq: L }); if (r.error) return toast(r.error);
-    const put = async o => { const x = await post2('/api/order', { back: o }); if (x.error) throw new Error(x.error); }, load = async (s, o) => { await put(o); restore(s); await refreshSpans(); paint(); await save(false, true); tlSig = ''; };
+    v.pause(); await save(false, true); const was = snap(), r = await post2('/api/order', { seq: L }); if (r.error) return toast(r.error); EDLREV = r.rev;
+    const put = async o => { const x = await post2('/api/order', { back: o }); if (x.error) throw new Error(x.error); EDLREV = x.rev; }, load = async (s, o) => { await put(o); restore(s); await refreshSpans(); paint(); await save(false, true); tlSig = ''; };
     window.RNG = null; ins = {}; extra = []; build(); await refreshSpans(); paint(); const now = snap(); await save(false, true); pushAction('調換片段順序', () => load(was, r.old), () => load(now, r.now));
     const k = M_[0], i = tlClips().findIndex(x => x.c === k[0] && x.s <= k[1] + .01 && x.e > k[1] + .01); if (i >= 0) { const q = tlClips()[i]; SEL = { kind: 'clip', c: q.c, t: k[1] + .02 }; renderInsp(); seekD(e2d(q.es, true) + .01); } tlSig = ''; toast('順序換好了，字幕、字卡、音效會跟著走。Ctrl+Z 復原');
   } finally { mvBusy = false; }
