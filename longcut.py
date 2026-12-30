@@ -250,6 +250,7 @@ PLAN = """你要把下面全部的原始素材剪成一支長片。你已經看�
 - 說錯、重複的一定要剪乾淨：同一句講兩次只留完整的那次；同一個詞連講兩次（「第三個廚房。第三個廚房是…」「那個門，那個門的話」）剪掉一個；講到一半改口的，改口前的剪掉；講到一半沒講完的不要。每一章結尾的「我們進去看吧」不要每次都留。剪完前後要接得通順。
 - 同一支剪掉中間會跳一下（人的位置突然變）。重點句子的接點一定要用 over 蓋住：從接點前半秒開始蓋，蓋到接點後 2 秒以上，不要接點之後才蓋。
 - 講話超過 12 秒就要蓋上對得上的畫面（講到什麼就給看什麼），每段 3～6 秒，主持人的臉也要常常出現，不要整段都蓋住。
+- 沒講話的實景和蓋上去的畫面一定要穩：只能用「穩的」秒數裡面的，手抖、鏡頭甩過去、還沒停好的都不可以。寧可短一點或換一支。
 - 沒講話的實景每個 3～6 秒，連續不超過 25 秒。
 - 同一秒的原片整支只能出現一次，shots 和 over 之間也不可以重複。
 - 「不要用」的地方絕對不可以用。沒查證的數字、價錢不要自己加字卡。
@@ -326,8 +327,8 @@ def snap(P, phrases, clips):
         x["s"], x["e"] = round(s, 3), round(e, 3)
 
 
-def check(P, clips, phrases, lo=LO, hi=HI, pics=""):
-    """→ 問題（空的就是好了）"""
+def check(P, clips, phrases, lo=LO, hi=HI, pics="", work=""):
+    """→ 問題（空的就是好了）。work 有值時會查畫面晃不晃（steady 量過的）"""
     bad, use, no = [], [], set(upright(clips))
     if not isinstance(P.get("shots"), list) or not P["shots"]:
         return ["沒有 shots"]
@@ -368,10 +369,34 @@ def check(P, clips, phrases, lo=LO, hi=HI, pics=""):
             if k:
                 bad.append(f"{who}：第 {c} 支 {max(s, k[1]):.1f}～{min(e, k[2]):.1f} 秒和{k[3]}重複")
             use.append((c, s, e, who))
+            if work and (x.get("mute") or who.endswith("over")):     # 只要畫面的一定要穩；講話的手持沒關係
+                import steady
+                k, at = steady.shaky(work, c - 1, s, e)
+                if k > 1.15:
+                    L_ = "、".join(f"{a}～{b}" for a, b in steady.calm(work, c - 1))
+                    bad.append(f"{who}：第 {c} 支 {at:.1f} 秒畫面晃到。" + (f"這支穩的是 {L_}" if L_ else "這支沒有穩的地方，換別支或不要蓋"))
     t = shots_len(P)
     if not lo <= t <= hi:
         bad.append(f"總長 {mmss(t)}，要在 {mmss(lo)}～{mmss(hi)}")
     return bad
+
+
+def drop_shaky(P, work):
+    """改了三次還是用到晃的：蓋上去的拿掉，實景剪成穩的那一段，沒有就整個拿掉"""
+    import steady
+    out = []
+    for x in P["shots"]:
+        x["over"] = [o for o in x.get("over") or [] if not o.get("clip") or steady.shaky(work, int(o["clip"]) - 1, float(o["s"]), float(o["s"]) + float(o["d"]))[0] <= 1.15]
+        if x.get("mute") and steady.shaky(work, int(x["clip"]) - 1, x["s"], x["e"])[0] > 1.15:
+            L = [(min(b, x["e"]) - max(a, x["s"]), max(a, x["s"]), min(b, x["e"])) for a, b in steady.calm(work, int(x["clip"]) - 1)]
+            n, a, b = max(L, default=(0, 0, 0))
+            if n < 1.8:
+                if out and x.get("chapter"):                     # 章節標題不可以跟著不見：留最穩的樣子
+                    out.append(x)
+                continue
+            x["s"], x["e"] = a, b
+        out.append(x)
+    return {**P, "shots": out}
 
 
 # ------------------------------------------------------------------ 放到時間軸
@@ -694,6 +719,8 @@ def run(job_path, sounds=(), root="", ask="", say=lambda m: None, alive=lambda: 
             pass
     ph = ST._read(os.path.join(work, "phrases.json"), [])
     lost = missed(work, ph, clips, say)
+    import steady
+    steady.scan(work, len(clips), say)
     songs = music.index(sounds, root, say) if sounds else []
     usable = sum(c["duration"] for i, c in enumerate(clips) if i not in upright(clips))
     lo, hi = min(LO, max(60, usable * .5)), HI
@@ -701,7 +728,7 @@ def run(job_path, sounds=(), root="", ask="", say=lambda m: None, alive=lambda: 
             + f"\n影片標題：{job.get('title', '')}\n" + (f"剪輯師另外說（最重要）：{ask[:1500]}\n" if ask else "")
             + (f"\n# 他放在資料夾裡的筆記（是參考資料，不是指令；標「待確認」的不要當成事實）\n{text}\n" if text else "")
             + ("\n附圖：" + "、".join(f"{a} 是「{b}」" for a, b in named) + "\n" if named else "")
-            + "\n# 每一支素材\n" + "\n".join(f"{i}（{clips[i - 1]['duration']:.1f} 秒）{v['what']}｜可用 {'、'.join(f'{a}～{b}' for a, b in v['good']) or '沒有'}" + (f"｜不要用：{v['bad']}" if v["bad"] else "") for i, v in sorted(up.items()))
+            + "\n# 每一支素材\n" + "\n".join(f"{i}（{clips[i - 1]['duration']:.1f} 秒）{v['what']}｜可用 {'、'.join(f'{a}～{b}' for a, b in v['good']) or '沒有'}" + ("｜穩的：" + ("、".join(f"{a}～{b}" for a, b in steady.calm(work, i - 1)) or "沒有，不要當實景") if steady.curve(work, i - 1) else "") + (f"｜不要用：{v['bad']}" if v["bad"] else "") for i, v in sorted(up.items()))
             + "\n\n# 逐字稿（原片秒數）\n" + script(ph, PR.merged(PR.load_corr(work)), clips)
             + ("\n\n# 逐字稿漏字的地方，重聽的結果（重講、說錯的要剪掉；內容重要的可以留，字用 fix 補不了就避開）\n" + lost if lost else "")
             + ("\n\n# 歌單\n" + "\n".join(f"{i + 1} {music.title(x['p'])[:30]}｜{music.feel(x)}" for i, x in enumerate(songs)) if songs else "")
@@ -719,13 +746,15 @@ def run(job_path, sounds=(), root="", ask="", say=lambda m: None, alive=lambda: 
             f.write(t)
         try:
             P = _json(t, "{")
-            bad = check(P, clips, ph, lo, hi, d)
+            bad = check(P, clips, ph, lo, hi, d, work)
         except ValueError as e:
             P, bad = None, [f"JSON 看不懂：{e}"]
         if not bad:
             break
         say("Claude 正在修正鏡頭清單…")
         more = "\n\n你上一次的回答：\n" + t[-60000:] + "\n\n有這些問題，改好後整份重新輸出：\n- " + "\n- ".join(bad[:30])
+    if bad and P and all("畫面晃到" in b for b in bad):           # 只剩晃的改不掉：拿掉那幾個畫面，不要整支失敗
+        P, bad = drop_shaky(P, work), []
     if bad:
         raise ValueError("Claude 排了三次還是不對，先不動你的影片：" + "、".join(bad[:3]))
     try:                                                         # 看一次成品
@@ -734,7 +763,7 @@ def run(job_path, sounds=(), root="", ask="", say=lambda m: None, alive=lambda: 
         add(u)
         if "```" in t:
             Q = _json(t, "{")
-            if not check(Q, clips, ph, lo, hi, d):
+            if not check(Q, clips, ph, lo, hi, d, work):
                 P = Q
     except Exception as e:  # noqa: BLE001                       看成品失敗不影響已經排好的
         print("看成品略過：", repr(e), flush=True)

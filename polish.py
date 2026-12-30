@@ -165,6 +165,41 @@ def recheck(job_path, say=lambda m: None, alive=lambda: True, step=24):
     return keep
 
 
+def shaky(job_path, say=lambda m: None):
+    """用到的實景和蓋上去的畫面，哪些會晃 → [(成品秒, 幾倍)]"""
+    import reel
+    import steady
+    ctx = ST.context(job_path)
+    work, edl, out, at = ctx["work"], ST._read(os.path.join(ctx["work"], "edl_final.json"), {}), [], 0.0
+    if not edl.get("seq"):
+        return []
+    steady.scan(work, len(ctx["clips"]), say)
+    for c, s, e in ctx["spans"]:
+        if reel.ranges([[c, s, e]], edl.get("mute")):
+            k, t = steady.shaky(work, c, s, e)
+            if k > 1.15:
+                out.append((at + t - s, k))
+        at += e - s
+    A = ST._read(os.path.join(work, "assets.json"), {})
+    for p in ST._read(os.path.join(work, "placements.json"), []):
+        a, o = A.get(p.get("key")) or {}, ST.mark_time(ctx["spans"], p["c"], p["t"]) if p.get("mode") == "full" and p.get("c") is not None else None
+        if o is None or a.get("type") != "video" or a.get("alpha") or "並排" in str(a.get("title")):       # 並排畫面本來就會滑進來
+            continue
+        n, pv = "a" + p["key"], os.path.join(work, "asset_pv", p["key"] + ".mp4")
+        src = pv if os.path.exists(pv) else a.get("path") or ""
+        if not os.path.exists(steady._path(work, n)) and os.path.exists(src):
+            say("找晃到的畫面…")
+            steady._scan(src, steady._path(work, n))
+        k, t = steady.shaky(work, n, 0, float(p["dur"]))
+        if k > 1.15:
+            out.append((o + t, k))
+    return sorted(out)
+
+
+def tell_shaky(L):
+    return "" if not L else f"\n畫面會晃的有 {len(L)} 處，換掉或剪短：" + "、".join(f"{int(t // 60)}:{int(t % 60):02d}" for t, _ in L[:20])
+
+
 def tell(L):
     if not L:
         return "剪完重聽了一遍，跟字幕一樣，沒有重複也沒有剪到字。"
@@ -183,4 +218,4 @@ def run(job_path, say=lambda m: None, alive=lambda: True):
         longcut.smooth(work)
     else:
         claude_pack.merge_top(work)
-    return (f"收掉 {r['處']} 處停頓，短了 {r['秒']} 秒。\n" if r["處"] else "沒有停太久的地方。\n") + tell(recheck(job_path, say, alive))
+    return (f"收掉 {r['處']} 處停頓，短了 {r['秒']} 秒。\n" if r["處"] else "沒有停太久的地方。\n") + tell(recheck(job_path, say, alive)) + tell_shaky(shaky(job_path, say))

@@ -18,7 +18,7 @@ function rvDraw() {
       <div class="rvb"><button data-a="play">聽這段</button><button data-a="after">聽剪完</button><span style="flex:1"></span><button data-a="cut" class="${on ? '' : 'on'}">剪掉</button><button data-a="keep" class="${on ? 'on' : ''}">保留</button></div></div>`; }).join('')
       : `<div class="rve"><b>${rvF === 'ask' ? '都看完了' : '沒有東西'}</b><p>${rvF === 'ask' ? '剪接沒有需要你決定的地方。想再看一次就按上面的「剪掉的」。' : ''}</p></div>`}
     ${rvF !== 'ask' && L.some(x => !x.ok) ? '<button id="rvAll" style="width:100%">這一頁都沒問題</button>' : ''}
-    <button id="rvPol" style="width:100%">收掉停頓，整支重聽一遍</button><p class="dimt">停超過半秒的收短，再把剪好的影片跟字幕逐字比對，找重複和剪到字的地方。在你的電腦上算，不用 Claude，大約 2 分鐘。</p>
+    <button id="rvPol" style="width:100%">收掉停頓，整支重聽一遍</button><p class="dimt">停超過半秒的收短，再把剪好的影片跟字幕逐字比對，找重複、剪到字和畫面晃到的地方。在你的電腦上算，不用 Claude，大約 2 分鐘。</p>
     <p class="dimt">你在這裡救回和剪掉的，下一支影片粗剪時 Claude 會照著學。${RV.learned ? `目前學了 ${RV.learned} 個例子。` : ''}</p>`;
 }
 document.addEventListener('click', e => { if (e.target.id === 'rvPol') runClaude('polish'); });
