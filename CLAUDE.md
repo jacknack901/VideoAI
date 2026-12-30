@@ -172,6 +172,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - proofread.COMMON 是到處都會出現的字，不可以拿來整支替換；兩個字的更正要改過兩次以上才自動套用（以前「是什→死神」把「這是什麼」改成「這死神麼」）。
 - 素材 assets.json：專案「素材」資料夾以外的檔案要有 motion、dup_of 或 ext 其中一個，剪輯器才載得到（editor_server.assets_state）。dup_of 不列在素材欄，ext 會列。
 - /api/listen 加 cut:1 是聽剪好的（成品秒數），剪完用它確認有沒有剪到字。辨識的字時間會差 0.1～0.3 秒，手動剪字要用 clipN.wav 的音量找最小聲的地方。
+- 預覽蓋上去的畫面：ai.js 的 ovMk 做元素、ovSoon 先載好接下來 6 秒的，有畫面才加 .ok 顯示。不可以先放黑底再載入，會閃黑。
 - 存 JSON 一律用 dump_json 或 studio._write（寫完才換檔），避免剪輯器讀到一半的檔案。
 - 改了 hub.py，要關掉工作台的黑色視窗重開 VideoAI.bat。
 - 改程式前先讀電腦上的最新版本，不要用舊的副本覆蓋。

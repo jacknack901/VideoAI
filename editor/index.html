@@ -376,6 +376,7 @@
   .apin { cursor:pointer; color:#7fd0ff; font-size:12px; }
   #ovl .pip { position:absolute; border:5px solid #fff; border-radius:6px; box-shadow:0 6px 24px #000a; background:#000; }
   #ovl .full { position:absolute; inset:0; background:#000; display:flex; align-items:center; justify-content:center; }
+  #ovl .full:not(.ok) { visibility:hidden; }
   #ovl .full img, #ovl .full video { max-width:100%; max-height:100%; }
   .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#2b2d35; border:1px solid #444; padding:8px 16px; border-radius:8px; opacity:0; transition:opacity .25s; pointer-events:none; }
   .toast.show { opacity:1; }

@@ -149,16 +149,28 @@ renderInsp = function () {
 const T_blur = () => { const a = document.activeElement; if (a && a.blur) a.blur(); };
 
 // 預覽：同一時間可以有好幾個素材（動畫疊在圖片上）
+// 一個素材的畫面。滿版的要等真的有畫面才顯示（.ok）：以前先蓋上黑底再載入，換畫面時會閃一下黑
+const ovMk = (p, cf) => {
+  const a = aByKey[p.key], sg = p.key + p.mode, media = a.type === 'video' ? `<video src="${vsrc(a.key)}" muted playsinline preload="auto"></video>` : `<img src="/afile?key=${a.key}${a.cut ? '&cut=1' : ''}">`, full = p.mode === 'full' && !a.cut && p.x == null, d = document.createElement('div'), bx = plBox(p, a, v.videoHeight > v.videoWidth);
+  d.innerHTML = full ? `<div class="full${a.cutv ? ' cv' : ''}">${media}</div>` : `<div class="ed ${a.cut || a.alpha || a.cutv ? '' : 'box'}" data-ek="pl" data-id="${p.key}" title="拖曳移動、拉右下角調大小、點兩下回到預設位置" style="left:${bx.x * 100}%;top:${bx.y * 100}%;width:${bx.w * 100}%">${media}<i class="hd"></i></div>`;
+  const e = d.firstChild, m = e.querySelector('video,img'), ok = () => e.classList.add('ok'); e.dataset.sg = sg; e.dataset.cf = cf;
+  if (full) { if (a.type !== 'video') { m.decode ? m.decode().then(ok, ok) : m.onload = ok; } else { const see = () => m.seeking ? m.addEventListener('seeked', see, { once: true }) : ok(); m.readyState >= 2 ? see() : m.addEventListener('loadeddata', see, { once: true }); m.addEventListener('error', ok, { once: true }); } }
+  return e;
+};
+const OVP = new Map();                                           // 接下來 6 秒會出現的，先載好
+function ovSoon(cfOf) {
+  const now = rawToEdit(v.currentTime), L = mode === 'edit' && !v.paused ? A.placements.map(p => { const s = aByKey[p.key] ? plStart(p) : null; return [p, s === null ? -1 : rawToEdit(s) - now]; }).filter(([, d]) => d > 0 && d < 6).sort((a, b) => a[1] - b[1]).slice(0, 3) : [], keep = new Set();
+  L.forEach(([p]) => { const k = p.key + p.mode, cf = cfOf(p); keep.add(k); const e = OVP.get(k); if (!e || e.dataset.cf !== cf) OVP.set(k, ovMk(p, cf)); });
+  OVP.forEach((e, k) => { if (!keep.has(k)) { const m = e.isConnected ? null : e.querySelector('video'); if (m && L.length) { m.removeAttribute('src'); m.load(); } OVP.delete(k); } });
+}
 overlay = function (t) {
   const o = $('#ovl'), act = A.placements.map(p => [p, plStart(p)]).filter(([p, s]) => s !== null && t >= s && t < s + p.dur && aByKey[p.key]), vert = v.videoHeight > v.videoWidth, vcf = p => (aByKey[p.key].cutv ? aByKey[p.key].vcut.file : ''), sig = act.map(([p]) => p.key + p.mode + vcf(p)).join();
+  if (performance.now() - (overlay.t || 0) > 400) { overlay.t = performance.now(); ovSoon(vcf); }
   if (sig !== ovlKey) {
     const old = ovlKey === null ? new Map() : new Map([...o.children].map(e => [e.dataset.sg, e])); ovlKey = sig; const want = [];
     act.forEach(([p]) => {
-      const a = aByKey[p.key], sg = p.key + p.mode, cf = vcf(p); let e = old.get(sg); if (e && e.dataset.cf !== cf) e = null;
-      if (!e) {
-        const media = a.type === 'video' ? `<video src="${vsrc(a.key)}" muted playsinline preload="auto"></video>` : `<img src="/afile?key=${a.key}${a.cut ? '&cut=1' : ''}">`, full = p.mode === 'full' && !a.cut && p.x == null, d = document.createElement('div'), bx = plBox(p, a, vert);
-        d.innerHTML = full ? `<div class="full${a.cutv ? ' cv' : ''}">${media}</div>` : `<div class="ed ${a.cut || a.alpha || a.cutv ? '' : 'box'}" data-ek="pl" data-id="${p.key}" title="拖曳移動、拉右下角調大小、點兩下回到預設位置" style="left:${bx.x * 100}%;top:${bx.y * 100}%;width:${bx.w * 100}%">${media}<i class="hd"></i></div>`; e = d.firstChild; e.dataset.sg = sg; e.dataset.cf = cf;
-      }
+      const sg = p.key + p.mode, cf = vcf(p); let e = old.get(sg) || OVP.get(sg); if (e && e.dataset.cf !== cf) e = null; OVP.delete(sg);
+      if (!e) e = ovMk(p, cf);
       want.push(e);
     });
     o.replaceChildren(...want);
