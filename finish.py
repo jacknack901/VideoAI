@@ -635,8 +635,10 @@ def main(bl=False):
             inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{d:.3f}", "-i", path]
         if mode == "full" and typ in ("image", "video", "alpha") and not tf:      # 滿版海報 / B 畫面：固定全螢幕。去背影片的空白處是透明的
             fd = min(0.25, d / 4)
+            ease = "" if src.get("anim_in") == "none" else f"fade=t=in:st=0:d={fd:.2f}:alpha=1,"      # 「無」就是直接切。以前照樣淡入，蓋在接點上時後面的人會透出來跳一下
+            ease += "" if src.get("anim_out") == "none" else f"fade=t=out:st={d - fd:.2f}:d={fd:.2f}:alpha=1,"
             fc.append(f"[{nxt}:v]scale={W}:{H}:force_original_aspect_ratio=decrease,format={'yuva420p' if typ == 'alpha' else 'yuv420p'},pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black{'@0' if typ == 'alpha' else ''},"
-                      f"setsar=1,fps={fps},format=rgba,fade=t=in:st=0:d={fd:.2f}:alpha=1,fade=t=out:st={d - fd:.2f}:d={fd:.2f}:alpha=1,"
+                      f"setsar=1,fps={fps},format=rgba,{ease}"
                       f"setpts=PTS-STARTPTS+{st:.3f}/TB[as{n_}]")
             fc.append(f"[{last}][as{n_}]overlay=0:0:eof_action=pass:enable='between(t,{st:.3f},{st + d:.3f})'[ao{n_}]")
             last = f"ao{n_}"

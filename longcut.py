@@ -228,7 +228,10 @@ FORMAT = """只輸出一個 ```json：
 - chapter：從這個鏡頭開始新的一章，畫面上會出章節標題。放在沒人講話的實景上，至少 4 秒。
 - over：講話的時候蓋上去的畫面（聲音還是在講話）。at 是講話那支的第幾秒開始蓋，d 蓋幾秒。
   要放資料夾裡的圖（平面圖、照片）就把 clip、s 換成 "img": "資料1.jpg"。
-- cards：畫面上的重點大字。t 是那個鏡頭原片的第幾秒，hl 是要變黃色的字，text 12 字以內。
+  講到「三個廚房」「兩個車庫」這種一次好幾樣的，用 "split"：[{"clip": 21, "s": 6, "x": 0}, {"clip": 24, "s": 14, "x": 0}, {"clip": 35, "s": 0.4, "x": 0.18}] 換掉 clip、s，
+  2～3 格並排，一格接一格滑進來。x 是從那支畫面的左邊幾成開始取（0～1），主角要在取到的範圍裡。d 至少 3 秒。split 用到的秒數可以跟別的地方重複。
+- cards：畫面上的字卡。t 是那個鏡頭原片的第幾秒，對準講到那個詞的時候；hl 是要變黃色的字，text 12 字以內。
+  "key": true 是重點：金色大字加音效。其他是白字小一點。cx、cy（0～1）是位置，不寫就是上方中間。
 - fix：逐字稿聽錯的字。a 要跟逐字稿一模一樣，b 是正確的。講了什麼就寫什麼，不可以改意思。
 - music：第幾章（0 是開頭預告）換成歌單的第幾首。"""
 
@@ -245,11 +248,17 @@ PLAN = """你要把下面全部的原始素材剪成一支長片。你已經看�
 - 每換一個地方是一章：先放幾秒實景和章節標題，再開始講。
 - 講話的鏡頭要完整：從一句話開頭剪到一句話結尾，s 和 e 用逐字稿的時間，中間講錯的地方切成兩個鏡頭跳過去。
 - 說錯、重複的一定要剪乾淨：同一句講兩次只留完整的那次；同一個詞連講兩次（「第三個廚房。第三個廚房是…」「那個門，那個門的話」）剪掉一個；講到一半改口的，改口前的剪掉；講到一半沒講完的不要。每一章結尾的「我們進去看吧」不要每次都留。剪完前後要接得通順。
+- 同一支剪掉中間會跳一下（人的位置突然變）。重點句子的接點一定要用 over 蓋住：從接點前半秒開始蓋，蓋到接點後 2 秒以上，不要接點之後才蓋。
 - 講話超過 12 秒就要蓋上對得上的畫面（講到什麼就給看什麼），每段 3～6 秒，主持人的臉也要常常出現，不要整段都蓋住。
 - 沒講話的實景每個 3～6 秒，連續不超過 25 秒。
 - 同一秒的原片整支只能出現一次，shots 和 over 之間也不可以重複。
 - 「不要用」的地方絕對不可以用。沒查證的數字、價錢不要自己加字卡。
-- 重點大字每 15～25 秒一個，用他講過的話。
+- 字卡先判斷什麼是重點，不要平均撒：
+  · 重點（key）：觀眾會因為它想看下去、想買、想記住的。別人沒有的特色、數量（三個廚房、四個車位）、專有名稱、跟一般想的不一樣的地方。整支 8～14 個，他自己說「大特點」「重點是」「最特別」的一定要有。
+  · 重點第一次講到就要上字卡，不可以等到後面才出現；後面真的介紹到時再用同一個說法呼應（第 1 個：主廚房）。
+  · 一般：補充說明的名稱、用途。有幫助才放。
+  · 不要放：感想、形容詞、客套話（溫馨又典雅、跟我走一遍、最後一個重點）。
+  · 兩張字卡至少隔 1 秒，不要疊在一起。
 - 結尾先用幾個畫面回顧重點，再接主持人的收尾。
 
 {format}
@@ -335,6 +344,15 @@ def check(P, clips, phrases, lo=LO, hi=HI, pics=""):
                         bad.append(f"第 {n} 個鏡頭的 over：沒有圖片 {o['img']}")
                     float(o["d"]), float(o["at"])
                     continue
+                if o.get("split"):
+                    float(o["d"]), float(o["at"])
+                    if not 2 <= len(o["split"]) <= 3:
+                        bad.append(f"第 {n} 個鏡頭的 split 要 2 或 3 格")
+                    for q in o["split"]:
+                        c = int(q["clip"])
+                        if not 1 <= c <= len(clips) or c - 1 in no or float(q["s"]) < 0 or float(q["s"]) + float(o["d"]) > clips[c - 1]["duration"] + .05:
+                            bad.append(f"第 {n} 個鏡頭的 split：第 {c} 支不能用，或秒數不夠")
+                    continue
                 L.append((int(o["clip"]), float(o["s"]), float(o["s"]) + float(o["d"]), f"第 {n} 個鏡頭的 over"))
                 if not x["s"] - .3 <= float(o["at"]) < x["e"]:
                     bad.append(f"第 {n} 個鏡頭的 over：at {o['at']} 不在 {x['s']}～{x['e']} 裡")
@@ -384,6 +402,88 @@ def _cut(clips, o, fp, side):
             os.replace(tmp, fp)
             return fp
     raise RuntimeError("畫面切不出來：" + r.stderr[-200:])
+
+
+def _split(srcs, sec, fp, side, gap=.95):
+    """2～3 格並排，一格接一格從右邊滑進來。srcs：[(檔案, 從第幾秒, 濾鏡, 從左邊幾成開始取)]。第一格先放滿，後面的蓋上來，不會有黑底"""
+    import frame
+    import roughcut as RC
+    W, H = frame.size(False, side // 2 * 2)
+    n, pw, ln = len(srcs), W // len(srcs) // 2 * 2, max(4, W // 480) // 2 * 2
+    gap, ins, fc = min(gap, sec / (n + 1)), [], []
+    for i, (p, s, vf, x) in enumerate(srcs):
+        ins += ["-ss", f"{s:.3f}", "-t", f"{sec + .3:.3f}", "-i", p]
+        w = W - pw * i                                           # 後面那格還沒進來前，這格先佔滿右邊
+        fc.append(f"[{i}:v]{vf + ',' if vf else ''}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps=60,setsar=1,"
+                  + (f"crop={w}:{H}:{min(max(0, int(W * x)), W - w) // 2 * 2}:0,pad={w + ln}:{H}:{ln}:0:white," if i else "") + f"setpts=PTS-STARTPTS,format=yuv420p[p{i}]")
+    last = "p0"
+    for i in range(1, n):
+        t0 = gap * i
+        fc.append(f"[{last}][p{i}]overlay=x='{pw * i - ln}+{W - pw * i + ln}*pow(1-clip((t-{t0:.3f})/0.55,0,1),3)':y=0:eof_action=repeat[o{i}]")
+        last = f"o{i}"
+    tmp, r = fp + ".part.mp4", None
+    for enc in (RC.venc_for(18, side, 60), ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17"]):
+        r = subprocess.run([ST.FF, "-y", "-v", "error", *ins, "-filter_complex", ";".join(fc), "-map", f"[{last}]", "-t", f"{sec + .15:.3f}", "-an", *enc, tmp],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NOWIN)
+        if r.returncode == 0:
+            os.replace(tmp, fp)
+            return fp
+    raise RuntimeError("並排畫面做不出來：" + r.stderr[-200:])
+
+
+def smooth(work):
+    """把接點修順，不用 AI。→ {對齊, 推近}
+    1. 蓋上去的畫面離接點（或另一個蓋上的畫面）不到半秒：中間會閃出一下主持人，把它移到剛好接上
+    2. 同一支剪掉中間、又沒有蓋住的接點：隔一段推近一點，看起來像換鏡位，不像跳掉"""
+    ep, pp = os.path.join(work, "edl_final.json"), os.path.join(work, "placements.json")
+    edl, pls, A = ST._read(ep, {}), ST._read(pp, []), ST._read(os.path.join(work, "assets.json"), {})
+    seq = edl.get("seq") or []
+    if not seq:
+        return {}
+    at, t = [], 0.0
+    for _, a, b in seq:
+        at.append(t)
+        t += b - a
+    total, NEAR, LEAD = t, .5, .034
+
+    def back(o):                                                 # 成品時間 → 原片
+        k = max(i for i, a in enumerate(at) if a <= o + 1e-6)
+        return seq[k][0], round(min(seq[k][1] + o - at[k], seq[k][2] - .004), 3)
+    cov = []
+    for p in pls:
+        o = ST.mark_time(seq, p["c"], p["t"]) if p.get("mode") == "full" and p.get("source") == "long" else None
+        if o is not None:
+            a = A.get(p["key"]) or {}
+            cov.append([o, o + float(p["dur"]), p, 1e9 if a.get("type") == "image" else max(float(a.get("dur") or 0), float(p["dur"]))])
+    cov.sort(key=lambda x: x[0])
+    moved = 0
+    for k, x in enumerate(cov):
+        o0, e0 = x[0], x[1]
+        cut = max([a for a in at[1:] if a <= x[0] + 1e-6], default=0)
+        prev = cov[k - 1][1] if k else -9
+        if 0 < x[0] - prev < NEAR:                               # 兩個蓋上的畫面中間
+            x[1], x[0] = x[1] - (x[0] - prev), prev
+        elif cut and x[0] - cut < NEAR and prev < cut - LEAD:
+            x[1], x[0] = x[1] - (x[0] - cut) - LEAD, cut - LEAD
+        nxt = min([a for a in at[1:] if a > x[1] + 1e-6], default=total)
+        if nxt - x[1] < NEAR:                                    # 蓋完只剩一點點就換鏡頭
+            x[1] = x[0] + min(x[3], nxt - x[0])
+            if nxt - x[1] > .001:                                # 畫面不夠長：早點結束，讓主持人多露一點
+                x[1] = max(x[0] + 1.5, nxt - .8)
+        if abs(x[0] - o0) > .001 or abs(x[1] - e0) > .001:
+            moved += 1
+            x[2]["c"], x[2]["t"] = back(x[0])
+            x[2]["dur"] = round(x[1] - x[0], 3)
+    zoom, on = [], False
+    for i in range(1, len(seq)):
+        a, b, T = seq[i - 1], seq[i], at[i]
+        jump = a[0] == b[0] and not any(x[0] <= T + .02 and x[1] >= T - .02 for x in cov)
+        on = jump and not on
+        if on:
+            zoom.append(list(b))
+    ST._write(pp, pls)
+    ST._write(ep, {**edl, "zoom": zoom})
+    return {"對齊": moved, "推近": len(zoom)}
 
 
 def _still(src, fp, side):
@@ -448,9 +548,12 @@ def apply(job_path, P, sounds=(), say=lambda m: None, songs=None, root=""):
     marks = [m for m in ST._read(os.path.join(work, "marks.json"), []) if m.get("source") not in ("style", "long", "claude", "auto") and m.get("kind") not in ("text", "insert") and not str(m.get("id", "")).startswith("cl")]
     pls = [p for p in ST._read(os.path.join(work, "placements.json"), []) if p.get("source") not in ("style", "auto", "ai", "claude", "long")]
     whoosh = next((x["p"] for x in sounds or () if x.get("kind") == "SFX" and "咻" in x["p"]), None)
+    ding = next((x["p"] for x in sounds or () if x.get("kind") == "SFX" and "字幕卡音效" in x["p"]), None)
     todo, ch, at, starts = [], 0, 0.0, [(0, 0.0, int(P["shots"][0]["clip"]) - 1, P["shots"][0]["s"], "開頭")]
-    for x in P["shots"]:
+    for n, x in enumerate(P["shots"]):
         c, s, e = int(x["clip"]) - 1, x["s"], x["e"]
+        nx = P["shots"][n + 1] if n + 1 < len(P["shots"]) else {}
+        more = nx["e"] - nx["s"] if nx and int(nx["clip"]) == c + 1 else 0      # 下一個還是同一支：可以蓋過接點，跳一下才看不到
         if x.get("chapter"):
             ch += 1
             todo.append(("t", c, s + .3, min(4.0, e - s - .3), (ch, str(x["chapter"])[:14], str(x.get("sub") or "")[:26])))
@@ -459,12 +562,14 @@ def apply(job_path, P, sounds=(), say=lambda m: None, songs=None, root=""):
                 marks.append({"id": f"lg{k}s{ch}", "kind": "sfx", "source": "long", "c": c, "t": round(s + .35, 2), "p": whoosh, "vol": .35})
         for o in x.get("over") or []:
             t = max(s, float(o["at"]))
-            todo.append(("o", c, t, min(float(o["d"]), e - t), o))
+            todo.append(("o", c, t, min(float(o["d"]), e - t + more), o))
         for q in x.get("cards") or []:
             t = min(max(s, float(q["t"])), e - .5)
             hl = str(q.get("hl") or "")
             marks.append({"id": f"lg{k}c{len(marks)}", "kind": "text", "source": "long", "c": c, "t": round(t, 2), "dur": round(min(float(q.get("d") or 3), e - t), 2), "text": str(q["text"])[:24], "hl": hl if hl in str(q["text"]) else "",
-                          "style": "white", "cx": q.get("cx", .5), "cy": q.get("cy", .17), "s": q.get("size", .8), "anim_in": "pop", "anim_out": "fade"})
+                          "style": "c_gold" if q.get("key") else "white", "cx": q.get("cx", .5), "cy": q.get("cy", .17), "s": q.get("size", 1.35 if q.get("key") else .8), "anim_in": "pop", "anim_out": "fade"})
+            if q.get("key") and ding:
+                marks.append({"id": f"lg{k}k{len(marks)}", "kind": "sfx", "source": "long", "c": c, "t": round(t + .05, 2), "p": ding, "vol": .4})
         at += e - s
     done = [0]
     TW, TH = 1300, 330
@@ -477,6 +582,10 @@ def apply(job_path, P, sounds=(), say=lambda m: None, songs=None, root=""):
             reel._film(page, d, TW, TH, 4.0, fp, max(1.0, side / 1080))
             with open(fp[:-5] + ".html", "w", encoding="utf-8") as f:
                 f.write(page)
+        elif o.get("split"):
+            import frame
+            sp = [clips[int(q["clip"]) - 1] for q in o["split"]]
+            fp = _split([(z["path"], float(q["s"]), frame.fit(z, False, *frame.size(False, side)), float(q.get("x") or 0)) for q, z in zip(o["split"], sp)], sec, os.path.join(d, f"lg_{k}_{i}.mp4"), side)
         elif o.get("img"):
             fp = _still(os.path.join(_d(work), os.path.basename(str(o["img"]))), os.path.join(d, f"lg_{k}_{i}.jpg"), side)
         else:
@@ -487,7 +596,7 @@ def apply(job_path, P, sounds=(), say=lambda m: None, songs=None, root=""):
     with ThreadPoolExecutor(3) as ex:
         files = list(ex.map(make, enumerate(todo)))
     for (kind, c, t, sec, o), fp in zip(todo, files):
-        a = AS.add_file(proj, fp, f"章節 {o[1]}" if kind == "t" else os.path.splitext(str(o["img"]))[0] if o.get("img") else f"第 {o['clip']} 支 {float(o['s']):.0f} 秒", "broll")
+        a = AS.add_file(proj, fp, f"章節 {o[1]}" if kind == "t" else os.path.splitext(str(o["img"]))[0] if o.get("img") else "並排畫面" if o.get("split") else f"第 {o['clip']} 支 {float(o['s']):.0f} 秒", "broll")
         p = {"key": a["key"], "c": c, "t": round(t, 2), "source": "long", "how": "Claude", "dur": round(sec, 2)}
         if kind == "t":
             aigen.patch_asset(a["key"], motion=True, alpha=True, claude=True, html=fp[:-5] + ".html")
@@ -497,6 +606,7 @@ def apply(job_path, P, sounds=(), say=lambda m: None, songs=None, root=""):
             pls.append({**p, "mode": "full", "anim_in": "none", "anim_out": "none"})
     ST._write(os.path.join(work, "marks.json"), marks)
     ST._write(os.path.join(work, "placements.json"), pls)
+    smooth(work)
     bg = []
     for x in P.get("music") or []:
         st = next((q for q in starts if q[0] == x.get("ch")), None)
@@ -518,7 +628,7 @@ def _result_sheet(P, clips, work, d):
     L, at = [], 0.0
     for n, x in enumerate(P["shots"], 1):
         L.append((int(x["clip"]) - 1, (x["s"] + x["e"]) / 2, f"{n}｜{mmss(at)}"))
-        L += [(int(o["clip"]) - 1, float(o["s"]) + float(o["d"]) / 2, f"{n} 蓋上") for o in x.get("over") or [] if not o.get("img")]
+        L += [(int(o["clip"]) - 1, float(o["s"]) + float(o["d"]) / 2, f"{n} 蓋上") for o in x.get("over") or [] if o.get("clip")]
         at += x["e"] - x["s"]
 
     def grab(j):
