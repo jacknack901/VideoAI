@@ -705,8 +705,10 @@ async function load() {
   if (d.nocut) $('#nocutTag').style.display = ''; $('#subOn').checked = d.subtitles !== false;
   P.forEach(p => { byId[p.id] = p; keep[p.id] = p.w.map(w => w[3]); });
   $('#sRaw').textContent = fmt(rawTotal);
-  build(); await refreshSpans();
+  build(); await refreshSpans(); startAt();
 }
+// 剛打開：停在成品的第一格，不要停在原片的第 0 秒（那一支可能根本沒用到）
+function startAt() { const go = () => { if (mode === 'edit' && spans.length && v.paused && v.currentTime < .05) seekRaw(editToRaw(0) + .02); }; v.readyState ? go() : v.addEventListener('loadedmetadata', go, { once: true }); }
 
 function showOutputs(o) {
   const bar = $('#outBar'), msgs = [];
@@ -724,7 +726,7 @@ async function waitProxy() {
     $('#vwaitBar').style.width = pct + '%';
     if (s.ready) {
       offsets = s.proxy.offsets; rawTotal = s.proxy.total; $('#sRaw').textContent = fmt(rawTotal);
-      v.src = '/proxy.mp4'; ov.style.display = 'none'; build(); refreshSpans(); loadBrand(); toast('影片準備好了，可以播放'); return;
+      v.src = '/proxy.mp4'; ov.style.display = 'none'; build(); refreshSpans().then(startAt); loadBrand(); toast('影片準備好了，可以播放'); return;
     }
     if (s.error) return;
     await new Promise(r => setTimeout(r, 1500));
@@ -3057,11 +3059,12 @@ openQp = (html, kind) => {
 // ---------- 面板大小可以拉，會記住 ----------
 const LS = { get(k, d) { try { return JSON.parse(localStorage.getItem('va2_' + k)) ?? d; } catch (e) { return d; } }, set(k, v_) { try { localStorage.setItem('va2_' + k, JSON.stringify(v_)); } catch (e) { } } };
 const app = $('#app'), SZ = { panel: ['--wp', 300, 760, 420], side: ['--ws', 260, 560, 340], tl: ['--ht', 170, 560, 292] };
-for (const k in SZ) app.style.setProperty(SZ[k][0], LS.get(k, SZ[k][3]) + 'px');
+const szGet = k => { const [, lo, hi, d] = SZ[k], n = [LS.get('w_' + k), LS.get(k)].find(x => typeof x === 'number' && isFinite(x)); return n === undefined ? d : Math.max(lo, Math.min(hi, n)); };      // 名字要加 w_：以前跟右邊的分頁（side）記在同一格，寬度變成文字，整個版面就垮了
+for (const k in SZ) app.style.setProperty(SZ[k][0], szGet(k) + 'px');
 document.querySelectorAll('[data-sp]').forEach(h => h.onpointerdown = e => {
-  const k = h.dataset.sp, [vr, lo, hi] = SZ[k], x0 = e.clientX, y0 = e.clientY, s0 = parseFloat(app.style.getPropertyValue(vr)); let s = s0; h.setPointerCapture(e.pointerId); h.classList.add('drag-on');
+  const k = h.dataset.sp, [vr, lo, hi] = SZ[k], x0 = e.clientX, y0 = e.clientY, s0 = parseFloat(app.style.getPropertyValue(vr)) || SZ[k][3]; let s = s0; h.setPointerCapture(e.pointerId); h.classList.add('drag-on');
   h.onpointermove = m => { s = Math.max(lo, Math.min(hi, s0 + (k === 'panel' ? m.clientX - x0 : k === 'side' ? x0 - m.clientX : y0 - m.clientY))); app.style.setProperty(vr, s + 'px'); fitStage(); tlSig = ''; };
-  h.onpointerup = () => { h.onpointermove = h.onpointerup = null; h.classList.remove('drag-on'); LS.set(k, s); };
+  h.onpointerup = () => { h.onpointermove = h.onpointerup = null; h.classList.remove('drag-on'); LS.set('w_' + k, s); };
 });
 new ResizeObserver(() => { fitStage(); tlSig = ''; }).observe($('#stageBox'));
 

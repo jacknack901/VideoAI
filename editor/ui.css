@@ -257,7 +257,7 @@ header h1 { font-size:13.5px; font-weight:600; }
 @media (max-width:1180px) { #app { grid-template-columns:64px min(var(--wp,400px),31vw) 4px minmax(280px,1fr) 4px min(var(--ws,340px),25vw); } .transport { padding:0 8px; } .hr { grid-template-columns:12px 72px 1fr auto; gap:6px; } .hr button { padding:0 7px; } }
 /* 素材欄（bin.js）：平常在預覽左邊自己一欄；在「素材」分頁時搬進分頁裡 */
 #dock { display:none; grid-row:1; min-width:0; min-height:0; background:var(--panel); border-right:1px solid var(--line); overflow:hidden; } #app.dock #dock { display:flex; }
-#app.dock { grid-template-columns:64px var(--wp,400px) 4px 232px minmax(320px,1fr) 4px var(--ws,284px); }
+#app.dock { grid-template-columns:64px min(var(--wp,400px),28vw) 4px 232px minmax(280px,1fr) 4px min(var(--ws,340px),24vw); }
 #bin { display:flex; flex-direction:column; min-height:0; min-width:0; flex:1; } #bin .bh { display:flex; align-items:center; height:44px; padding:0 6px 0 12px; border-bottom:1px solid var(--line); flex:none; } #bin .bs { display:flex; gap:12px; flex:1; min-width:0; }
 #bin .bs button { background:none; border:0; border-radius:0; padding:0; height:43px; font-size:12.5px; color:var(--faint); white-space:nowrap; } #bin .bs button:hover { color:var(--text); } #bin .bs button.on { color:var(--text); font-weight:600; box-shadow:inset 0 -2px var(--accent); }
 #bin .bq { padding:10px 12px 8px; display:flex; flex-direction:column; gap:8px; flex:none; } #bin .bq input { width:100%; height:30px; } #bin .bt_ { display:flex; gap:12px; } #bin .bt_ button { background:none; border:0; padding:0; height:20px; font-size:12px; color:var(--faint); } #bin .bt_ button.on { color:var(--accent); }

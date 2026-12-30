@@ -154,6 +154,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - Windows 上 numpy 一直產生大陣列會慢好幾倍：美顏用 buf() 重複使用記憶體，shade 一次只算 48 列。改完看 work\beauty_time.txt（每格的等讀、計算、等寫）。
 - beauty.paint 直接改 YUV：上色在 512 格以內算「差多少」再加回去，4K 才不會慢。
 - 工作台刪除影片是搬到 projects\_已刪除。
+- LS（va2_ 開頭的 localStorage）的名字不可以重複用。欄寬是 w_panel、w_side、w_tl，side 是右邊的分頁；以前兩個都叫 side，欄寬變成文字，整個版面垮掉。
 - 介面不要用表情符號，圖示用 IC 的線條圖。黃色只給主要按鈕、選到的東西和播放頭。動畫清單的分類在 ai.js 的 ANC，新動畫要加進去。
 - 短影音字幕規則在 subtitles.style_for("short")：字寬 6.5%、最多 10 字、一行；fit 會縮小太寬的那一行（字幕行的 k）。libass 的字級要除以 subtitles.LINE 才等於網頁的字級。
 - roughcut.fix_times：辨識偶爾把一句話擠在零點幾秒，看音量把時間攤回去；fix_phrases 讓舊專案打開時也修。短影音字幕遇到換鏡頭（原片跳超過 4 秒）一定斷行，在 subtitles._flows 的 scene。
