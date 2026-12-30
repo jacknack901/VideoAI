@@ -406,7 +406,7 @@ def assets_state():
     cache_p = os.path.join(WORK, "assets.json")
     cache = json.load(open(cache_p, encoding="utf-8")) if os.path.exists(cache_p) else {}
     files = {os.path.join(r, f) for r, _, fs in os.walk(d) for f in fs if os.path.splitext(f)[1].lower() in AS.IMG | AS.VID}
-    known = {a["path"]: a for a in cache.values() if a["path"] in files or ((a.get("motion") or a.get("dup_of")) and os.path.exists(a["path"]))}
+    known = {a["path"]: a for a in cache.values() if a["path"] in files or ((a.get("motion") or a.get("dup_of") or a.get("ext")) and os.path.exists(a["path"]))}
     new_files = sorted(f for f in files if f not in known)
     pl_p = os.path.join(WORK, "placements.json")
     pls = json.load(open(pl_p, encoding="utf-8")) if os.path.exists(pl_p) else []

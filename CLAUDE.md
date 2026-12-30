@@ -170,6 +170,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 位置以畫面比例記錄。預覽（index.html）和輸出（finish.py）的預設位置、動畫公式要一起改，兩邊才會一致。
 - 改了 editor_server.py，使用者要按「立即更新剪輯器」才生效；其他多數檔案會自動重新載入。
 - proofread.COMMON 是到處都會出現的字，不可以拿來整支替換；兩個字的更正要改過兩次以上才自動套用（以前「是什→死神」把「這是什麼」改成「這死神麼」）。
+- 素材 assets.json：專案「素材」資料夾以外的檔案要有 motion、dup_of 或 ext 其中一個，剪輯器才載得到（editor_server.assets_state）。dup_of 不列在素材欄，ext 會列。
 - 存 JSON 一律用 dump_json 或 studio._write（寫完才換檔），避免剪輯器讀到一半的檔案。
 - 改了 hub.py，要關掉工作台的黑色視窗重開 VideoAI.bat。
 - 改程式前先讀電腦上的最新版本，不要用舊的副本覆蓋。

@@ -545,7 +545,7 @@ def suggestions(proj, job):
     return out[:80]
 
 
-def add_file(proj, path, title, kind="product"):
+def add_file(proj, path, title, kind="product", **more):
     """a picture you added from a suggestion: register it without asking the AI (you already said what it is)."""
     work = os.path.join(proj, "work")
     cache_p = os.path.join(work, "assets.json")
@@ -556,7 +556,7 @@ def add_file(proj, path, title, kind="product"):
     cache[key] = {"file": os.path.basename(path), "path": path, "key": key, "type": "video" if is_video else "image",
                   "thumb": os.path.relpath(th[0], work).replace("\\", "/") if th else None,
                   "dur": round(dur(path), 2) if is_video else None, "kind": "broll" if is_video else kind,
-                  "title": title, "user_title": title, "names": [title], "text": "", "desc": "", "added": True}
+                  "title": title, "user_title": title, "names": [title], "text": "", "desc": "", "added": True, **more}
     json.dump(cache, open(cache_p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return cache[key]
 
@@ -703,7 +703,7 @@ def run(job_path, progress=None):
     prog(0.65, "把素材配到對應的句子…")
     pl_path = os.path.join(work, "placements.json")
     old = json.load(open(pl_path, encoding="utf-8")) if os.path.exists(pl_path) else []
-    ok_keys = {a["key"] for a in assets} | {k for k, a in cache.items() if a.get("motion") or a.get("dup_of")}
+    ok_keys = {a["key"] for a in assets} | {k for k, a in cache.items() if a.get("motion") or a.get("dup_of") or a.get("ext")}
     manual = [p for p in old if p.get("source") in ("manual", "claude", "style") and p["key"] in ok_keys]
     todo = [a for a in assets if a["key"] not in {p["key"] for p in manual}]
     removed = {p["key"] for p in old if p.get("source") == "removed"}

@@ -97,7 +97,7 @@ def gather(job_path):
     for i in upright(clips):
         p = clips[i]["path"]
         if p not in have and os.path.exists(p):
-            AS.add_file(proj, p, f"直式 {os.path.splitext(os.path.basename(p))[0]}", "broll")
+            AS.add_file(proj, p, f"直式 {os.path.splitext(os.path.basename(p))[0]}", "broll", ext=True)
             n += 1
     return n
 
@@ -452,7 +452,8 @@ def apply(job_path, P, sounds=(), say=lambda m: None, songs=None, root=""):
         if kind == "t":
             aigen.patch_asset(a["key"], motion=True, alpha=True, claude=True, html=fp[:-5] + ".html")
             pls.append({**p, "mode": "pip", "x": .045, "y": round(.86 - TH / 1080, 3), "w": round(TW / 1920, 4), "anim_in": "none", "anim_out": "fade"})
-        else:
+        else:                                                    # dup_of：預覽和輸出用得到，素材欄不列出來
+            aigen.patch_asset(a["key"], dup_of=a["key"], **({"keep_bg": True} if o.get("img") else {}))
             pls.append({**p, "mode": "full", "anim_in": "none", "anim_out": "none"})
     ST._write(os.path.join(work, "marks.json"), marks)
     ST._write(os.path.join(work, "placements.json"), pls)

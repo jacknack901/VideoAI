@@ -1123,7 +1123,7 @@ function nextKeptAfter(c, ct) {
 }
 function tick(now) {
   if (now && now - (tick.t || 0) < (v.paused && !INS.now && !drag && !tdr ? 30 : 12)) return requestAnimationFrame(tick); tick.t = now;      // 高更新率螢幕不用每一格都重算
-  const t = v.currentTime;
+  const t = v.currentTime, run = !v.paused && t > tick.lt && t - tick.lt < (now - tick.ln) / 1000 * v.playbackRate + .3; tick.lt = t; tick.ln = now;      // run：正常往前播，不是被移動過去的
   if (mode === 'edit' && stale && !v.paused) {
     const [c, ct] = clipTime(t);
     const here = words.find(w => w.c === c && ct >= w.s && ct <= w.e);
@@ -1136,7 +1136,7 @@ function tick(now) {
   marksTick(t); subsTick(ht);
   if (peekEnd !== null) { if (t >= peekEnd || v.paused) { peekEnd = null; if (!v.paused) v.pause(); } }
   else if (mode === 'edit' && spans.length) {
-    if (cur < 0 || t < spans[cur].ps - 0.35 || t > spans[cur].pe + 0.35) cur = findSpan(t);
+    if (cur < 0 || t < spans[cur].ps - 0.35 || t > spans[cur].pe + 0.35 && !run) cur = findSpan(t);
     if (cur < 0) { if (!v.paused) v.pause(); }
     else if (!v.paused) {
       const sp = spans[cur];
