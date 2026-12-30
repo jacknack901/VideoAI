@@ -652,6 +652,10 @@ def _dims(p):
         return None
 
 
+def _hlg(p):
+    return "arib-std-b67" in sh([FP, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer", "-of", "csv=p=0", p]).stdout
+
+
 def _dur(path):
     try:
         return float(sh([FP, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path]).stdout)
@@ -719,7 +723,7 @@ def build_proxy(clips, work, progress=None, stale_only=False):
         c = clips[i]
         p = os.path.join(work, f"proxy_c{i}.mp4")
         W, H = frame.size(tall, PROXY_SHORT)
-        if os.path.exists(p) and abs(_dur(p) - c["duration"]) <= 1.5 and (not (need or remake) or _dims(p) == (W, H)):
+        if os.path.exists(p) and abs(_dur(p) - c["duration"]) <= 1.5 and (not (need or remake) or _dims(p) == (W, H)) and not (c.get("hdr") and _hlg(p)):
             frac[i] = 1.0
             return
         sw_scale, odd = frame.fit(c, tall, W, H), frame.odd(c, tall)
