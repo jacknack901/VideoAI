@@ -83,6 +83,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | anime_name.py | 中文動畫名 → 官方英文名、羅馬拼音、日文名：對照表（sakuga.NAMES）→ 中文維基百科找日文名 → AniList 核對 → 最後才問 Claude，答案也要 AniList 對得上。結果記在 config\anime_names.json。只查使用者打的，不做大量下載 |
 | safe.py | 短影音安全範圍（1080×1920：上 288、下 672、左 120、右 192）。直式影片的字幕、字卡、圖片、動畫、固定圖示都用它。editor/fixed.js 的 SAFE、safeBox、safeEdge 要一起改 |
 | fixed.py、editor/fixed.js | 固定圖示（角落的 Logo、帳號）。每支都放的記在 brand.json 的 fixed（沒有時沿用舊的 logo、overlays），只有這支的記在 work\fixed.json，off 是這支不放的。位置是角落＋離邊的距離，單位都是畫面寬度；fiCss 和 fixed.overlay 要一起改 |
+| 品牌結尾（automarks.endmark、ctamark） | 長片自動加，每個品牌自己的。結尾影片是 brands\\<品牌>\\ 的 endcard.long（要是影片），變成 marks.json 的 insert（id 是 endcard，end 是真：永遠在最後面，不看 c、t，每個算插入時間的地方都要認 end）。按鈕動畫是 endcard.cta {file, match, lead}（透明 webm，聲音已經在裡面），放在最後一分鐘最後一次講到「訂閱」的地方，placements 的 source 是 brand。使用者刪掉就不再加。YouTube 片尾最長 20 秒，影片空位要留給站方的元素，不可以放字。B 站版跟著「結尾卡」一起拿掉 |
 | onejob.py | 同一支影片一次只輸出一個（work\_export.lock，程式結束自己放開）；edited 是最後修改時間，用來判斷成品是不是舊的。輸出不卡住的東西也在這裡：awake（不讓電腦睡著）、run（ffmpeg 超時就停）、Progress（整體進度）、found（找到別的程式開的輸出） |
 | insert.py | 插入片段：迷因、動畫、圖片。上網抓、迷因庫、點子（do_ideas）、輸出（render_clip） |
 | cards.py | 特殊字卡（s_ 開頭）的畫法。新增樣式要同時改 cards.STYLES 和 index.html 的 STY_ZH |

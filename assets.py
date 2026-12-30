@@ -704,7 +704,7 @@ def run(job_path, progress=None):
     pl_path = os.path.join(work, "placements.json")
     old = json.load(open(pl_path, encoding="utf-8")) if os.path.exists(pl_path) else []
     ok_keys = {a["key"] for a in assets} | {k for k, a in cache.items() if a.get("motion") or a.get("dup_of") or a.get("ext")}
-    manual = [p for p in old if p.get("source") in ("manual", "claude", "style") and p["key"] in ok_keys]
+    manual = [p for p in old if p.get("source") in ("manual", "claude", "style", "long", "brand") and p["key"] in ok_keys]
     todo = [a for a in assets if a["key"] not in {p["key"] for p in manual}]
     removed = {p["key"] for p in old if p.get("source") == "removed"}
     todo = [a for a in todo if a["key"] not in removed]

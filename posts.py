@@ -89,7 +89,7 @@ def shifts(ctx):
     al = ST._read(os.path.join(ctx["work"], "assets.json"), {})
     for m in mk:
         if m.get("kind") == "insert" and m.get("key") in al:
-            t = ST.mark_time(ctx["spans"], m["c"], m["t"])
+            t = ctx["total"] if m.get("end") else ST.mark_time(ctx["spans"], m["c"], m["t"])
             out.append((ctx["total"] if t is None else t, float(m.get("dur") or 2)))
     _, brand, _ = finish.settings(ctx["job"], ctx["kind"])
     f = finish.asset(ctx["job"].get("brand"), (brand.get("intro") or {}).get(ctx["kind"]))

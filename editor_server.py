@@ -414,6 +414,12 @@ def pv_state(items, pls):
 
 
 def assets_state():
+    try:
+        with MARK_LOCK:
+            fresh("automarks").endmark(JOB)                      # 品牌的結尾影片：排在時間軸最後面
+            fresh("automarks").ctamark(JOB)                      # 講到「訂閱」時的按鈕動畫
+    except Exception as e:  # noqa: BLE001
+        print("結尾畫面略過：", e, flush=True)
     d = AS.asset_dir(PROJ)
     cache_p = os.path.join(WORK, "assets.json")
     cache = json.load(open(cache_p, encoding="utf-8")) if os.path.exists(cache_p) else {}
@@ -1120,6 +1126,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 automarks = fresh("automarks")
                 with MARK_LOCK:
                     n = automarks.generate(JOB)
+                    automarks.endmark(JOB)
                 if n:
                     print(f"自動放上品牌標籤 {n} 個（例如講到 A賞 就出現 A賞 標籤）", flush=True)
             except Exception as e:  # noqa: BLE001
@@ -2080,7 +2087,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._json({"ok": True, "mark": m})
         if path == "/api/mark_delete":
             old = next((x for x in load_marks() if x["id"] == body["id"]), None)
-            if old and old.get("auto"):
+            if old and (old.get("auto") or old["id"] == "endcard"):
                 automarks = fresh("automarks")
                 automarks.forget(WORK, old["id"])
             with MARK_LOCK:

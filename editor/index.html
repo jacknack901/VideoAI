@@ -2053,7 +2053,7 @@ let MARKS = [], peekEnd = null, prevT = 0, qpKind = null;
 const SFX_NAME = p => p.replace(/\\/g, '/').split('/').pop().replace(/\.[^.]+$/, '').replace(/^\d+_/, '');
 const STY_ZH = { white: '白字黑陰影', pop: '黃色重點字', card: '黑底字卡', red: '紅底標籤', c_yg: '封面黃綠漸層', c_yellow: '封面亮黃粗字', c_white: '封面白色粗字', c_gold: '封面金色漸層', c_cyan: '封面冰藍漸層', c_tag: '紅色斜標籤', c_brush: '紅色刷色底', s_red: '紅色火焰漸層', s_orange: '橘色漸層', s_pink: '粉紅漸層', s_purple: '紫色漸層', s_redline: '白字紅框', s_blueline: '白字藍框', s_3d: '立體字', s_neon: '霓虹燈', s_glitch: '故障風', s_marker: '螢光筆', s_news: '快訊條', s_price: '價格吊牌', s_bubble: '對話框', s_think: '內心話', s_burst: '爆炸框', s_note: '便利貼', s_ticket: '一番賞票券', s_stamp: '印章', s_manga: '漫畫集中線', s_warn: '警告條' };
 async function loadMarks() { MARKS = await (await fetch('/api/marks')).json(); markChips(); renderMarkList(); tlDirty = true; }
-function markRaw(m) { return offsets[m.c] + m.t; }
+function markRaw(m) { return m.end && spans.length ? spans[spans.length - 1].pe : offsets[m.c] + m.t; }      // end：品牌的結尾畫面，永遠在最後
 function closeQp() { $('#qp').style.display = 'none'; qpKind = null; }
 function openQp(html, kind) {
   const q = $('#qp'); q.innerHTML = html; q.style.display = 'block'; qpKind = kind;
@@ -3296,7 +3296,7 @@ function insTarget(t, L, free) {                     // t：片段左邊想放�
   const s = L.filter(x => Math.abs(x.et - et) <= .02); if (!s.length) return { et, o: 0 }; return { et: s[0].et, o: t < s[0].a + .001 ? s[0].o - .5 : s[s.length - 1].o + .5 };
 }
 async function insMove(m, tg) {
-  const raw = editToRaw(tg.et), z = spans[spans.length - 1], end = tg.et >= editLen - .03, [c, ct] = end ? [z.c, z.e] : clipTime(raw), at = { c, t: Math.round(ct * 100) / 100 };
+  const raw = editToRaw(tg.et), z = spans[spans.length - 1], end = tg.et >= editLen - .03, [c, ct] = end ? [z.c, z.e] : clipTime(raw), at = { c, t: Math.round(ct * 100) / 100, ...(m.end && !end ? { end: false } : {}) };
   const cur = insList(), rest = insList(m.id), all = [...rest, { m, et: tg.et, o: tg.o }].sort((p, q) => Math.abs(p.et - q.et) > .02 ? p.et - q.et : p.o - q.o), sib = new Set(rest.filter(x => Math.abs(x.et - tg.et) <= .02).map(x => x.m.id));
   if (all.every((x, i) => x.m.id === cur[i].m.id) && Math.abs(cur.find(x => x.m.id === m.id).et - tg.et) < .015) return false;
   // o 是整條時間軸上的先後，每一段都寫清楚，復原時才換得回來

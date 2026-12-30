@@ -533,14 +533,24 @@ def main(bl=False):
     fix = [x for x in fixed.active(bname, work, kind, brand) if "f:" + x["id"] not in off]
     intro = asset(bname, (brand.get("intro") or {}).get(kind))
     endcard = None if "end" in off else asset(bname, (brand.get("endcard") or {}).get(kind))
+    placed = False
+    if kind == "long" and not reel:                                # 要在讀素材和標記之前做
+        import automarks as AM
+        try:
+            AM.endmark(sys.argv[1])
+            AM.ctamark(sys.argv[1])
+        except Exception as e:  # noqa: BLE001
+            print("  結尾畫面略過：", e, flush=True)
+        placed = bool(endcard) and AM.end_done(work)
+        endcard = None if placed else endcard                      # 已經排在時間軸最後面，不要再接一次
     if reel:
         intro, endcard = None, reel.get("cta")
     end_sec = (cfg.get("end_card") or {}).get("seconds", 3)
     missing = [n for n, v in (("intro", (brand.get("intro") or {}).get(kind) and not intro),
-                              ("endcard", (brand.get("endcard") or {}).get(kind) and not endcard and "end" not in off)) if v]
+                              ("endcard", (brand.get("endcard") or {}).get(kind) and not endcard and not placed and "end" not in off)) if v]
     yn = lambda x: "有" if x else "無"  # noqa: E731
     zh = {"intro": "片頭", "endcard": "結尾卡"}
-    print(f"  固定圖示：{len(fix)} 個　片頭：{yn(intro)}　結尾卡：{yn(endcard)}" +
+    print(f"  固定圖示：{len(fix)} 個　片頭：{yn(intro)}　結尾卡：{'在時間軸最後面' if placed else yn(endcard)}" +
           (f"（brand.json 有設定但找不到檔案：{'、'.join(zh[m] for m in missing)}）" if missing else ""), flush=True)
 
     inputs, fc, seq = [], [], []
@@ -574,7 +584,7 @@ def main(bl=False):
     # reinit_filter 0：片段的色彩標記不同時，不要中途重建濾鏡，不然 setpts 的 N 會從頭算，後面整段掉格
     inputs += ["-reinit_filter", "0", "-f", "concat", "-safe", "0", "-i", vlist, "-i", body]            # 畫面直接讀一段一段的片段，聲音是另一個檔
     b = idx
-    layers = [x for x in asset_layers(work, phrases, spans, W, H, fps, vertical) if not bl or x[7].get("key") not in bili.drops(work)] if not reel else []
+    layers = [x for x in asset_layers(work, phrases, spans, W, H, fps, vertical) if not bl or x[7].get("key") not in bili.drops(work) and not (x[7].get("source") == "brand" and "end" in off)] if not reel else []
     print(f"  素材：{len(layers)} 個" + ("（子母畫面 {} / 全螢幕 {}）".format(
         sum(x[4] != "full" for x in layers), sum(x[4] == "full" for x in layers)) if layers else "（素材分頁沒有放任何素材）"), flush=True)
     if reframe:
@@ -763,7 +773,7 @@ def main(bl=False):
         fc.append(f"{vsrc}{af0},volume={gain}dB[a{b}]")
     idx = nxt
     import insert
-    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, segs, W, H, fps, sfx_root(style), lambda x: print(x, flush=True), not short, bili.drops(work) if bl else (), tz)] if not reel else []
+    cuts = [(t, f, d, m) for t, f, d, m in insert.clips_for(work, spans, segs, W, H, fps, sfx_root(style), lambda x: print(x, flush=True), not short, {*bili.drops(work), *(m_.get("key") for m_ in ST._read(os.path.join(work, "marks.json"), []) if m_.get("end") and "end" in off)} if bl else (), tz)] if not reel else []
     if cuts:
         print(f"  插入片段：{len(cuts)} 個，成品多 {sum(x[2] for x in cuts):.1f} 秒", flush=True)
     ins_at = [(t, d, m) for t, _, d, m in cuts]

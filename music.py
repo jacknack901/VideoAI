@@ -247,7 +247,7 @@ def pushes(work, spans, body):
     al, out = ST._read(os.path.join(work, "assets.json"), {}), []
     for m in ST._read(os.path.join(work, "marks.json"), []):
         if m.get("kind") == "insert" and m.get("key") in al:
-            t = ST.mark_time(spans, m["c"], m["t"])
+            t = body if m.get("end") else ST.mark_time(spans, m["c"], m["t"])
             out.append((seg_out(spans, m) or body if t is None else t, float(m.get("dur") or 2)))
     return out
 
@@ -262,7 +262,8 @@ def timeline(job_path):
     body = sum(b - a for _, a, b in ctx["spans"])
     pu = pushes(ctx["work"], ctx["spans"], body)
     cfg, brand, _ = finish.settings(ctx["job"], ctx["kind"])
-    end = finish.asset(ctx["job"].get("brand"), (brand.get("endcard") or {}).get(ctx["kind"]))
+    import automarks
+    end = None if automarks.end_done(ctx["work"]) and ctx["kind"] == "long" else finish.asset(ctx["job"].get("brand"), (brand.get("endcard") or {}).get(ctx["kind"]))
     total = body + sum(d for _, d in pu) + ((finish.card_len(end, (cfg.get("end_card") or {}).get("seconds", 3))) if end else 0)
     return place(segments(segs, ctx["spans"]), pu, total), round(total, 2)
 

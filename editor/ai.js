@@ -152,7 +152,7 @@ const T_blur = () => { const a = document.activeElement; if (a && a.blur) a.blur
 // 一個素材的畫面。滿版的要等真的有畫面才顯示（.ok）：以前先蓋上黑底再載入，換畫面時會閃一下黑
 const ovMk = (p, cf) => {
   const a = aByKey[p.key], sg = p.key + p.mode, media = a.type === 'video' ? `<video src="${vsrc(a.key)}" muted playsinline preload="auto"></video>` : `<img src="/afile?key=${a.key}${a.cut ? '&cut=1' : ''}">`, full = p.mode === 'full' && !a.cut && p.x == null, d = document.createElement('div'), bx = plBox(p, a, v.videoHeight > v.videoWidth);
-  d.innerHTML = full ? `<div class="full${a.cutv ? ' cv' : ''}">${media}</div>` : `<div class="ed ${a.cut || a.alpha || a.cutv ? '' : 'box'}" data-ek="pl" data-id="${p.key}" title="拖曳移動、拉右下角調大小、點兩下回到預設位置" style="left:${bx.x * 100}%;top:${bx.y * 100}%;width:${bx.w * 100}%">${media}<i class="hd"></i></div>`;
+  d.innerHTML = full ? `<div class="full${a.cutv || a.alpha ? ' cv' : ''}">${media}</div>` : `<div class="ed ${a.cut || a.alpha || a.cutv ? '' : 'box'}" data-ek="pl" data-id="${p.key}" title="拖曳移動、拉右下角調大小、點兩下回到預設位置" style="left:${bx.x * 100}%;top:${bx.y * 100}%;width:${bx.w * 100}%">${media}<i class="hd"></i></div>`;
   const e = d.firstChild, m = e.querySelector('video,img'), ok = () => e.classList.add('ok'); e.dataset.sg = sg; e.dataset.cf = cf;
   if (full) { if (a.type !== 'video') { m.decode ? m.decode().then(ok, ok) : m.onload = ok; } else { const see = () => m.seeking ? m.addEventListener('seeked', see, { once: true }) : ok(); m.readyState >= 2 ? see() : m.addEventListener('loadeddata', see, { once: true }); m.addEventListener('error', ok, { once: true }); } }
   return e;
