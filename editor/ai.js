@@ -164,7 +164,7 @@ function ovSoon(cfOf) {
   OVP.forEach((e, k) => { if (!keep.has(k)) { const m = e.isConnected ? null : e.querySelector('video'); if (m && L.length) { m.removeAttribute('src'); m.load(); } OVP.delete(k); } });
 }
 overlay = function (t) {
-  const o = $('#ovl'), act = A.placements.map(p => [p, plStart(p)]).filter(([p, s]) => s !== null && t >= s && t < s + p.dur && aByKey[p.key]), vert = v.videoHeight > v.videoWidth, vcf = p => (aByKey[p.key].cutv ? aByKey[p.key].vcut.file : ''), sig = act.map(([p]) => p.key + p.mode + vcf(p)).join();
+  const o = $('#ovl'), n0 = ovNow(t), act = A.placements.map(p => { const s = plStart(p); return [p, s === null ? null : ovAt(n0, s)]; }).filter(([p, w]) => w !== null && w >= 0 && w < p.dur && aByKey[p.key]), vert = v.videoHeight > v.videoWidth, vcf = p => (aByKey[p.key].cutv ? aByKey[p.key].vcut.file : ''), sig = act.map(([p]) => p.key + p.mode + vcf(p)).join();
   if (performance.now() - (overlay.t || 0) > 400) { overlay.t = performance.now(); ovSoon(vcf); }
   if (sig !== ovlKey) {
     const old = ovlKey === null ? new Map() : new Map([...o.children].map(e => [e.dataset.sg, e])); ovlKey = sig; const want = [];
@@ -175,9 +175,9 @@ overlay = function (t) {
     });
     o.replaceChildren(...want);
   }
-  act.forEach(([p, s], i) => {
-    const e = o.children[i]; if (!e) return; if (e.classList.contains('ed') && (!drag || drag.el !== e)) { e.style.transformOrigin = 'center'; applyAnim(e, animState(p, 'pl', t - s, s + p.dur - t, aByKey[p.key])); }
-    const vv = e.querySelector('video'); if (vv) { let w = t - s; const a_ = aByKey[p.key]; if (a_.alpha && v.paused && SEL && SEL.id === p.key && w < p.dur * .55) w = p.dur * .55; if (Math.abs(vv.currentTime - w) > (v.paused ? .04 : .3) && !vv.seeking) vv.currentTime = w; if (v.paused !== vv.paused) v.paused ? vv.pause() : vv.play().catch(() => { }); }
+  act.forEach(([p, w0], i) => {
+    const e = o.children[i]; if (!e) return; if (e.classList.contains('ed') && (!drag || drag.el !== e)) { e.style.transformOrigin = 'center'; applyAnim(e, animState(p, 'pl', w0, p.dur - w0, aByKey[p.key])); }
+    const vv = e.querySelector('video'); if (vv) { let w = w0; const a_ = aByKey[p.key]; if (a_.alpha && v.paused && SEL && SEL.id === p.key && w < p.dur * .55) w = p.dur * .55; if (Math.abs(vv.currentTime - w) > (v.paused ? .04 : .3) && !vv.seeking) vv.currentTime = w; if (v.paused !== vv.paused) v.paused ? vv.pause() : vv.play().catch(() => { }); }
   });
 };
 ovlKey = null;
@@ -474,7 +474,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 const _vt = setInterval(() => {
   $('#ovl').querySelectorAll('video').forEach(x => { const id = (x.closest('[data-id]') || x.closest('[data-sg]') || {}).dataset, p = id && A.placements.find(q => q.key === id.id || q.key + q.mode === id.sg); if (!p) return; const vol = Math.min(1, p.vol || 0); if (x.muted !== !vol) x.muted = !vol; if (vol && x.volume !== vol) x.volume = vol; });
 }, 100);
-const plDuck = () => { const t = v.currentTime; let d = 1; A.placements.forEach(p => { if (p.vol > 0 && p.duck != null) { const s = plStart(p); if (s !== null && t >= s && t < s + p.dur) d = Math.min(d, p.duck); } }); return d; };
+const plDuck = () => { const t = v.currentTime; let d = 1; A.placements.forEach(p => { if (p.vol > 0 && p.duck != null) { const s = plStart(p); const w = s === null ? null : ovAt(ovNow(t), s); if (w !== null && w >= 0 && w < p.dur) d = Math.min(d, p.duck); } }); return d; };
 
 // ===================================================================
 //  長影片選片段：整支丟進來，只切要用的幾秒

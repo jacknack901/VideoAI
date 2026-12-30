@@ -257,9 +257,9 @@
   .ed .hd { display:none; position:absolute; right:-9px; bottom:-9px; width:18px; height:18px; border-radius:50%; background:var(--accent); border:2px solid #000; cursor:nwse-resize; }
   .stage.editing .ed { pointer-events:auto; cursor:move; outline:2px dashed #ffd400aa; outline-offset:2px; }
   .stage.editing .ed:hover { outline-color:#ffd400; }
-  .stage.editing #ovlT, .stage.editing #ovlI { pointer-events:auto; cursor:move; outline:2px dashed #ffd400aa; outline-offset:2px; }
+  .stage.editing :is(#ovlT,.ovX), .stage.editing #ovlI { pointer-events:auto; cursor:move; outline:2px dashed #ffd400aa; outline-offset:2px; }
   .stage.editing .ed .hd { display:block; }
-  .stage.editing #ovlT.ed img { pointer-events:none; }
+  .stage.editing :is(#ovlT,.ovX).ed img { pointer-events:none; }
   #ovlTi { display:block; }
   .trk { background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:6px 8px 8px; user-select:none; }
   .trk-head { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--dim); margin-bottom:4px; }
@@ -288,12 +288,12 @@
   .guide { position:absolute; background:#ff3bd4; pointer-events:none; display:none; z-index:5; }
   #ovlI img { width:100%; display:block; }
   #ovlIntro { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#000c; color:#ffd24d; padding:8px 16px; border-radius:8px; font-size:14px; display:none; pointer-events:none; }
-  #ovlT { position:absolute; display:none; pointer-events:none; transform:translate(-50%,-50%); white-space:nowrap; transform-origin:50% 50%; }
-  #ovlT span { font-family:"Mantou Sans","Microsoft JhengHei",sans-serif; font-size:4.2vw; font-weight:700; padding:.15em .5em; border-radius:.35em; }
-  #ovlT.white span { color:#fff; -webkit-text-stroke:.06em #000; paint-order:stroke fill; text-shadow:.06em .08em 0 #000a; }
-  #ovlT.pop span { color:#fff200; -webkit-text-stroke:.06em #000; paint-order:stroke fill; text-shadow:.06em .08em 0 #000a; }
-  #ovlT.card span { color:#fff; background:#000c; }
-  #ovlT.red span { color:#fff; background:#e11e28; border:3px solid #fff; }
+  :is(#ovlT,.ovX) { position:absolute; display:none; pointer-events:none; transform:translate(-50%,-50%); white-space:nowrap; transform-origin:50% 50%; }
+  :is(#ovlT,.ovX) span { font-family:"Mantou Sans","Microsoft JhengHei",sans-serif; font-size:4.2vw; font-weight:700; padding:.15em .5em; border-radius:.35em; }
+  :is(#ovlT,.ovX).white span { color:#fff; -webkit-text-stroke:.06em #000; paint-order:stroke fill; text-shadow:.06em .08em 0 #000a; }
+  :is(#ovlT,.ovX).pop span { color:#fff200; -webkit-text-stroke:.06em #000; paint-order:stroke fill; text-shadow:.06em .08em 0 #000a; }
+  :is(#ovlT,.ovX).card span { color:#fff; background:#000c; }
+  :is(#ovlT,.ovX).red span { color:#fff; background:#e11e28; border:3px solid #fff; }
   .mlist div { display:flex; gap:10px; align-items:center; padding:7px 10px; border-bottom:1px solid var(--line); font-size:13.5px; cursor:pointer; }
   .mlist div:hover { background:#14171d; }
   .mlist .tm { font:12px Consolas,monospace; color:var(--dim); width:52px; }
@@ -1777,14 +1777,14 @@ stage.addEventListener('pointerdown', e => {
   const sr = stage.getBoundingClientRect(), er = el.getBoundingClientRect();
   selectItem({ kind: el.dataset.ek === 'pl' ? 'pl' : 'mk', id: el.dataset.id });
   drag = { el, kind: el.dataset.ek, id: el.dataset.id, resize: e.target.classList.contains('hd'), sx: e.clientX, sy: e.clientY, sr, er,
-           fs: el.dataset.ek === 'tx' ? parseFloat(el.dataset.s) || 1 : 0, iw: el.dataset.ek === 'tx' ? $('#ovlTi').getBoundingClientRect().width : 0 };
+           fs: el.dataset.ek === 'tx' ? parseFloat(el.dataset.s) || 1 : 0, iw: el.dataset.ek === 'tx' ? el.querySelector('img').getBoundingClientRect().width : 0 };
   el.setPointerCapture(e.pointerId);
 });
 stage.addEventListener('pointermove', e => {
   if (!drag) return;
   const { el, sr, er } = drag, dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
   if (drag.kind === 'tx') {
-    if (drag.resize) { const k = Math.max(.15, 1 + dx / Math.max(60, er.width)); el.dataset.s = (drag.fs * k).toFixed(3); $('#ovlTi').style.width = (drag.iw * k) + 'px'; return; }
+    if (drag.resize) { const k = Math.max(.15, 1 + dx / Math.max(60, er.width)); el.dataset.s = (drag.fs * k).toFixed(3); el.querySelector('img').style.width = (drag.iw * k) + 'px'; return; }
     let cx = (er.left + er.width / 2 + dx - sr.left) / sr.width, cy = (er.top + er.height / 2 + dy - sr.top) / sr.height;
     cx = Math.min(Math.max(cx, 0), 1); cy = Math.min(Math.max(cy, 0), 1);
     if (Math.abs(cx - .5) < .015) cx = .5;
@@ -2300,7 +2300,7 @@ const _build2 = build; build = function () { _build2(); markChips(); gapChips();
 // ---- 播放時預覽：音效會響、字卡會出現
 function marksTick(t) {
   prevT = t;
-  const im = MARKS.find(m => m.kind === 'image' && t >= markRaw(m) && t < markRaw(m) + (m.dur || 4));
+  const n0 = ovNow(t), im = MARKS.find(m => { if (m.kind !== 'image') return false; const w = ovAt(n0, markRaw(m)); return w !== null && w >= 0 && w < (m.dur || 4); });
   const oi = $('#ovlI');
   if (im) {
     const src = `/brandfile?b=${encodeURIComponent(im.brand || '')}&f=${encodeURIComponent(im.file)}`;
@@ -2310,15 +2310,20 @@ function marksTick(t) {
       oi.style.left = bx.x * 100 + '%'; oi.style.top = bx.y * 100 + '%'; oi.style.width = bx.w * 100 + '%'; oi.style.right = '';
     }
     oi.dataset.id = im.id; oi.style.display = 'block';
-    if (!drag || drag.el !== oi) { oi.style.transformOrigin = 'center'; applyAnim(oi, animState(im, 'mk', t - markRaw(im), markRaw(im) + (im.dur || 4) - t)); }
+    if (!drag || drag.el !== oi) { oi.style.transformOrigin = 'center'; applyAnim(oi, animState(im, 'mk', ovAt(n0, markRaw(im)), (im.dur || 4) - ovAt(n0, markRaw(im)))); }
   } else if (oi.style.display !== 'none') oi.style.display = 'none';
   const it = MARKS.find(m => m.kind === 'intro' && Math.abs(t - markRaw(m)) < 1.2);
   $('#ovlIntro').style.display = it ? 'block' : 'none';
-  const tm = MARKS.find(m => m.kind === 'text' && t >= markRaw(m) && t < markRaw(m) + (m.dur || 2));
-  const o = $('#ovlT');
-  if (tm) {
-    o.className = 'ed'; o.dataset.ek = 'tx'; o.dataset.id = tm.id; o.style.display = 'block';
-    const img = $('#ovlTi'), vert = v.videoHeight > v.videoWidth, FW = vert ? 1080 : 1920;
+  const at = ovNow(t), tms = MARKS.filter(m => m.kind === 'text').map(m => [m, ovAt(at, markRaw(m))]).filter(([m, w]) => w !== null && w >= 0 && w < (m.dur || 2));      // 同一時間可以有好幾張，跟輸出一樣
+  const all = [$('#ovlT'), ...document.querySelectorAll('.ovX')];
+  while (all.length < tms.length) { const c = all[0].cloneNode(true); c.removeAttribute('id'); c.querySelector('img').removeAttribute('id'); delete c.querySelector('img').dataset.src; c.classList.add('ovX'); all[all.length - 1].after(c); all.push(c); }
+  const vert = v.videoHeight > v.videoWidth, FW = vert ? 1080 : 1920, used = new Set(), put = new Map();
+  tms.forEach(([m]) => { const e = all.find(x => x.dataset.id === m.id && x.style.display !== 'none' && !used.has(x)); if (e) { put.set(m.id, e); used.add(e); } });      // 已經在畫面上的不要換人，圖才不會重載
+  tms.forEach(([m]) => { if (!put.has(m.id)) { const e = all.find(x => !used.has(x)); put.set(m.id, e); used.add(e); } });
+  all.forEach(e => { if (!used.has(e) && e.style.display !== 'none') e.style.display = 'none'; });
+  tms.forEach(([tm, w]) => {
+    const o = put.get(tm.id), img = o.querySelector('img');
+    o.className = o.id ? 'ed' : 'ed ovX'; o.dataset.ek = 'tx'; o.dataset.id = tm.id; o.style.display = 'block';
     const src = `/cardpng?style=${encodeURIComponent(tm.style || 'white')}&v=${vert ? 1 : 0}&text=${encodeURIComponent(tm.text || '')}${tm.hl ? '&hl=' + encodeURIComponent(tm.hl) : ''}`;
     if (img.dataset.src !== src) { img.dataset.src = src; img.src = src; }
     if (!drag || drag.el !== o) {
@@ -2326,11 +2331,18 @@ function marksTick(t) {
       o.style.left = b.cx * 100 + '%'; o.style.top = b.cy * 100 + '%'; o.style.right = 'auto';
       o.dataset.s = b.s;
       if (img.naturalWidth) img.style.width = (img.naturalWidth * stage.clientWidth / FW * b.s) + 'px';
+      applyAnim(o, animState(tm, 'tx', w, (tm.dur || 2) - w), 'translate(-50%,-50%)');
     }
-    if (!drag || drag.el !== o) applyAnim(o, animState(tm, 'tx', t - markRaw(tm), markRaw(tm) + (tm.dur || 2) - t), 'translate(-50%,-50%)');
-  }
-  else if (o.style.display !== 'none') o.style.display = 'none';
+  });
+  studioTick();                                                  // 推近跟著換鏡頭，不要慢一拍
 }
+// 蓋上去的東西（素材、字卡）播了幾秒：用成品時間算。中間剪掉的不可以算進去，不然過了接點畫面會往前跳、字卡提早不見
+function ovPos(r) {
+  for (let i = 0; i < spans.length; i++) { const s = spans[i]; if (r >= s.ps - .08 && r <= s.pe + .02) return cum[i] + Math.max(0, Math.min(r, s.pe) - s.ps); }
+  let b = null, bd = .8; spans.forEach((s, i) => { const d = s.ps - r; if (d >= 0 && d <= bd) { bd = d; b = cum[i]; } }); return b;
+}
+function ovNow(t) { return mode === 'edit' && spans.length ? { e: cur >= 0 && spans[cur] && t >= spans[cur].ps - .02 && t <= spans[cur].pe + .02 ? cum[cur] + Math.max(0, Math.min(t, spans[cur].pe) - spans[cur].ps) : rawToEdit(t) } : { r: t }; }
+function ovAt(n, start) { if (n.r != null) return n.r - start; const a = ovPos(start); return a === null ? null : Math.round((n.e - a) * 1e4) / 1e4; }
 
 // ================= 專有名詞表 =================
 $('#bGloss').onclick = async () => {
@@ -3594,7 +3606,7 @@ renderInsp = function () {
   if (k === 'tx') {
     $('#iSty').onclick = e => { const b = e.target.closest('[data-s]'); if (b) saveSel({ style: b.dataset.s }); };
     const T = $('#inTx'); let tm; const sv = async () => { clearTimeout(tm); const val = T.value.trim(); if (!val || val === o.text) return; await saveMark({ ...o, text: val }); if (SEL && SEL.id === o.id && document.activeElement !== T) renderInsp(); else o.text = val; tlSig = ''; };
-    T.oninput = () => { const m = MARKS.find(x => x.id === o.id); clearTimeout(tm); tm = setTimeout(() => { if (m && T.value.trim()) { const img = $('#ovlTi'); img.dataset.src = ''; img.src = `/cardpng?style=${o.style || 'white'}&v=${v.videoHeight > v.videoWidth ? 1 : 0}&text=${encodeURIComponent(T.value.trim())}`; } }, 250); };
+    T.oninput = () => { const m = MARKS.find(x => x.id === o.id); clearTimeout(tm); tm = setTimeout(() => { if (m && T.value.trim()) { const img = ([$('#ovlT'), ...document.querySelectorAll('.ovX')].find(x => x.dataset.id === m.id && x.style.display !== 'none') || $('#ovlT')).querySelector('img'); img.dataset.src = ''; img.src = `/cardpng?style=${o.style || 'white'}&v=${v.videoHeight > v.videoWidth ? 1 : 0}&text=${encodeURIComponent(T.value.trim())}`; } }, 250); };
     T.onblur = sv; T.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); T.blur(); } };
   }
 };
