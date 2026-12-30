@@ -390,6 +390,11 @@ def drop_shaky(P, work):
         if x.get("mute") and steady.shaky(work, int(x["clip"]) - 1, x["s"], x["e"])[0] > 1.15:
             L = [(min(b, x["e"]) - max(a, x["s"]), max(a, x["s"]), min(b, x["e"])) for a, b in steady.calm(work, int(x["clip"]) - 1)]
             n, a, b = max(L, default=(0, 0, 0))
+            if n < 1.8:                                          # 原本選的都在晃：換同一支裡穩、而且別的地方沒用到的
+                c, sec = int(x["clip"]), x["e"] - x["s"]
+                busy = [(y["s"], y["e"]) for y in P["shots"] if y is not x and int(y["clip"]) == c] + [(float(o["s"]), float(o["s"]) + float(o["d"])) for y in P["shots"] for o in y.get("over") or [] if o.get("clip") and int(o["clip"]) == c]
+                L = [(min(q - p, sec), p, min(q, p + sec)) for p, q in steady.calm(work, c - 1) if not any(min(min(q, p + sec), v) - max(p, u) > .05 for u, v in busy)]
+                n, a, b = max(L, default=(0, 0, 0))
             if n < 1.8:
                 if out and x.get("chapter"):                     # 章節標題不可以跟著不見：留最穩的樣子
                     out.append(x)
