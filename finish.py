@@ -297,6 +297,19 @@ def mark_layers(work, spans, style):
 
 
 def text_card_png(text, style, W, H, vertical, path, scale=1.0, hl=""):
+    """字卡的圖。不管哪種樣式、放多大，看得到的字一定比畫面窄（預覽和輸出都用這張，大小才會一樣）"""
+    from PIL import Image
+    _card_png(text, style, W, H, vertical, path, scale, hl)
+    lim = int(W * (safe.CW if vertical else .92))
+    im = Image.open(path).convert("RGBA")
+    b = im.getchannel("A").point(lambda v: 255 if v > 24 else 0).getbbox()
+    if b and b[2] - b[0] > lim:
+        k = lim / (b[2] - b[0])
+        im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS).save(path, "PNG")
+    return path
+
+
+def _card_png(text, style, W, H, vertical, path, scale=1.0, hl=""):
     """字卡 / 重點字 image (Mantou Sans, same look as the subtitles)."""
     from PIL import Image, ImageDraw, ImageFilter
     text = text.rstrip(" ,，、") or text                       # 從字幕帶過來的逗號不要印在字卡上

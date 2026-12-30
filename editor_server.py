@@ -1068,12 +1068,16 @@ class H(http.server.BaseHTTPRequestHandler):
             d = os.path.join(WORK, "_cardcache")
             os.makedirs(d, exist_ok=True)
             hl = q.get("hl", [""])[0][:20]
-            fp = os.path.join(d, hashlib.md5(f"{text}|{hl}|{style}|{vert}|{os.path.getmtime(F_.__file__)}|{os.path.getmtime(F_.cards.__file__)}".encode()).hexdigest() + ".png")
+            try:
+                big = round(max(.3, min(4.0, float(q.get("s", ["1"])[0]))), 2)      # 放多大也要一起畫：太寬時會縮到畫面裡，跟輸出一樣
+            except ValueError:
+                big = 1.0
+            fp = os.path.join(d, hashlib.md5(f"{text}|{hl}|{style}|{vert}|{big}|{os.path.getmtime(F_.__file__)}|{os.path.getmtime(F_.cards.__file__)}".encode()).hexdigest() + ".png")
             if not os.path.exists(fp):
                 try:
                     with CARD_LOCK:                      # one at a time: the drawing code is loaded on first use
                         if not os.path.exists(fp):
-                            F_.text_card_png(text or " ", style, 1080 if vert else 1920, 1920 if vert else 1080, vert, fp + ".tmp.png", 1.0, hl)
+                            F_.text_card_png(text or " ", style, 1080 if vert else 1920, 1920 if vert else 1080, vert, fp + ".tmp.png", big, hl)
                             os.replace(fp + ".tmp.png", fp)
                 except Exception as e:  # noqa: BLE001
                     print("字卡預覽失敗：", e, flush=True)

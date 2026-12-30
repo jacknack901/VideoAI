@@ -2319,7 +2319,7 @@ function marksTick(t) {
   $('#ovlIntro').style.display = it ? 'block' : 'none';
   const at = ovNow(t), tms = MARKS.filter(m => m.kind === 'text').map(m => [m, ovAt(at, markRaw(m))]).filter(([m, w]) => w !== null && w >= 0 && w < (m.dur || 2));      // 同一時間可以有好幾張，跟輸出一樣
   const all = [$('#ovlT'), ...document.querySelectorAll('.ovX')];
-  while (all.length < tms.length) { const c = all[0].cloneNode(true); c.removeAttribute('id'); c.querySelector('img').removeAttribute('id'); delete c.querySelector('img').dataset.src; c.classList.add('ovX'); all[all.length - 1].after(c); all.push(c); }
+  while (all.length < tms.length) { const c = all[0].cloneNode(true); c.removeAttribute('id'); c.querySelector('img').removeAttribute('id'); delete c.querySelector('img').dataset.src; delete c.querySelector('img').dataset.rs; c.classList.add('ovX'); all[all.length - 1].after(c); all.push(c); }
   const vert = v.videoHeight > v.videoWidth, FW = vert ? 1080 : 1920, used = new Set(), put = new Map();
   tms.forEach(([m]) => { const e = all.find(x => x.dataset.id === m.id && x.style.display !== 'none' && !used.has(x)); if (e) { put.set(m.id, e); used.add(e); } });      // 已經在畫面上的不要換人，圖才不會重載
   tms.forEach(([m]) => { if (!put.has(m.id)) { const e = all.find(x => !used.has(x)); put.set(m.id, e); used.add(e); } });
@@ -2328,12 +2328,12 @@ function marksTick(t) {
     const o = put.get(tm.id), img = o.querySelector('img');
     o.className = o.id ? 'ed' : 'ed ovX'; o.dataset.ek = 'tx'; o.dataset.id = tm.id; o.style.display = 'block';
     const src = `/cardpng?style=${encodeURIComponent(tm.style || 'white')}&v=${vert ? 1 : 0}&text=${encodeURIComponent(tm.text || '')}${tm.hl ? '&hl=' + encodeURIComponent(tm.hl) : ''}`;
-    if (img.dataset.src !== src) { img.dataset.src = src; img.src = src; }
     if (!drag || drag.el !== o) {
-      const b = txBox(tm);
+      const b = txBox(tm), u = src + '&s=' + (+b.s).toFixed(2);      // 圖照實際大小畫，太寬的會縮進畫面，跟輸出一樣。拖大小的時候先把舊圖放大，放開再換
+      if (img.dataset.src !== u) { img.dataset.src = u; img.onload = () => { img.dataset.rs = b.s; }; img.src = u; }
       o.style.left = b.cx * 100 + '%'; o.style.top = b.cy * 100 + '%'; o.style.right = 'auto';
       o.dataset.s = b.s;
-      if (img.naturalWidth) img.style.width = (img.naturalWidth * stage.clientWidth / FW * b.s) + 'px';
+      if (img.naturalWidth && img.dataset.rs) img.style.width = (img.naturalWidth * stage.clientWidth / FW * b.s / img.dataset.rs) + 'px';
       applyAnim(o, animState(tm, 'tx', w, (tm.dur || 2) - w), 'translate(-50%,-50%)');
     }
   });
@@ -3610,7 +3610,7 @@ renderInsp = function () {
   if (k === 'tx') {
     $('#iSty').onclick = e => { const b = e.target.closest('[data-s]'); if (b) saveSel({ style: b.dataset.s }); };
     const T = $('#inTx'); let tm; const sv = async () => { clearTimeout(tm); const val = T.value.trim(); if (!val || val === o.text) return; await saveMark({ ...o, text: val }); if (SEL && SEL.id === o.id && document.activeElement !== T) renderInsp(); else o.text = val; tlSig = ''; };
-    T.oninput = () => { const m = MARKS.find(x => x.id === o.id); clearTimeout(tm); tm = setTimeout(() => { if (m && T.value.trim()) { const img = ([$('#ovlT'), ...document.querySelectorAll('.ovX')].find(x => x.dataset.id === m.id && x.style.display !== 'none') || $('#ovlT')).querySelector('img'); img.dataset.src = ''; img.src = `/cardpng?style=${o.style || 'white'}&v=${v.videoHeight > v.videoWidth ? 1 : 0}&text=${encodeURIComponent(T.value.trim())}`; } }, 250); };
+    T.oninput = () => { const m = MARKS.find(x => x.id === o.id); clearTimeout(tm); tm = setTimeout(() => { if (m && T.value.trim()) { const img = ([$('#ovlT'), ...document.querySelectorAll('.ovX')].find(x => x.dataset.id === m.id && x.style.display !== 'none') || $('#ovlT')).querySelector('img'); img.dataset.src = ''; img.src = `/cardpng?style=${o.style || 'white'}&v=${v.videoHeight > v.videoWidth ? 1 : 0}&text=${encodeURIComponent(T.value.trim())}&s=${(+txBox(m).s).toFixed(2)}`; } }, 250); };
     T.onblur = sv; T.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); T.blur(); } };
   }
 };

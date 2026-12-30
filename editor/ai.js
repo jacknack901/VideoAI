@@ -604,7 +604,7 @@ async function openCard(o) {
   drawCd(true); const i = $('#cdT'); if (i) { i.focus(); i.select(); }
 }
 const closeCd = () => { $('#cdDlg').style.display = 'none'; CD = null; };
-const cdImg = (k, t, vv) => `/cardpng?style=${k}&v=${vv}&text=${encodeURIComponent(t || '字卡文字')}`, cdV = () => v.videoHeight > v.videoWidth ? 1 : 0;
+const cdImg = (k, t, vv, s) => `/cardpng?style=${k}&v=${vv}${s ? '&s=' + (+s).toFixed(2) : ''}&text=${encodeURIComponent(t || '字卡文字')}`, cdV = () => v.videoHeight > v.videoWidth ? 1 : 0;
 const cdBtn = id => { const [ty, k] = [id[0], id.slice(2)], an = ty === 'a'; return `<button data-pick="${id}" class="${CD.pick === id ? 'on' : ''}"><img src="${an ? `/hf/t_${k}.webp` : cdImg(k, CD.shown, 0)}" loading="lazy"><span>${an ? `<i>動</i>${anT(k).name}` : STY_ZH[k]}</span></button>`; };
 function drawCdList() {
   const R = $('#cdDlg .cdr'), top = R.scrollTop; CD.shown = CD.text.trim(); const sec = (n, ids) => `<h4>${n}</h4><div class="cdg">${ids.map(cdBtn).join('')}</div>`;
@@ -781,7 +781,7 @@ function qzBox(o) {                    // 和 claude_pack.style_of 同一個算�
 function qzLay(fresh) {                 // 把選到的東西畫在影片上
   const L = $('#qzL'), o = QZ && QZ.i < QZ.items.length && qzOpt(); if (!o) { L.style.display = 'none'; L.innerHTML = ''; return; } L.style.display = 'block'; const b = qzBox(o), S = L.clientWidth, vert = v.videoHeight > v.videoWidth, pos = `left:${b.x * 100}%;top:${b.y * 100}%;width:${b.w * 100}%`;
   if (o.op === 'Z') { L.innerHTML = ''; return; }
-  if (o.op === 'C') { L.innerHTML = '<img>'; const i = L.firstChild; i.style.cssText = `left:${b.cx * 100}%;top:${b.cy * 100}%;transform:translate(-50%,-50%);visibility:hidden`; i.onload = () => { i.style.width = i.naturalWidth * S / (vert ? 1080 : 1920) * b.s + 'px'; i.style.visibility = ''; }; i.src = cdImg(QZ.sty[o.f[1]] || 'white', o.f[0], vert ? 1 : 0); }
+  if (o.op === 'C') { L.innerHTML = '<img>'; const i = L.firstChild; i.style.cssText = `left:${b.cx * 100}%;top:${b.cy * 100}%;transform:translate(-50%,-50%);visibility:hidden`; i.onload = () => { i.style.width = i.naturalWidth * S / (vert ? 1080 : 1920) + 'px'; i.style.visibility = ''; }; i.src = cdImg(QZ.sty[o.f[1]] || 'white', o.f[0], vert ? 1 : 0, b.s); }
   else if (o.op === 'A') { const t = anT(qzKind(o)); if (!t) return; L.innerHTML = `<iframe src="${prevUrl(qzKind(o), qzP(o), qzDur(o))}" allowtransparency="true" style="${pos};aspect-ratio:${t.size[0]}/${t.size[1]}"></iframe>`; }
   else if (o.op === 'N') L.innerHTML = `<div class="ph" style="${pos}">${esc2(o.f[0])}<br>套用時上網找圖</div>`;
   else if (o.op === 'P') { L.innerHTML = `<img style="${pos}">`; const i = L.firstChild; i.onload = () => { const a = qzAns(), r = i.naturalHeight / i.naturalWidth; if (a && Math.abs((a.r || 1) - r) > .02) { a.r = r; const c = qzBox(qzOpt()); i.style.left = c.x * 100 + '%'; i.style.top = c.y * 100 + '%'; i.style.width = c.w * 100 + '%'; } }; i.src = qzPic(qzKey(o)); }
