@@ -2958,10 +2958,10 @@ async function clApply(text, task, use) {              // 套用後重新載入�
 }
 async function clRestore() { if (!confirm('會回到上一次 Claude 修改之前，之後你自己改的也會一起還原。要繼續嗎？')) return; await save(false, true); clearTimeout(saveTimer); const r = await post2('/api/claude_restore'); if (r.error) return toast(r.error); dirty = false; try { sessionStorage.setItem('va_msg', '已還原'); } catch (e) { } location.reload(); }
 async function runClaude(task, say) {
-  if (!CL) await loadClaude(); if (!CL) return toast('請先按「立即更新剪輯器」'); if (!CL.st.ok && task !== 'music') { openTab('ai'); return toast(CL.st.installed ? '先登入 Claude，只要一次' : '先安裝 Claude Code，只要一次'); }
+  if (!CL) await loadClaude(); if (!CL) return toast('請先按「立即更新剪輯器」'); if (!CL.st.ok && task !== 'music' && task !== 'polish') { openTab('ai'); return toast(CL.st.installed ? '先登入 Claude，只要一次' : '先安裝 Claude Code，只要一次'); }
   await capSaving; v.pause(); await save(false, true);
   const r = await post2('/api/claude_run', { task, say, ...(task === 'ask' ? { at: nowD() } : {}) }); if (r.error) return toast(r.error);
-  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ music: '配樂', post: '寫文案', cover: '設計封面', cover_edit: '改封面', bili: '找導流的段落', reel: '剪短影音', style: '照你的風格剪', teaser: '挑開頭預告', english: '順字幕、翻英文', style_learn: '學剪輯風格' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
+  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ polish: '收停頓、重聽', music: '配樂', post: '寫文案', cover: '設計封面', cover_edit: '改封面', bili: '找導流的段落', reel: '剪短影音', style: '照你的風格剪', teaser: '挑開頭預告', english: '順字幕、翻英文', style_learn: '學剪輯風格' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
   for (;;) {
     $('#clwS').textContent = `${Math.round((Date.now() - t0) / 1000)} 秒。${CL.st.speed === 'deep' ? 'Claude 會自己試、自己看、改到好，大約 3～15 分鐘' : { style: '通常 2～4 分鐘', reel: '通常 2～4 分鐘', full: '通常 1～3 分鐘', style_learn: '大約 3～10 分鐘' }[task] || '通常 1 分鐘左右'}`; await new Promise(q => setTimeout(q, 800)); if (off) return;
     let j; try { j = await jget('/api/claude_job'); } catch (e) { continue; } if (j.running) { $('#clwT').textContent = j.msg || `Claude 正在${nm}`; continue; }
@@ -2972,7 +2972,7 @@ async function runClaude(task, say) {
     if (!err && task === 'english') { W.style.display = 'none'; await loadSubs(); await enDraw(); toast(say === 'missing' ? `補好 ${j.n} 行英文` : `順好了，${j.n} 行都有英文`); return; }
     if (!err && task === 'teaser') { dirty = false; clearTimeout(saveTimer); try { sessionStorage.setItem('va_msg', `預告放好了，${j.n} 段，另外兩種剪法在下面可以換`); sessionStorage.setItem('va_key', 'teaser'); } catch (e) { } location.reload(); await new Promise(() => { }); }
     if (!err && /^cover/.test(task)) { W.style.display = 'none'; cvSel = j.first; await loadCovers(); toast(task === 'cover' ? `設計好 ${j.n} 張` : '改好了，原本那張還在'); return; }
-    if (!err && ['ask', 'rough', 'first', 'card', 'full', 'style'].includes(task)) {
+    if (!err && ['ask', 'rough', 'first', 'card', 'full', 'style', 'polish'].includes(task)) {
       if (!j.applied) { W.style.display = 'none'; $('#askIn') && ($('#askIn').value = ''); await loadClaude(); return; }
       dirty = false; clearTimeout(saveTimer); try { sessionStorage.setItem('va_cl', JSON.stringify({ ...j.applied, use: j.use, tab: 'ai' })); } catch (e) { } location.reload(); await new Promise(() => { });
     } if (!err && task === 'music') { W.style.display = 'none'; return mxGot(j.segs, j.use); } if (!err && task === 'post') { W.style.display = 'none'; return poGot(j.use); } if (!err && task === 'pick') { W.style.display = 'none'; return qzOpen(j.use); } if (!err) { $('#clwT').textContent = '套用中'; $('#clwS').textContent = '有動畫的話要多等幾秒'; err = await clApply(j.text, task === 'picked' ? 'ask' : task, j.use); }

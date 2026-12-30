@@ -477,7 +477,8 @@ def smooth(work):
     zoom, on = [], False
     for i in range(1, len(seq)):
         a, b, T = seq[i - 1], seq[i], at[i]
-        jump = a[0] == b[0] and not any(x[0] <= T + .02 and x[1] >= T - .02 for x in cov)
+        jump = a[0] == b[0] and not 0 <= b[1] - a[2] < .45 and not any(       # 只收掉一點停頓的，人幾乎沒動，不用推近
+            x[0] <= T + .02 and x[1] >= T - .02 for x in cov)
         on = jump and not on
         if on:
             zoom.append(list(b))
@@ -606,6 +607,8 @@ def apply(job_path, P, sounds=(), say=lambda m: None, songs=None, root=""):
             pls.append({**p, "mode": "full", "anim_in": "none", "anim_out": "none"})
     ST._write(os.path.join(work, "marks.json"), marks)
     ST._write(os.path.join(work, "placements.json"), pls)
+    import polish
+    polish.tighten(work)
     smooth(work)
     bg = []
     for x in P.get("music") or []:
@@ -749,5 +752,11 @@ def run(job_path, sounds=(), root="", ask="", say=lambda m: None, alive=lambda: 
                 add(u)
         except Exception as e:  # noqa: BLE001
             print("配樂略過：", repr(e), flush=True)
-    note = f"剪成 {mmss(shots_len(P))}。\n" + str(P.get("outline") or "") + (f"\n直式的 {out} 支沒有放進長片，在「素材」裡。" if out else "")
+    try:
+        import polish
+        ears_ = "\n" + polish.tell(polish.recheck(job_path, say, alive))
+    except Exception as e:  # noqa: BLE001                       重聽失敗不影響已經剪好的
+        print("重聽略過：", repr(e), flush=True)
+        ears_ = ""
+    note = f"剪成 {mmss(shots_len(P))}。\n" + str(P.get("outline") or "") + (f"\n直式的 {out} 支沒有放進長片，在「素材」裡。" if out else "") + ears_
     return {"applied": {"count": r, "bad": [], "found": [], "say": note, "go": 0}, "use": {**use, "note": ""}, "reply": note}
