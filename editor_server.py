@@ -529,7 +529,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "longcut.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -673,7 +673,14 @@ def run_claude(jid, task, say, at=None):
                 CLJ.update(running=False, task=task, **(r or {}))
             return
         if task == "style":                                     # 照我的風格剪主影片：直式挑鏡頭重剪，橫式走全部一次做
-            q, AU = json.loads(say or "{}"), fresh("autocut")
+            q, AU, LC = json.loads(say or "{}"), fresh("autocut"), fresh("longcut")
+            if LC.fits(JOB):                                   # 長片、素材好幾段：看完全部 → 寫大綱 → 照故事剪
+                r = LC.run(JOB, sound_library(), ASSET_ROOT, str(q.get("say") or ""), msg, alive)
+                clips[:] = json.load(open(os.path.join(WORK, "clips.json"), encoding="utf-8"))
+                refresh_subtitles_soon()
+                if alive():
+                    CLJ.update(running=False, task=task, **(r or {}))
+                return
             tall, has = AU.ready(JOB)
             if not has:
                 raise ValueError("這個方向還沒有風格，先學一種")
@@ -687,6 +694,18 @@ def run_claude(jid, task, say, at=None):
                 r = E.run(JOB, f"http://127.0.0.1:{port}/", E.JOBS["full"] + (f"\n剪輯師另外說（最重要）：{q['say'][:800]}" if q.get("say") else ""), sound_library(), None, msg, alive, refresh_subtitles_soon, name="照我的風格剪")
             if alive():
                 CLJ.update(running=False, task=task, **(r or {}))
+            return
+        if task == "long_apply":                                # 直接套用 work\\long\\plan.json（已經寫好的鏡頭清單）
+            LC = fresh("longcut")
+            P = json.load(open(os.path.join(WORK, "long", "plan.json"), encoding="utf-8"))
+            bad = LC.check(P, clips, json.load(open(os.path.join(WORK, "phrases.json"), encoding="utf-8")), pics=os.path.join(WORK, "long"))
+            if bad:
+                raise ValueError("、".join(bad[:8]))
+            LC.gather(JOB)
+            r = LC.apply(JOB, P, sound_library(), msg, None, ASSET_ROOT)
+            refresh_subtitles_soon()
+            if alive():
+                CLJ.update(running=False, task=task, applied={"count": r, "bad": [], "found": [], "say": str(P.get("outline") or ""), "go": 0}, reply=str(P.get("outline") or ""))
             return
         if task == "reel":                                      # 一鍵精華短影音：剪好、看過試片，再排進輸出
             q = json.loads(say or "{}")

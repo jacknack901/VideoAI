@@ -37,7 +37,23 @@ def odd(c, t):
     return bool(w and h) and abs((w / h) / (9 / 16 if t else 16 / 9) - 1) > .03
 
 
+HLG = "setparams=color_primaries=bt2020:color_trc=bt2020-10:colorspace=bt2020nc,colorspace=all=bt709:format=yuv420p"      # iPhone 的 HDR 當一般影片用會灰灰的
+
+
+def hdr(c):
+    return "," + HLG if c.get("hdr") else ""
+
+
+def turn(c):
+    """檔案裡記的旋轉 → 濾鏡（顯示卡解出來的畫面不會自己轉）"""
+    return {90: "transpose=cclock", 180: "hflip,vflip", 270: "transpose=clock"}.get(c.get("rot") or 0, "")
+
+
 def fit(c, t, W, H):
+    return _fit(c, t, W, H) + hdr(c)
+
+
+def _fit(c, t, W, H):
     """→ 濾鏡：直的素材放進橫式畫面，整個人都看得到，左右用同一個畫面模糊補滿；其他的裁成滿版"""
     if not odd(c, t):
         return f"scale={W}:{H}"

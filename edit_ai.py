@@ -189,8 +189,8 @@ def _talk(text):
 
 
 def _tall(work):
-    c = (ST._read(os.path.join(work, "clips.json"), []) or [{}])[0]
-    return (c.get("h") or 0) > (c.get("w") or 0)
+    import frame
+    return frame.tall(ST._read(os.path.join(work, "clips.json"), []), work=work)
 
 
 def see(job_path, url, d, at=None, most=0):

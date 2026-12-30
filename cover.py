@@ -3,6 +3,7 @@
 
 python cover.py <job.json>            自動產生幾個版本到 work/covers/
 """
+import functools
 import glob
 import json
 import math
@@ -20,6 +21,7 @@ import assets as AS  # noqa: E402
 import cover_pro as CP  # noqa: E402
 
 FF = shutil.which("ffmpeg") or "ffmpeg"
+FP = shutil.which("ffprobe") or "ffprobe"
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 FONT_CANDIDATES = [os.path.join(BASE, "fonts", "NotoSansTC-Black.otf"),
                    r"C:\Windows\Fonts\msjhbd.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Black.ttc"]
@@ -220,9 +222,16 @@ def source_for(clips, c, work):
     return (px, True) if os.path.exists(px) else (None, True)
 
 
+@functools.lru_cache(512)
+def hlg(src):
+    r = subprocess.run([FP, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer", "-of", "csv=p=0", src], capture_output=True, text=True, creationflags=NOWIN)
+    return "arib-std-b67" in r.stdout
+
+
 def grab(src, t, out, width=1920):
+    import frame
     subprocess.run([FF, "-v", "error", "-y", "-ss", f"{max(0, t):.2f}", "-i", src, "-frames:v", "1",
-                    "-vf", f"scale='min({width},iw)':-2", "-q:v", "2", out], capture_output=True, creationflags=NOWIN)
+                    "-vf", f"scale='min({width},iw)':-2" + ("," + frame.HLG if hlg(src) else ""), "-q:v", "2", out], capture_output=True, creationflags=NOWIN)
     return os.path.exists(out)
 
 

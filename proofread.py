@@ -140,6 +140,15 @@ def load_memory():
         return {}
 
 
+# 到處都會出現的字：不可以拿來當「聽錯的字」整支替換（「是什」改成「死神」，「這是什麼」就變成「這死神麼」）
+COMMON = set("只要 只是 是什 什麼 所有 說的 二隻 兩隻 一隻 這個 那個 我們 你們 他們 可以 就是 然後 因為 所以 但是 還有 沒有 不是 如果 其實 非常 現在 今天 大家 一個 怎麼 這樣 那樣 自己 時候 交了 小組 晉級 臺地 不要 知道 覺得 應該 已經 比較 可能 看到 一下 一起 出來 進去 上去 下來 起來 位置 設置 甚至 至是 置是".split())
+
+
+def usable(w, e):
+    """兩個字的太容易撞到別的句子：改過兩次以上、又不是常用字才自動套用"""
+    return w not in COMMON and (len(w) >= 3 or len(w) == 2 and e["n"] >= 2)
+
+
 def remember(wrong, right):
     wrong, right = norm(wrong), norm(right)
     if not wrong or not right or wrong == right or len(wrong) > 20:
@@ -155,12 +164,12 @@ def remember(wrong, right):
 
 def memory_terms():
     """correct spellings the user taught -> hints for the AI and for speech recognition."""
-    return sorted({e["right"] for e in load_memory().values()})
+    return sorted({e["right"] for w, e in load_memory().items() if usable(w, e)} - COMMON)
 
 
 def apply_memory(phrases):
     """wrong->right pairs seen at least once (2+ chars) are replaced automatically."""
-    mem = {w: e["right"] for w, e in load_memory().items() if len(w) >= 2 and e["n"] >= 1}
+    mem = {w: e["right"] for w, e in load_memory().items() if usable(w, e)}
     res = {}
     if not mem:
         return res
@@ -202,7 +211,7 @@ def write_glossary(terms):
 
 def add_terms(terms):
     cur = read_glossary()
-    new = [t.strip() for t in terms if t and len(t.strip()) >= 2 and t.strip() not in cur]
+    new = [t.strip() for t in terms if t and len(t.strip()) >= 2 and t.strip() not in cur and t.strip() not in COMMON]
     if new:
         write_glossary(cur + new)
     return new
@@ -210,7 +219,7 @@ def add_terms(terms):
 
 def glossary_terms(job, work):
     """everything we know is spelled right: glossary + brand names + words the user fixed + asset names."""
-    terms = set(read_glossary()) | set(memory_terms())
+    terms = (set(read_glossary()) | set(memory_terms())) - COMMON
     b = job.get("brand")
     for bj in [os.path.join(BASE, "brands", b, "brand.json")] if b else []:
         try:
@@ -235,7 +244,7 @@ def apply_glossary(phrases, terms):
             return {}, []
     except Exception:  # noqa: BLE001
         return {}, []
-    mem = {w: e["right"] for w, e in load_memory().items() if len(w) >= 2 and e["n"] >= 1}
+    mem = {w: e["right"] for w, e in load_memory().items() if usable(w, e)}
     res, changes = {}, []
     # pass 1 finds e.g. 魔法少年假修 → 魔法少年賈修; learn the short form 假修 → 賈修 too for this video
     derived = {}

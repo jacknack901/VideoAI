@@ -22,8 +22,8 @@ def ready(job_path):
     """→ (直式嗎, 有沒有這個方向的風格)"""
     import styles
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
-    c = ST._read(os.path.join(work, "clips.json"), [{}])[0]
-    tall = (c.get("h") or 0) > (c.get("w") or 0)
+    import frame
+    tall = frame.tall(ST._read(os.path.join(work, "clips.json"), []), work=work)
     return tall, bool(styles.fits(tall))
 
 

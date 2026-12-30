@@ -34,6 +34,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | claude_call.py | 從軟體呼叫 Claude：背景執行 claude -p（拿掉 API 金鑰；找圖時開搜尋，封面和「想怎麼改」可以讀那個資料夾裡的圖，其他只傳文字），帳號 2 用 ~/.claude-videoai-2 |
 | agent.py | 讓 Claude 自己動手：背景開 claude -p --restricted（只能讀寫那個資料夾、不能執行指令），用 MCP 接上這裡給的工具，它自己試、看、改到好。精華（reel._hands）、想怎麼改和粗剪、字卡、全部一次做（edit_ai._hands、JOBS）、封面（cover_ai._hands）都走這裡。工具在剪輯器裡執行，超過 110 秒先回「還在做」，叫它用 wait 接著等（Claude Code 等超過兩分鐘會自己往下做）。Claude Code 太舊會丟 Unsupported，改用原本一問一答的方法，兩條路都要能用。新的 AI 功能優先用這個做，工具要回報「結果」和「可以用 Read 看的圖」 |
 | autocut.py | 照風格剪主影片（使用者要的是這個，不是精華）。job.json 的 style 有值（auto 或代號）時，roughcut.py 匯入完就用 headless 在背景開剪輯器跑任務 style，跟 AI 分頁的「照我的風格剪」一樣。直式：reel.make(main=True) 剪好 → lay 攤到主時間軸：edl_final.json 的 seq（照順序播的原片範圍）、seq_on（剪好當下留著的字）、mute、zoom，字變字卡（hl 是重點色）、畫面變素材。橫式：edit_ai 的全部一次做。有 seq 時片段由 roughcut.seq_spans 算（跟 seq_on 比，刪的扣掉、補的接回），同一秒原片只能出現一次。存 edl 時一定要保留這四個欄位（editor_server.SEQ）。預覽的靜音在 ai.js voiceTick，推近在 studioTick |
+| longcut.py | 長片（素材 6 段以上、不是直式）的剪法，autocut 之前先問 fits：watch 每支看五格（躺著的 turn 只改檔頭旋轉、不重壓，放 work\\turn）→ gather 把直式的收進素材欄、不進長片 → notes 讀原片資料夾的筆記和圖 → Claude 寫大綱和鏡頭清單（FORMAT，存 work\\long\\plan.json）→ check（6～18 分鐘、同一秒不重複、直式不能用、句子對齊到字）→ 看成品一次 → apply 排到時間軸。/api/claude_run 的 long_apply 直接套用寫好的 plan.json，不問 Claude |
 | ears.py | Claude 的耳朵：listen 重新聽原片一段（temperature 一定要 0，不然會整段亂編，用站長的真聲音比過；幾種聽法並列給 Claude 判斷，另開程式跑 Whisper，結果記在 work\ears）、cut_audio 聽成品、write 把那幾秒的逐字稿換掉（句子編號會重編，state、seq_on、corrections 一起搬）、holes 匯入時自動補聽。phrases.json 會變，剪輯器用 auto_sync 重讀 |
 | 想怎麼改的工具（edit_ai._hands） | look、footage、source 看；listen、transcript 聽和改字；apply 指令；shots 整支鏡頭清單重排（autocut.set_shots，存成 seq）；versions、go_back、reset。reset 用這次對話開始時的 snapshot，不靠硬碟備份。備份要有 _ok 或 edl_final.json 才算完整（claude_pack._stack），刪備份一律走 _drop |
 | styles.py | 剪輯風格（config\styles.json，使用者自己的，不進公開版）。learn：measure 量每一刀、sheet 拼總覽（用 FFmpeg 取圖，OpenCV 讀不到 AV1）→ Claude 寫成 guide。project 挑這支影片用哪一種，記在 work\style.json。edit_text 給粗剪、字卡、全部一次做、想怎麼改；text 給 reel.make(style=…) |
@@ -72,6 +73,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | 左右鏡像 | studio.json 的 flip [[c,s,e]]（原片秒數），輸出是 studio.flip_filter，預覽在 studioTick。只套主影片，精華不套 |
 | findfile.py | 把影片拖進工作台時，用檔名、大小、時間找出原本的位置 |
 | frame.py | 成品是直的還是橫的（tall、kind），所有地方都問這裡，不可以看 clips[0]。選長片一定是 16:9。橫直混拍時每段素材用 fit 放進同一個畫面：直的放進橫式是完整顯示、左右模糊補滿，橫的放進直式是裁成滿版。工作檔（proxy.json 的 frame）、輸出（roughcut.render）、預告都用它；美顏先放進畫面再做（beauty.render 的 src），臉的位置才對得上 |
+| 手機影片的旋轉和 HDR | 方向寫在檔案的旋轉裡，clips.json 的 w、h 一律是轉好之後的，rot 是原本記的度數（ffprobe 的 rotation）。CPU 解碼會自己轉，顯示卡整張留在顯示卡裡的路不會轉：要 -noautorotate 加 frame.turn。hdr 是 iPhone 的 HLG，frame.fit 最後會轉成一般顏色。舊專案由 roughcut.fix_rot 補（只補旋轉，不改顏色） |
 | pieces.py | 最後合成分段同時做：在片段接點切開，每段先算好幾格，做完無損接起來。聲音另外做一條。失敗時 finish.py 改回一次做完。VIDEOAI_PIECES=1 強制一次做完，拿來比對（每一格都要一樣） |
 | editor/fx.js | 調色和美顏的即時預覽（WebGL2，蓋在 #v 上的 #fx）和介面。faceMasks、faceBrushes、face shader 對應 beauty.py 的 shapes、brushes、shade，公式要一起改 |
 | sakuga.py、editor/sakuga.js | 素材的「動畫片段」：用 Sakugabooru 公開 API 搜尋（/tag.json、/post.json），使用者挑一支、選秒數才下載，存進素材庫\動畫片段（來源記在來源.json）。中文作品名對照在 NAMES。不要讓 Claude 去抓這個網站（robots.txt 不收），不做批次下載，只顯示 rating:s |
@@ -167,6 +169,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 特效合成用的原畫質片段：/api/ai_make 的 kind=own，p={c,s,e,name}，切到 work\ai\own_*.mp4，不動原檔。
 - 位置以畫面比例記錄。預覽（index.html）和輸出（finish.py）的預設位置、動畫公式要一起改，兩邊才會一致。
 - 改了 editor_server.py，使用者要按「立即更新剪輯器」才生效；其他多數檔案會自動重新載入。
+- proofread.COMMON 是到處都會出現的字，不可以拿來整支替換；兩個字的更正要改過兩次以上才自動套用（以前「是什→死神」把「這是什麼」改成「這死神麼」）。
 - 存 JSON 一律用 dump_json 或 studio._write（寫完才換檔），避免剪輯器讀到一半的檔案。
 - 改了 hub.py，要關掉工作台的黑色視窗重開 VideoAI.bat。
 - 改程式前先讀電腦上的最新版本，不要用舊的副本覆蓋。

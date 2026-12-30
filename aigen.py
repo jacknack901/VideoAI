@@ -456,6 +456,7 @@ def voice_set(patches):
 
 def do_own(j, p, say):
     """從這支影片的原檔切幾秒出來（原畫質，拿去做特效合成）；p = {c, s, e, name}，存在 work\\ai，不動原檔"""
+    import frame
     c = ST._read(os.path.join(CTX["work"], "clips.json"), [])[int(p["c"])]
     s, e = max(0.0, float(p["s"])), min(c["duration"], float(p["e"]))
     if not 0.1 < e - s <= 60:
@@ -463,7 +464,7 @@ def do_own(j, p, say):
     say("從原檔切片段…")
     out = unique(adir(), "own_" + (p.get("name") or new_id()), ".mp4")
     run("-ss", f"{s:.3f}", "-i", c["path"], "-t", f"{e - s:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
-        "-vf", "setsar=1,format=yuv420p",
+        "-vf", "setsar=1" + frame.hdr(c) + ",format=yuv420p",
         "-c:v", "libx264", "-preset", "medium", "-crf", "12", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", out)
     return {"file": os.path.basename(out)}
 

@@ -68,8 +68,11 @@ def probe(p):
         j = json.loads(subprocess.run([FP, "-v", "error", "-show_format", "-show_streams", "-of", "json", p],
                                       capture_output=True, text=True, encoding="utf-8", errors="replace").stdout)
         v = next((s for s in j["streams"] if s.get("codec_type") == "video"), {})
+        w, h = v.get("width"), v.get("height")
+        if any(round(float(x.get("rotation") or 0)) % 180 for x in v.get("side_data_list") or []):      # 手機的方向寫在旋轉裡，用轉好的寬高
+            w, h = h, w
         return {"path": p, "name": os.path.basename(p), "dur": float(j["format"]["duration"]),
-                "w": v.get("width"), "h": v.get("height"), "size": int(j["format"].get("size", 0)),
+                "w": w, "h": h, "size": int(j["format"].get("size", 0)),
                 "lrf": any(os.path.exists(os.path.splitext(p)[0] + e) for e in (".LRF", ".lrf"))}
     except Exception:  # noqa: BLE001
         return {"path": p, "name": os.path.basename(p), "dur": 0, "w": 0, "h": 0, "size": 0, "lrf": False}

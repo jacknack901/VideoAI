@@ -41,8 +41,40 @@ def probe(p):
     j = json.loads(sh([FP, "-v", "error", "-show_format", "-show_streams", "-of", "json", p]).stdout or "{}")
     v = next((s for s in j.get("streams", []) if s.get("codec_type") == "video"), {})
     n, d = (v.get("avg_frame_rate") or "30/1").split("/")
-    return {"duration": float(j["format"]["duration"]), "w": v.get("width"), "h": v.get("height"),
-            "fps": round(float(n) / float(d or 1), 3), "codec": v.get("codec_name")}
+    # 手機直拿橫拿是寫在「旋轉」裡，畫面本身沒有轉。寬高一律用轉好之後的，不然躺著的影片會被當成直式
+    rot = next((round(float(x["rotation"])) for x in v.get("side_data_list") or [] if x.get("rotation") is not None), 0) % 360
+    w, h = v.get("width"), v.get("height")
+    if rot in (90, 270):
+        w, h = h, w
+    return {"duration": float(j["format"]["duration"]), "w": w, "h": h,
+            "fps": round(float(n) / float(d or 1), 3), "codec": v.get("codec_name"), "rot": rot, "hdr": v.get("color_transfer") == "arib-std-b67"}
+
+
+def fix_rot(clips, work):
+    """舊專案沒記旋轉：補上，寬高不對的改好，工作檔重做。→ 改了幾支"""
+    def look(c):
+        try:
+            return probe(c["path"]) if "rot" not in c and os.path.exists(c["path"]) else None
+        except (KeyError, ValueError, OSError):
+            return None
+    if all("rot" in c for c in clips):
+        return 0
+    with ThreadPoolExecutor(6) as ex:
+        got = list(ex.map(look, clips))
+    n = [i for i, q in enumerate(got) if q and q["rot"]]
+    for f_ in [f"proxy_c{i}.mp4" for i in n] + (["proxy.json"] if n else []):
+        try:
+            os.remove(os.path.join(work, f_))
+        except OSError:
+            pass
+    for c, q in zip(clips, got):
+        if q:
+            c.update({k: q[k] for k in ("rot", "w", "h")})
+    p = os.path.join(work, "clips.json")
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(clips, f, ensure_ascii=False, indent=1)
+    os.replace(p + ".tmp", p)
+    return len(n)
 
 
 _STATUS = {"work": None, "data": {}}
@@ -634,6 +666,9 @@ def build_proxy(clips, work, progress=None, stale_only=False):
     import threading
     meta_p, out = os.path.join(work, "proxy.json"), os.path.join(work, "proxy.mp4")
     import frame
+    drop = lambda: ([os.path.exists(x) and os.remove(x) for x in (os.path.join(work, f) for f in ("strip.jpg", "strip.json", "faces.json", "faces.bin", "reel_x.json", "reel_face.json"))], shutil.rmtree(os.path.join(work, "_frames"), ignore_errors=True))  # noqa: E731
+    if not stale_only and fix_rot(clips, work):
+        drop()
     expect = sum(c["duration"] for c in clips)
     tall = frame.tall(clips, work=work)                     # 每一段都放進同一個畫面大小，橫直混拍才不會一直換框
     remake = False
@@ -694,10 +729,14 @@ def build_proxy(clips, work, progress=None, stale_only=False):
         if lrf:
             attempts.append(("LRF", ["-i", lrf, "-map", "0:v:0", "-map", "0:a:0?",
                                      "-vf", f"{sw_scale},fps=30,format=yuv420p"]))
-        if nv and odd:
+        spin = frame.turn(c)
+        if nv and (odd or spin or c.get("hdr")):
             k = min(1.0, max(W / c["w"], H / c["h"]))            # 顯示卡先縮小，CPU 只處理小畫面，4K 直式素材才不會慢
-            pre = f"scale_cuda={round(c['w'] * k / 2) * 2}:{round(c['h'] * k / 2) * 2}:format=yuv420p,hwdownload,format=yuv420p"
-            attempts.append(("GPU", ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", c["path"], "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"{pre},fps=30,{sw_scale},format=yuv420p"]))
+            a_, b_ = round(c["w"] * k / 2) * 2, round(c["h"] * k / 2) * 2
+            if c.get("rot") in (90, 270):
+                a_, b_ = b_, a_
+            pre = f"scale_cuda={a_}:{b_}:format=yuv420p,hwdownload,format=yuv420p" + ("," + spin if spin else "")
+            attempts.append(("GPU", ["-noautorotate", "-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", c["path"], "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"{pre},fps=30,{sw_scale},format=yuv420p"]))
             attempts.append(("GPU", ["-hwaccel", "cuda", "-i", c["path"], "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"fps=30,{sw_scale},format=yuv420p"]))
         elif nv:
             attempts.append(("GPU", ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", c["path"],
@@ -889,7 +928,7 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=N
         return out
 
     if face:                             # 美顏：有臉的片段直接從原片切，切和美顏一次做完
-        ready = face(frames, [size(c) for c, _, _ in spans], fps, venc, HW, lambda i: one((i, spans[i])) if frame.odd(clips[spans[i][0]], vert) else None)
+        ready = face(frames, [size(c) for c, _, _ in spans], fps, venc, HW, lambda i: one((i, spans[i])) if frame.odd(clips[spans[i][0]], vert) or clips[spans[i][0]].get("hdr") else None)
 
     total = len(spans)
     done = 0
@@ -1107,7 +1146,8 @@ def main():
         if jp.lower().endswith(".json") and (jb := json.load(open(jp, encoding="utf-8"))).get("claude") and jb.get("style") and not nocut:
             try:                                                 # 照使用者的風格剪：剛匯入就做，打開剪輯器就是剪好的
                 import autocut
-                has = autocut.ready(jp)[1]
+                import longcut
+                has = autocut.ready(jp)[1] or longcut.fits(jp)
                 if has:
                     say = lambda m: status(stage="proof", pct=0, msg="照你的風格剪：" + m)  # noqa: E731
                     say("準備中…")
