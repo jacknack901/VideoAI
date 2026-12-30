@@ -260,8 +260,9 @@ def do_anim_edit(j, p, say):
 
 
 # ------------------------------------------------------------------ 聲音
-def run(*a):
-    r = subprocess.run([FF, "-y", "-v", "error", *a], capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NOWIN)
+def run(*a, soft=False):
+    """soft：優先順序放低（切 4K 很吃電，有的電腦滿載會當機）"""
+    r = subprocess.run([FF, "-y", "-v", "error", *a], stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NOWIN | (0x4000 if soft and os.name == "nt" else 0))
     if r.returncode:
         raise RuntimeError("聲音處理失敗：" + r.stderr.strip()[-200:])
 
@@ -463,9 +464,11 @@ def do_own(j, p, say):
         raise ValueError("片段長度要在 60 秒以內")
     say("從原檔切片段…")
     out = unique(adir(), "own_" + (p.get("name") or new_id()), ".mp4")
-    run("-ss", f"{s:.3f}", "-i", c["path"], "-t", f"{e - s:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
+    tmp = os.path.join(adir(), "_切到一半_" + os.path.basename(out))       # 切完才換名：電腦中途當掉也不會留下打不開的檔案
+    run("-threads", "2", "-ss", f"{s:.3f}", "-i", c["path"], "-t", f"{e - s:.3f}", "-map", "0:v:0", "-map", "0:a:0?",
         "-vf", "setsar=1" + frame.hdr(c) + ",format=yuv420p",
-        "-c:v", "libx264", "-preset", "medium", "-crf", "12", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", out)
+        "-filter_threads", "2", "-c:v", "libx264", "-preset", "fast", "-threads", "4", "-crf", "12", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", tmp, soft=True)
+    os.replace(tmp, out)
     return {"file": os.path.basename(out)}
 
 
