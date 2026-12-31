@@ -102,6 +102,45 @@ def tighten(work, most=MOST, left=LEFT):
     return {"處": n, "秒": round(sec, 1)}
 
 
+def breathe(work, low=.2, want=.3):
+    """兩句話接得太緊（接點前後加起來不到 low 秒沒聲音）聽起來很生硬：旁邊的原片如果剛好是停頓，拿一點回來，湊到 want 秒。
+    只拿沒聲音的，不會帶到剪掉的字 → 幾處"""
+    import reel
+    ep = os.path.join(work, "edl_final.json")
+    edl = ST._read(ep, {})
+    seq, mute, zoom, cache, n = [list(q) for q in edl.get("seq") or []], edl.get("mute") or [], edl.get("zoom") or [], {}, 0
+    old = [list(q) for q in seq]
+    talk = [not reel.ranges([q], mute) and os.path.exists(os.path.join(work, f"clip{q[0]}.wav")) for q in seq]
+
+    def free(q, a, b):                                       # a～b 沒有被別段用到
+        return not any(x is not q and x[0] == q[0] and min(x[2], b) - max(x[1], a) > .001 for x in seq)
+    for i in range(len(seq) - 1):
+        p, q = seq[i], seq[i + 1]
+        if not (talk[i] and talk[i + 1]) or p[0] == q[0] and 0 <= q[1] - p[2] < .05:
+            continue
+        g, h = quiet(work, *p, cache), quiet(work, *q, cache)
+        have = (p[2] - g[-1][0] if g and g[-1][1] >= p[2] - .015 else 0) + (h[0][1] - q[1] if h and h[0][0] <= q[1] + .015 else 0)
+        if have >= low:
+            continue
+        a = next((y for x, y in quiet(work, p[0], p[2], p[2] + .6, cache) if x <= p[2] + .03), p[2]) - p[2] - .03
+        b = q[1] - next((x for x, y in quiet(work, q[0], max(0, q[1] - .6), q[1], cache) if y >= q[1] - .03), q[1]) - .03
+        need = want - have
+        a, b = max(0, a), max(0, b)
+        a = min(a, max(need * .6, need - b))
+        b = min(b, need - a)
+        if a + b < .05:
+            continue
+        if a > .01 and free(p, p[2], p[2] + a):
+            p[2] = round(p[2] + a, 3)
+        if b > .01 and free(q, q[1] - b, q[1]):
+            q[1] = round(q[1] - b, 3)
+        n += 1
+    if n:
+        new = {tuple(o): s for o, s in zip(old, seq)}
+        ST._write(ep, {**edl, "seq": seq, "zoom": [new.get(tuple(z), z) for z in zoom]})
+    return n
+
+
 def _num(t):
     return re.sub(r"\d", lambda m: "零一二三四五六七八九"[int(m.group())], t)
 
@@ -213,9 +252,9 @@ def run(job_path, say=lambda m: None, alive=lambda: True):
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
     say("收掉停太久的地方…")
     claude_pack.backup(work, "收停頓之前")
-    r = tighten(work)
-    if r["處"]:
+    r, br = tighten(work), breathe(work)
+    if r["處"] or br:
         longcut.smooth(work)
     else:
         claude_pack.merge_top(work)
-    return (f"收掉 {r['處']} 處停頓，短了 {r['秒']} 秒。\n" if r["處"] else "沒有停太久的地方。\n") + tell(recheck(job_path, say, alive)) + tell_shaky(shaky(job_path, say))
+    return (f"收掉 {r['處']} 處停頓，短了 {r['秒']} 秒。\n" if r["處"] else "沒有停太久的地方。\n") + (f"接得太緊的 {br} 處補了換氣。\n" if br else "") + tell(recheck(job_path, say, alive)) + tell_shaky(shaky(job_path, say))

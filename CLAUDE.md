@@ -152,6 +152,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 原片格數比成品多時，主體一開始就切成成品的格數（bfps）。主體最多切到原片的大小，要放大是最後合成時才放。
 - 成品放哪裡一律問 studio.outdir(專案)，不要寫死專案的 output：使用者可以在輸出視窗選位置（config\output.json 的 dir，每支影片共用），成品放在 <那個資料夾>\<專案名稱>；硬碟沒接上就退回專案的 output。找以前的成品用 studio.outdirs（兩個地方都看）。逐字稿 srt 和剪輯對照表仍在專案的 output。遠端下載走 remote.where。
 - 輸出規格在 config\output.json（size 4k/1080/auto、fps 60/30/auto，全部影片共用），讀 studio.out_size()，不要另外寫死 1080 或 30。沒選過是 auto：照品牌的 canvas、fps。站長這台是 4K 60。
+- 剪接點聽起來生硬有兩個原因：接點前後沒有換氣（polish.breathe 會從旁邊的停頓拿一點回來，湊到 .3 秒），還有環境聲在接點斷掉（roughcut._joined 讓每個接點前後 .03 秒交疊，輸出才有，預覽沒有）。剪掉的字要接在停頓上，不可以接在字上；重複講的話留講得順的那一次，不一定是第一次。
 - Windows 一行指令最多 32767 個字（超過是 WinError 206「檔名或副檔名太長」）。素材多的長片合成指令會到四萬多字，finish.encode 都先過 onejob.fit：太長就把濾鏡寫進檔案。新增很長的 ffmpeg 指令也要用它。ffprobe 的 csv 輸出有時尾巴會多一個逗號，比對前要去掉。成品可能在別的磁碟，不可以直接 os.path.relpath。
 - 顯示卡編碼由 roughcut.hw() 判斷，結果和失敗原因在 config\hw.json；編碼參數一律用 venc_for()。FFmpeg 新版會要求較新的 NVIDIA 驅動。
 - Windows 上 numpy 一直產生大陣列會慢好幾倍：美顏用 buf() 重複使用記憶體，shade 一次只算 48 列。改完看 work\beauty_time.txt（每格的等讀、計算、等寫）。

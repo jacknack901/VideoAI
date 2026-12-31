@@ -639,6 +639,7 @@ def apply(job_path, P, sounds=(), say=lambda m: None, songs=None, root=""):
     ST._write(os.path.join(work, "placements.json"), pls)
     import polish
     polish.tighten(work)
+    polish.breathe(work)
     smooth(work)
     bg = []
     for x in P.get("music") or []:

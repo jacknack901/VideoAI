@@ -873,6 +873,47 @@ def _exact_wav(f, d):
     return o
 
 
+XF = .03                                                     # 剪接點前後各多拿幾秒，兩邊交疊
+
+
+def _joined(spans, frames, fps, clips, out):
+    """整條人聲：每個接點前後各 XF 秒交疊。直接相接（各自淡出、淡入）環境聲會斷一下，聽起來像被剪斷。每段長度跟畫面一樣，不會越差越多"""
+    import wave
+
+    import numpy as np
+    sr, x = 48000, round(XF * 48000)
+
+    def pcm(i):
+        (c, s, _), n = spans[i], round(sum(frames[:i + 1]) / fps * sr) - round(sum(frames[:i]) / fps * sr)
+        a = max(0.0, s - XF)
+        r = subprocess.run([FF, "-loglevel", "error", "-ss", f"{a:.4f}", "-i", clips[c]["path"], "-t", f"{n / sr + 2 * XF + .05:.4f}", "-map", "0:a:0", "-vn", "-ac", "2", "-ar", str(sr), "-f", "s16le", "-"],
+                           stdin=subprocess.DEVNULL, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=300)
+        y = np.frombuffer(r.stdout[:len(r.stdout) // 4 * 4], np.int16).reshape(-1, 2).astype(np.float32)
+        y = np.concatenate([np.zeros((x - round((s - a) * sr), 2), np.float32), y])[:n + 2 * x]
+        return np.concatenate([y, np.zeros((n + 2 * x - len(y), 2), np.float32)])
+    k = (np.arange(2 * x, dtype=np.float32) + .5)[:, None] / (2 * x)
+    with wave.open(out, "wb") as f, ThreadPoolExecutor(3) as ex:
+        f.setnchannels(2)
+        f.setsampwidth(2)
+        f.setframerate(sr)
+        put = lambda y: f.writeframes(np.clip(np.rint(y), -32768, 32767).astype(np.int16).tobytes())  # noqa: E731
+        tail = None
+        for i, y in enumerate(ex.map(pcm, range(len(spans)))):
+            if tail is None:
+                head = y[x:2 * x] * np.minimum(1, np.arange(x, dtype=np.float32)[:, None] / (.012 * sr))
+            else:
+                p, q = spans[i - 1], spans[i]
+                same = p[0] == q[0] and abs(q[1] - p[2]) < .005        # 原本就連著：兩邊一樣，照比例加就好
+                mix = tail * (1 - k if same else np.cos(k * np.pi / 2)) + y[:2 * x] * (k if same else np.sin(k * np.pi / 2))
+                put(mix[:x])
+                head = mix[x:]
+            put(head)
+            put(y[2 * x:-2 * x])                                 # 最後 x 個留著跟下一段交疊
+            tail = y[-2 * x:]
+        put(tail[:x] * np.minimum(1, np.arange(x, 0, -1, dtype=np.float32)[:, None] / (.012 * sr)))
+    return out
+
+
 def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=None, fps=None, tick=None, split=False):
     """split：不接成一個大檔（4K 長片會有好幾 GB，光是搬就要好幾分鐘），回傳 (畫面清單 concat.txt, 聲音檔, [(片段, 秒數)])"""
     segdir = os.path.join(work, "segs" if height == 1080 else f"segs{height}")
@@ -955,7 +996,13 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=N
             pass
     wavs = []
     with ThreadPoolExecutor(3) as ex:    # 聲音另外接：AAC 每段頭尾會多一點點，直接相接也會累積
-        wavs = list(ex.map(lambda x: _exact_wav(x[1], frames[x[0]] / fps), enumerate(files)))
+        try:
+            if min(frames) / fps < 4 * XF:
+                raise ValueError("有太短的片段")
+            wavs = [_joined(spans, frames, fps, clips, os.path.join(work, "_joined.wav"))]
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            print(f"  聲音改用原本的接法：{e}", flush=True)
+            wavs = list(ex.map(lambda x: _exact_wav(x[1], frames[x[0]] / fps), enumerate(files)))
     lst = os.path.join(work, "concat.txt")
     with open(lst, "w", encoding="utf-8") as f:
         for f_, n in zip(files, frames):
