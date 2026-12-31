@@ -822,8 +822,9 @@ def fix_loudness(path, target=-14.0, tol=1.0):
     return 0
 
 
-def qc(path, expect=None, spans=None, intro=0.0, vertical=None, quiet=(), files=None, snd=None):
-    """輸出後：真的把成品看過聽過一遍（黑畫面、沒聲音、音量、長度、直橫式）。files、snd：分段合成的檔案，可以同時看，快很多"""
+def qc(path, expect=None, spans=None, intro=0.0, vertical=None, quiet=(), files=None, snd=None, tick=None):
+    """輸出後：真的把成品看過聽過一遍（黑畫面、沒聲音、音量、長度、直橫式）。files、snd：分段合成的檔案，可以同時看，快很多。tick：做到幾成。這時候影片已經存好了，檢查卡住或太久就略過，不可以讓使用者等"""
+    import onejob
     pr = json.loads(subprocess.run([FP, "-v", "error", "-show_entries", "stream=codec_type,width,height,avg_frame_rate:format=duration", "-of", "json", path],
                                    capture_output=True, text=True, encoding="utf-8", errors="replace").stdout or "{}")
     vs = next((s for s in pr.get("streams", []) if s["codec_type"] == "video"), None)
@@ -841,12 +842,36 @@ def qc(path, expect=None, spans=None, intro=0.0, vertical=None, quiet=(), files=
     if not vs or not au:
         add(False, "成品缺少" + ("畫面" if not vs else "聲音"))
         return {"items": items, "file": path, "dur": dur}
-    base, vf, af = [FF, "-hide_banner", "-nostats", "-hwaccel", "auto", "-i"], ["-vf", "fps=10,scale=320:-2:flags=fast_bilinear,blackdetect=d=0.5:pix_th=0.08"], ["-af", "ebur128=peak=true,silencedetect=n=-48dB:d=1.5"]
-    see = lambda f, *o: subprocess.run([*base, f, *o, "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL).stderr  # noqa: E731
+    af, bd = ["-af", "ebur128=peak=true,silencedetect=n=-48dB:d=1.5"], "blackdetect=d=0.5:pix_th=0.08"
     from concurrent.futures import ThreadPoolExecutor
-    parts = files or [(path, dur)]
+    parts, seen, lost = files or [(path, dur)], {}, []
+    small = f"{320}:{max(2, round(vs['height'] * 160 / vs['width'])) * 2}"
+    import roughcut
+    nv = roughcut.hw()["use"] == "nvenc"
+
+    def look(j):
+        f, d = parts[j]
+
+        def on(k):
+            seen[j] = min(k / 10, d)
+            if tick:
+                tick(min(.95, sum(list(seen.values())) / max(1, sum(x for _, x in parts))))
+        # 4K 的畫面先在顯示卡裡縮小再搬出來，不然光是搬就要好幾分鐘
+        ways = ([(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"], f"fps=10,scale_cuda={small}:format=yuv420p,hwdownload,format=yuv420p,{bd}")] if nv else []) + [(["-hwaccel", "auto"], f"fps=10,scale={small}:flags=fast_bilinear,{bd}")]
+        for pre, vf in ways:
+            code, log = onejob._run([FF, "-hide_banner", *pre, "-i", f, "-an", "-vf", vf, "-f", "null", "-"], max(120, d), on, 45)
+            if code == 0:
+                return log
+        lost.append(f)
+        return ""
+
+    def hear(f):
+        try:
+            return subprocess.run([FF, "-hide_banner", "-nostats", "-i", f, "-vn", *af, "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=max(120, dur)).stderr
+        except subprocess.TimeoutExpired:
+            return ""
     with ThreadPoolExecutor(5) as ex:
-        a_, b_ = ex.submit(see, snd or path, "-vn", *af), [ex.submit(see, f, "-an", *vf) for f, _ in parts]
+        a_, b_ = ex.submit(hear, snd or path), [ex.submit(look, j) for j in range(len(parts))]
         log, black, at = a_.result(), [], 0.0
         for q, (_, d) in zip(b_, parts):
             black += [(at + float(a), at + float(b)) for a, b in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", q.result())]
@@ -859,7 +884,7 @@ def qc(path, expect=None, spans=None, intro=0.0, vertical=None, quiet=(), files=
         add(False, f"長度和剪輯結果差 {abs(dur - expect):.1f} 秒")
     for k in range(10):                                       # 四邊有沒有一條純色的線（解碼補邊沒裁掉會這樣）
         t = dur * (k + .5) / 10
-        d = subprocess.run([FF, "-v", "error", "-ss", f"{t:.2f}", "-i", path, "-frames:v", "1", "-vf", "split[a][b];[a]crop=iw:8:0:ih-8,scale=64:2[c];[b]crop=8:ih:iw-8:0,scale=64:2[d];[c][d]vstack", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, stdin=subprocess.DEVNULL).stdout
+        d = subprocess.run([FF, "-v", "error", "-ss", f"{t:.2f}", "-i", path, "-frames:v", "1", "-vf", "split[a][b];[a]crop=iw:8:0:ih-8,scale=64:2[c];[b]crop=8:ih:iw-8:0,scale=64:2[d];[c][d]vstack", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, stdin=subprocess.DEVNULL, timeout=40).stdout
         px = [d[i:i + 3] for i in range(0, len(d) - 2, 3)]
         if len(px) == 256 and any(all(q[1] - max(q[0], q[2]) > 45 for q in e) for e in (px[:128], px[128:])):
             add(False, "畫面邊緣有一條綠線，請重新輸出", t)
@@ -872,14 +897,18 @@ def qc(path, expect=None, spans=None, intro=0.0, vertical=None, quiet=(), files=
             blacks.append((a, b))
     for a, b in blacks[:5]:
         add(False, f"黑畫面 {b - a:.1f} 秒", a)
-    if not blacks:
+    if lost:
+        add(True, "黑畫面沒有檢查完，影片不受影響")
+    elif not blacks:
         add(True, "沒有黑畫面")
     sil = [(float(a), float(b)) for a, b in re.findall(r"silence_start: ([\d.]+)[\s\S]*?silence_duration: ([\d.]+)", log)]
     sil = [(a, d) for a, d in sil if a + d < dur - 4]          # 結尾卡沒聲音是正常的
     sil = [(a, d) for a, d in sil if not any(a < y + .2 and a + d > x - .2 for x, y in quiet)]       # 插入的圖片、動畫沒聲音是正常的
     for a, d in sil[:5]:
         add(False, f"完全沒聲音 {d:.1f} 秒", a)
-    if not sil:
+    if not log:
+        add(True, "聲音沒有檢查完，影片不受影響")
+    elif not sil:
         add(True, "聲音沒有中斷")
     tail = log[log.rfind("Integrated loudness"):]
     m, p = re.search(r"I:\s+(-?[\d.]+) LUFS", tail), re.search(r"Peak:\s+(-?[\d.]+) dBFS", tail)

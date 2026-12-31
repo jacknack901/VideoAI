@@ -510,7 +510,7 @@ def main(bl=False):
     if free < 1 + long_ / 60 * (W * H / 2e6) * .25:
         print(f"輸出失敗：硬碟空間不夠，只剩 {free:.1f} GB。請先清出空間（工作台的影片選單有「清空間」）。", flush=True)
         sys.exit(1)
-    pro = onejob.Progress([("pre", 30)] + ([("face", 40)] if beauty.active(studio["beauty"]) else []) + [("cut", 2)] + [("out", 30), ("check", 3)])
+    pro = onejob.Progress([("pre", 30)] + ([("face", 40)] if beauty.active(studio["beauty"]) else []) + [("cut", 2)] + [("out", 30), ("check", 6)])
     # 下面算時間都用 bfps：                      # 主體是原片的格數（roughcut.render）；成品可以不一樣，例如 60 格的原片輸出 30 格，算時間一定要用這個
     print(f"[1/2] 輸出主體影片 {W}x{H}，一秒 {fps} 格…", flush=True)
     print("  " + R.hw_note(), flush=True)
@@ -949,7 +949,7 @@ def main(bl=False):
         sys.exit(1)
     try:                                     # 成品自我檢查：真的把輸出的影片看過一遍
         pro("check", 0, "檢查成品")
-        print("檢查成品…", flush=True)
+        print("檢查成品…（影片已經做好、存好了，這一步只是再看一遍有沒有黑畫面和沒聲音）", flush=True)
         g = 0 if files else ST.fix_loudness(part, lufs)
         if g:
             print(f"  整體音量自動調整 {g:+.1f} dB", flush=True)
@@ -971,7 +971,7 @@ def main(bl=False):
             quiet.append((off + t_, off + t_ + d_))
             off += d_
         out = swap(part, out)
-        q = ST.qc(out, body_len + sum(clen.values()), qs, clen.get(intro, 0.0) if at_start else 0.0, vertical, quiet, files, snd)
+        q = ST.qc(out, body_len + sum(clen.values()), qs, clen.get(intro, 0.0) if at_start else 0.0, vertical, quiet, files, snd, lambda f: pro("check", f, "檢查成品（影片已經存好了）"))
         if not short and not bl:
             ST._write(os.path.join(work, "qc.json"), q)
         for it in q["items"]:
