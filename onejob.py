@@ -104,9 +104,12 @@ def fit(cmd, cwd):
     return cmd, f
 
 
-def run(cmd, limit):
-    """跑一個 ffmpeg，超過時間就停掉（顯示卡偶爾會讓它停在那裡不動）→ (代碼, 錯誤訊息)"""
+def run(cmd, limit, on=None, idle=180):
+    """跑一個 ffmpeg，超過時間就停掉（顯示卡偶爾會讓它停在那裡不動）→ (代碼, 錯誤訊息)
+    on：回報做到第幾格，超過 idle 秒一格都沒動也停掉"""
     import subprocess
+    if on:
+        return _run(cmd, limit, on, idle)
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         _, e = p.communicate(timeout=limit)
@@ -114,6 +117,30 @@ def run(cmd, limit):
     except subprocess.TimeoutExpired:
         end(p)
         return -9, f"{limit:.0f} 秒沒有完成"
+
+
+def _run(cmd, limit, on, idle):
+    import subprocess
+    import threading
+    p = subprocess.Popen([cmd[0], "-nostats", "-progress", "pipe:1", *cmd[1:]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    out, seen, t0 = p.stdout, [0, time.time()], time.time()
+    p.stdout = None                                              # 這裡自己讀，communicate 只管錯誤訊息
+
+    def read():
+        for x in out:
+            if x.startswith(b"frame=") and x[6:].strip().isdigit() and int(x[6:]) > seen[0]:
+                seen[:] = [int(x[6:]), time.time()]
+                on(seen[0])
+        out.close()
+    threading.Thread(target=read, daemon=True).start()
+    while True:
+        try:
+            _, e = p.communicate(timeout=2)
+            return p.returncode, e.decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            if time.time() - t0 > limit or time.time() - seen[1] > idle:
+                end(p)
+                return -9, f"停在第 {seen[0]} 格沒有動"
 
 
 # ------------------------------------------------------------------ 輸出到一半電腦當掉

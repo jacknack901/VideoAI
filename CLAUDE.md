@@ -149,6 +149,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 找 Claude Code：claude_call.places 列出所有可能的位置，works 真的執行 --version 確認。桌面版的 Claude.exe（WindowsApps、AnthropicClaude）不可以執行，會跳出桌面版。安裝視窗是 install 寫出來的 config\install_claude.ps1，紀錄在 config\claude_install.log。`python claude_call.py` 會印出找到什麼，排查用。
 - 輸出的時間：roughcut.render 每段的格數從累計時間算（檔名的 _f 是格數），聲音另外接成 PCM 再壓，不可以改回一段一段相接，否則每剪一刀都會累積誤差，字幕和聲音越來越對不上。
 - 成品先寫成 output\_輸出中_*.mp4，做好才換名。輸出進度印「進度 N% 說明」（onejob.Progress，每一步占多少在 finish.py 的 pro），介面只看這行。新增會跑很久的步驟一定要加進去，不然進度條會停住，使用者以為當掉。
+- iPhone HDR 和橫直混拍的片段要用 CPU 轉色、排版（4K 一秒約 25 格），roughcut.render 的 pre 會先把這些全部切好（同時 3 段，calm 時 2 段）並報進度，美顏再拿切好的來做。以前是美顏裡一段一段切、沒有進度，畫面停在 1% 十幾分鐘，站長以為當掉。onejob.run 給 on 就會回報第幾格，3 分鐘沒動會停掉。
 - 輸出時開的 ffmpeg 都要接 stdin=DEVNULL，並且要有時間上限或「多久沒動就停」。顯示卡編碼失敗或停住會自動改用 CPU。美顏用好幾個程式一起算（beauty.render），3 分鐘沒動會重開，還不行的段落用原本的畫面。
 - 原片格數比成品多時，主體一開始就切成成品的格數（bfps）。主體最多切到原片的大小，要放大是最後合成時才放。
 - 成品放哪裡一律問 studio.outdir(專案)，不要寫死專案的 output：使用者可以在輸出視窗選位置（config\output.json 的 dir，每支影片共用），成品放在 <那個資料夾>\<專案名稱>；硬碟沒接上就退回專案的 output。找以前的成品用 studio.outdirs（兩個地方都看）。逐字稿 srt 和剪輯對照表仍在專案的 output。遠端下載走 remote.where。

@@ -510,7 +510,7 @@ def main(bl=False):
     if free < 1 + long_ / 60 * (W * H / 2e6) * .25:
         print(f"輸出失敗：硬碟空間不夠，只剩 {free:.1f} GB。請先清出空間（工作台的影片選單有「清空間」）。", flush=True)
         sys.exit(1)
-    pro = onejob.Progress(([("face", 40)] if beauty.active(studio["beauty"]) else []) + [("cut", 12)] + [("out", 30), ("check", 3)])
+    pro = onejob.Progress([("pre", 30)] + ([("face", 40)] if beauty.active(studio["beauty"]) else []) + [("cut", 2)] + [("out", 30), ("check", 3)])
     # 下面算時間都用 bfps：                      # 主體是原片的格數（roughcut.render）；成品可以不一樣，例如 60 格的原片輸出 30 格，算時間一定要用這個
     print(f"[1/2] 輸出主體影片 {W}x{H}，一秒 {fps} 格…", flush=True)
     print("  " + R.hw_note(), flush=True)
@@ -535,7 +535,7 @@ def main(bl=False):
         import teaser
         tz = teaser.ready(sys.argv[1], W, H, bfps, R.venc_for(18, body_h, bfps, True), lambda x: print(x, flush=True), *((bili.zh, bili.FAMILY) if bl else ()))
     R.build_proxy(clips, work, stale_only=True)               # 橫直混拍的舊專案：臉的位置要用新的工作檔找
-    vlist, body, segs = R.render(spans, clips, work, work, face=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18, fps=bfps, tick=lambda f: pro("cut", f, "切片段"), split=True)
+    vlist, body, segs = R.render(spans, clips, work, work, face=post, height=body_h, out_name="_body_short.mp4" if short else "_body.mp4", cq=21 if preview else 18, fps=bfps, tick=lambda f: pro("cut", f, "切片段"), split=True, pre=lambda f: pro("pre", f, "從原片切片段"))
 
     # 3) brand package
     import fixed

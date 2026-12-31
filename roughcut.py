@@ -914,8 +914,9 @@ def _joined(spans, frames, fps, clips, out, gain=None):
     return out
 
 
-def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=None, fps=None, tick=None, split=False):
-    """split：不接成一個大檔（4K 長片會有好幾 GB，光是搬就要好幾分鐘），回傳 (畫面清單 concat.txt, 聲音檔, [(片段, 秒數)])"""
+def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=None, fps=None, tick=None, split=False, pre=None):
+    """split：不接成一個大檔（4K 長片會有好幾 GB，光是搬就要好幾分鐘），回傳 (畫面清單 concat.txt, 聲音檔, [(片段, 秒數)])
+    pre：先把片段從原片切出來時的進度（做到幾成）"""
     segdir = os.path.join(work, "segs" if height == 1080 else f"segs{height}")
     os.makedirs(segdir, exist_ok=True)
     nv = has_nvenc()
@@ -960,18 +961,33 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=N
                "-af", f"aresample=48000,apad=pad_dur=1,atrim=0:{d:.5f},afade=t=in:d=0.012,afade=t=out:st={max(d - 0.012, 0):.3f}:d=0.012",
                *venc, "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", tmp]
         import onejob
-        limit = 90 + d * 15
-        code, why = onejob.run(cmd, limit)
+        limit, on = 90 + d * 15, (lambda k: moved(i, k)) if pre else None
+        code, why = onejob.run(cmd, limit, on)
         if code != 0 and HW:                                     # 顯示卡解碼不行或停住：改用 CPU 解碼
-            code, why = onejob.run([x for x in cmd if x not in HW], limit)
+            code, why = onejob.run([x for x in cmd if x not in HW], limit, on)
         if code != 0 and hw()["use"] != "cpu":                   # 顯示卡編碼也不行：整段都用 CPU
             k = cmd.index(venc[1]) - 1
-            code, why = onejob.run([x for x in cmd[:k] if x not in HW] + soft + cmd[k + len(venc):], limit * 4)
+            code, why = onejob.run([x for x in cmd[:k] if x not in HW] + soft + cmd[k + len(venc):], limit * 4, on)
         if code != 0:
             raise RuntimeError(f"第 {i + 1} 段切不出來（{os.path.basename(clips[c]['path'])} 第 {int(s // 60)}:{s % 60:04.1f}）：{why.strip()[-200:]}")
         os.replace(tmp, out)
         return out
 
+    if pre:                              # 先切好：手機 HDR 要轉色、橫直混拍要放進畫面的，4K 一段要幾十秒，以前一段一段等而且沒有進度，看起來像當掉
+        first = [i for i, (c, _, _) in enumerate(spans) if not face or frame.odd(clips[c], vert) or clips[c].get("hdr")]
+        got, all_ = {}, max(1, sum(frames[i] for i in first))
+
+        def moved(i, k):
+            got[i] = min(k, frames[i])
+            pre(sum(list(got.values())) / all_)
+
+        def cut(i):
+            one((i, spans[i]))
+            moved(i, frames[i])
+        if first:
+            pre(0)
+            with ThreadPoolExecutor(2 if os.environ.get("VIDEOAI_CALM") else 3) as ex:
+                list(ex.map(cut, first))
     if face:                             # 美顏：有臉的片段直接從原片切，切和美顏一次做完
         ready = face(frames, [size(c) for c, _, _ in spans], fps, venc, HW, lambda i: one((i, spans[i])) if frame.odd(clips[spans[i][0]], vert) or clips[spans[i][0]].get("hdr") else None)
 
