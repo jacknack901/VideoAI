@@ -712,7 +712,7 @@ function startAt() { const go = () => { if (mode === 'edit' && spans.length && v
 
 function showOutputs(o) {
   const bar = $('#outBar'), msgs = [];
-  if (o.rough && o.rough.outdated) msgs.push(`output 資料夾裡的「粗剪預覽」是 ${o.rough.time} 的舊版本，<b>還沒有你最新的修改</b> → 右上「⋯」→「輸出粗剪預覽」更新`);
+  if (o.rough && o.rough.outdated) msgs.push(`成品資料夾裡的「粗剪預覽」是 ${o.rough.time} 的舊版本，<b>還沒有你最新的修改</b> → 右上「⋯」→「輸出粗剪預覽」更新`);
   if (o.final && o.final.outdated) msgs.push(`「成品」是 ${o.final.time} 的舊版本 → 按「輸出成品」更新`);
   bar.innerHTML = msgs.join('　｜　'); bar.style.display = msgs.length ? 'flex' : 'none'; OUT = o; steps();
 }
@@ -1280,7 +1280,7 @@ async function pollRender() {
     const okR = r.log.includes('粗剪完成') || r.log.includes('成品完成');
     if (okR) {
       await loadStudio(TAB === 'studio'); const bad = r.log.includes('成品完成') && !r.log.includes('B 站版成品完成') && ST && ST.qc ? ST.qc.bad : 0;
-      toast(bad ? `輸出完成，但檢查到 ${bad} 個地方要看一下（在「AI 製作」分頁）` : '輸出完成！檔案在 output 資料夾');
+      toast(bad ? `輸出完成，但檢查到 ${bad} 個地方要看一下（在「AI 製作」分頁）` : '輸出完成！按「輸出影片 → 打開輸出資料夾」就看得到');
     } else if (r.log.includes('已取消')) toast('已取消輸出，上一支成品還在');
     else if (r.ok === false) { const why = r.log.trim().split('\n').filter(x => /失敗|Error|錯誤/.test(x)).pop() || r.log.trim().split('\n').pop() || '程式中斷了'; $('#expDlg').style.display = 'flex'; $('#exFail').textContent = why.slice(0, 300); $('#exFail').style.display = 'block'; toast('沒有輸出成功'); }
     if (flowWait) { flowWait(okR); flowWait = null; }
@@ -1931,7 +1931,7 @@ $('#bAuto').onclick = async () => {
     const done = new Promise(r => flowWait = r);
     await save('finish');
     const ok = await done;
-    upd(3, ok ? 'ok' : 'err', ok ? '完成！檔案在 output 資料夾' : '輸出失敗，請看左下方訊息');
+    upd(3, ok ? 'ok' : 'err', ok ? '完成！按「打開輸出資料夾」就看得到' : '輸出失敗，請看左下方訊息');
   } catch (e) { toast('一鍵完成中斷：' + e); }
   $('#bAuto').disabled = false;
 };
@@ -2044,7 +2044,7 @@ function bindCover() {
   on('#cSave', 'click', async () => {
     const r = await post2('/api/cover_export', { id: cvSel, open: true });
     if (r.error) return toast(r.error);
-    CV_ST.saved = true; steps(); toast(/B站/.test(r.name) ? '4:3 和 16:9 兩張都存到 output 資料夾了' : '已存到 output 資料夾：' + r.name);
+    CV_ST.saved = true; steps(); toast(/B站/.test(r.name) ? '4:3 和 16:9 兩張都存好了' : '封面存好了：' + r.name);
   });
 }
 
@@ -3641,7 +3641,10 @@ $('#bPrev').onclick = () => jumpCut(-1); $('#bNext').onclick = () => jumpCut(1);
 // ---------- 輸出 ----------
 async function drawSpec() {
   const s = (await jget('/api/data')).spec, sel = (id, o, v) => `<select id="${id}">${Object.entries(o).sort((a, b) => (a[0] === 'auto') - (b[0] === 'auto')).map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-  $('#exSpec').innerHTML = `<span>畫質</span>${sel('exSz', s.sizes, s.size)}<span>格數</span>${sel('exFp', s.fpss, s.fps)}<label class="chk" title="電腦輸出到一半會當機、自己重開時打開"><input type="checkbox" id="exCalm" ${s.calm ? 'checked' : ''}> 放慢輸出（比較不會當機）</label><small>每支影片都用這個設定</small>`; $('#exCalm').onchange = e => post2('/api/out_spec', { calm: e.target.checked });
+  $('#exSpec').innerHTML = `<span>畫質</span>${sel('exSz', s.sizes, s.size)}<span>格數</span>${sel('exFp', s.fpss, s.fps)}<label class="chk" title="電腦輸出到一半會當機、自己重開時打開"><input type="checkbox" id="exCalm" ${s.calm ? 'checked' : ''}> 放慢輸出（比較不會當機）</label><div class="exto"><span>存到</span><b title="${esc2(s.to || '')}">${esc2(s.dir || '專案的 output 資料夾')}</b><button id="exDir">更改位置</button>${s.dir ? '<button id="exDir0">改回預設</button>' : ''}</div>${s.lost ? '<small class="exlost">現在找不到這個位置，硬碟可能沒接上。這次會先存在專案的 output 資料夾。</small>' : s.dir ? `<small>這支會放在：${esc2(s.to)}</small>` : ''}<small>每支影片都用這些設定</small>`;
+  const put = async dir => { const r = await post2('/api/out_spec', { dir }); if (r.error) return toast(r.error); await drawSpec(); toast(dir ? '改好了，之後的成品都存到這裡' : '改回專案的 output 資料夾了'); };
+  $('#exDir').onclick = async e => { const b = e.target; b.disabled = true; b.textContent = '選資料夾…'; try { const r = await post2('/api/pick', { kind: 'outdir', title: '成品要存到哪個資料夾', at: s.dir || '' }); if (r.paths && r.paths[0]) return await put(r.paths[0]); if (r.error) toast(r.error); } finally { b.disabled = false; b.textContent = '更改位置'; } };
+  if ($('#exDir0')) $('#exDir0').onclick = () => put(''); $('#exCalm').onchange = e => post2('/api/out_spec', { calm: e.target.checked });
   const set = () => post2('/api/out_spec', { size: $('#exSz').value, fps: $('#exFp').value }); $('#exSz').onchange = $('#exFp').onchange = set;
 }
 let exVer = 'finish'; try { exVer = localStorage.getItem('va_ver') || 'finish'; } catch (e) { }

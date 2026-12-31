@@ -412,7 +412,9 @@ def main(bl=False):
     short_id = sys.argv[sys.argv.index("--short") + 1] if "--short" in sys.argv else None   # 精華短片：只輸出這一段、改成直式
     R.set_title("VideoAI 輸出成品中（請勿關閉）")
     proj = os.path.dirname(job_path)
-    work, outdir = os.path.join(proj, "work"), os.path.join(proj, "output")
+    work, outdir = os.path.join(proj, "work"), ST.outdir(proj)
+    if ST.out_spec()["dir"] and outdir == os.path.join(proj, "output"):
+        print(f"  找不到你選的輸出位置 {ST.out_spec()['dir']}（硬碟沒接上？），這次先存在專案的 output 資料夾", flush=True)
     onejob.awake()
     lock = onejob.take(work, lambda m: print(m, flush=True))  # noqa: F841   留著變數，鎖才不會放開
     onejob.pid_save(work)
@@ -497,7 +499,8 @@ def main(bl=False):
         reel = short = reel_edit.ready(work, reel, short_side / 1080, lambda m: print("  " + m, flush=True))
     bfps = min(big["fps"] or fps, fps)                  # 原片格數比成品多時，一開始就切成成品的格數，不用白算一倍
     long_ = sum(e - s for _, s, e in spans)
-    free = shutil.disk_usage(proj).free / 1e9
+    os.makedirs(outdir, exist_ok=True)
+    free = min(shutil.disk_usage(x).free for x in (proj, outdir)) / 1e9
     if free < 1 + long_ / 60 * (W * H / 2e6) * .25:
         print(f"輸出失敗：硬碟空間不夠，只剩 {free:.1f} GB。請先清出空間（工作台的影片選單有「清空間」）。", flush=True)
         sys.exit(1)

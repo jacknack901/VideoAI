@@ -1087,7 +1087,8 @@ def _render(proj, spec, out_path, size=None):
 def export(proj, spec, src_img, job):
     """final file in output/: 1280x720 JPG for YouTube (under 2 MB), or 1080x1920 for shorts."""
     from PIL import Image
-    out = os.path.join(proj, "output")
+    import studio
+    out = studio.outdir(proj)
     os.makedirs(out, exist_ok=True)
     layout = spec.get("layout", "long")
     title = re.sub(r'[\\/:*?"<>|]+', "_", job.get("title") or "封面")

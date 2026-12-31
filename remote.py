@@ -244,7 +244,29 @@ def browse(d):
     return {"dir": d, "up": up if up != d else "", "dirs": sorted(dirs, key=lambda x: x["n"].lower())[:800], "files": sorted(files, key=lambda x: x["n"].lower())[:800]}
 
 
+def where(proj, f):
+    """遠端看到的路徑 → 主電腦上的檔案。output 開頭的可能在使用者選的輸出位置；一樣不可以跑出那個資料夾"""
+    import studio
+    root, f = inside(PROJECTS, proj), str(f or "").replace("\\", "/")
+    if root != PROJECTS and (f == "output" or f.startswith("output/")):
+        for o in studio.outdirs(root):
+            p = inside(o, f[7:])
+            if os.path.exists(p):
+                return p
+    return inside(root, f)
+
+
 def listing(proj, sub):
+    import studio
+    if sub == "output" or str(sub).startswith("output/"):
+        out = {}
+        for o in reversed(studio.outdirs(inside(PROJECTS, proj))):       # 同名的用現在位置的那一個
+            for r, _, fs in os.walk(inside(o, sub[7:])):
+                for f in fs:
+                    p = os.path.join(r, f)
+                    k = "output/" + os.path.relpath(p, o).replace("\\", "/")
+                    out[k] = {"f": k, "mb": round(os.path.getsize(p) / 1e6, 1), "t": os.path.getmtime(p)}
+        return sorted(out.values(), key=lambda x: -x["t"])[:200]
     root = inside(inside(PROJECTS, proj), sub or "")
     out = []
     for r, ds, fs in os.walk(root):
@@ -412,7 +434,7 @@ class Gate(http.server.BaseHTTPRequestHandler):
         if op == "files":
             return self.out(200, {"files": listing(q["proj"], q.get("sub", ""))})
         if op == "dl":
-            return self.download(inside(inside(PROJECTS, q["proj"]), q["f"]))
+            return self.download(where(q["proj"], q["f"]))
         if op == "up" and self.command == "POST":
             return self.upload(q, n)
         self.out(404, {"error": "沒有這個功能"})

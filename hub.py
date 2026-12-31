@@ -21,6 +21,7 @@ PROJECTS = os.path.join(BASE, "projects")
 sys.path.insert(0, BASE)
 import appwin  # noqa: E402
 import remote  # noqa: E402
+import studio  # noqa: E402
 
 BRANDS = os.path.join(BASE, "brands")
 HTML = os.path.join(BASE, "editor", "hub.html")
@@ -119,7 +120,7 @@ def project_info(name):
         job = json.load(open(jp, encoding="utf-8"))
     except (OSError, ValueError):                                # 一支壞掉，不要讓整個清單打不開
         job = {"title": name + "（設定檔壞了）"}
-    work, out = os.path.join(d, "work"), os.path.join(d, "output")
+    work, outs = os.path.join(d, "work"), studio.outdirs(d)
     st = {}
     if os.path.exists(os.path.join(work, "status.json")):
         try:
@@ -141,7 +142,8 @@ def project_info(name):
     clips = []
     if os.path.exists(os.path.join(work, "clips.json")):
         clips = json.load(open(os.path.join(work, "clips.json"), encoding="utf-8"))
-    outputs = sorted(os.path.basename(f) for f in glob.glob(os.path.join(out, "*.mp4")) if not os.path.basename(f).startswith("_"))
+    made = [f for o in outs for f in glob.glob(os.path.join(glob.escape(o), "*.mp4")) if not os.path.basename(f).startswith("_")]
+    outputs = sorted({os.path.basename(f) for f in made})
     thumb = os.path.join(work, "thumb.jpg")
     if not os.path.exists(thumb) and name not in THUMB_TRIED and (clips or state == "ready"):
         THUMB_TRIED.add(name)
@@ -158,7 +160,7 @@ def project_info(name):
     finals = [f for f in outputs if f.startswith("成品") and "預覽" not in f]
     import onejob
     final_old = bool(finals) and onejob.edited(work) > max(
-        os.path.getmtime(os.path.join(out, f)) for f in finals)
+        os.path.getmtime(f) for f in made if os.path.basename(f) in finals)
     flog = os.path.join(work, "finish_log.txt")
     return {"name": name, "title": job.get("title") or name, "brand": job.get("brand"),
             "guess": job.get("brand_guess"), "type": job.get("type"), "created": job.get("created", ""),
@@ -426,7 +428,6 @@ class H(http.server.BaseHTTPRequestHandler):
         elif path == "/api/remote":
             self._json(remote.status())
         elif path == "/api/library":
-            import studio
             p = studio.library_root()
             self._json({"path": p, "ok": os.path.isdir(p)})
         elif path == "/api/sys":
@@ -528,13 +529,11 @@ class H(http.server.BaseHTTPRequestHandler):
             except ValueError as e:
                 return self._json({"error": str(e)})
         if path == "/api/library":
-            import studio
             try:
                 return self._json({"path": studio.set_library(b["path"])})
             except OSError as e:
                 return self._json({"error": f"這個位置不能用：{e}"})
         if path == "/api/open_library":
-            import studio
             p = studio.set_library(studio.library_root()) if not os.path.isdir(studio.library_root()) else studio.library_root()
             if hasattr(os, "startfile"):
                 os.startfile(p)  # noqa: S606
@@ -574,7 +573,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/api/open_folder":
             sub = b.get("sub") or ""
-            target = os.path.join(PROJECTS, name, sub)
+            target = os.path.join(PROJECTS, name, sub) if sub != "output" else studio.outdir(os.path.join(PROJECTS, name))
             os.makedirs(target, exist_ok=True)
             if hasattr(os, "startfile"):
                 os.startfile(target)  # noqa: S606

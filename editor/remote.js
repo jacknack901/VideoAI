@@ -15,13 +15,13 @@
     if (kind === 'library') { alert('素材庫的位置要在主電腦上換。'); return done([]); }
     const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = '.mp4,.mov,.mkv,.m4v,.mts,.webm,.avi,.lrf,video/*';
     if (kind === 'image') { alert('Logo 請在主電腦上選。'); return done([]); }
-    const folder = kind === 'folder', sel = new Set();
+    const out = kind === 'outdir', folder = out || kind === 'folder', sel = new Set();
     const home = () => { const D = dlg(`<h2 style="margin:0 0 14px">影片在哪裡？</h2><button id="rU" style="display:block;width:100%;height:auto;padding:14px;text-align:left;margin-bottom:10px"><b>這台電腦</b><br><small>上傳到主電腦。檔案大的話要等一下</small></button><button id="rH" style="display:block;width:100%;height:auto;padding:14px;text-align:left"><b>主電腦</b><br><small>直接用主電腦裡的影片，不用上傳</small></button><div style="text-align:right;margin-top:14px"><button id="rX">取消</button></div>`);
       D.querySelector('#rX').onclick = () => fin([]); D.querySelector('#rH').onclick = () => go(''); D.querySelector('#rU').onclick = () => inp.click(); inp.onchange = async () => { if (!inp.files.length) return; try { fin(await sendAll(inp.files, {}, D)); } catch (e) { alert(e.message); home(); } }; };
     const go = async d => { const r = await get('/__r/browse?dir=' + encodeURIComponent(d)); if (r.error) return alert(r.error); if (!d) sel.clear();
       const D = dlg(`<h2 style="margin:0 0 6px">${folder ? '選資料夾' : '選影片'}</h2><p style="color:#9aa3b5;margin:0 0 10px;word-break:break-all">${E(r.dir || '主電腦')}</p><div style="max-height:50vh;overflow:auto;border:1px solid #333947;border-radius:8px">${r.up !== null ? `<div data-d="${E(r.up)}" class="rr">‹ 上一層</div>` : ''}${r.dirs.map(x => `<div data-d="${E(x.p)}" class="rr">📁 ${E(x.n)}</div>`).join('')}${r.files.map(x => folder ? `<div class="rr" style="opacity:.5">${E(x.n)}</div>` : `<label class="rr"><input type="checkbox" value="${E(x.p)}" ${sel.has(x.p) ? 'checked' : ''}> ${E(x.n)} <small style="color:#9aa3b5">${x.mb} MB</small></label>`).join('')}${r.dir && !r.dirs.length && !r.files.length ? '<div class="rr">這裡沒有影片</div>' : ''}</div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button id="rB1">返回</button><button id="rOk" class="primary">${folder ? '用這個資料夾' : '選好了'}</button></div>`);
-      D.querySelectorAll('[data-d]').forEach(e => e.onclick = () => go(e.dataset.d)); D.querySelectorAll('input').forEach(e => e.onchange = () => e.checked ? sel.add(e.value) : sel.delete(e.value)); D.querySelector('#rB1').onclick = home; D.querySelector('#rOk').onclick = () => { if (folder) return r.dir ? fin([r.dir]) : alert('先點進一個資料夾'); sel.size ? fin([...sel]) : alert('先勾選影片'); }; };
-    home();
+      D.querySelectorAll('[data-d]').forEach(e => e.onclick = () => go(e.dataset.d)); D.querySelectorAll('input').forEach(e => e.onchange = () => e.checked ? sel.add(e.value) : sel.delete(e.value)); D.querySelector('#rB1').onclick = out ? () => fin([]) : home; D.querySelector('#rOk').onclick = () => { if (folder) return r.dir ? fin([r.dir]) : alert('先點進一個資料夾'); sel.size ? fin([...sel]) : alert('先勾選影片'); }; };
+    out ? go('') : home();
   });
   async function files(proj, sub) {
     const asset = sub === '素材', r = await get('/__r/files?' + new URLSearchParams({ proj, sub })); if (r.error) return alert(r.error);

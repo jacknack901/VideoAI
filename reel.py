@@ -293,7 +293,7 @@ def _gaze(ctx, say):
 def _cover(ctx, pic):
     import glob
     from PIL import Image
-    al = sorted(glob.glob(os.path.join(ctx["proj"], "output", "封面_長影音_*.jpg")), key=os.path.getmtime)
+    al = sorted((f for d in ST.outdirs(ctx["proj"]) for f in glob.glob(os.path.join(glob.escape(d), "封面_長影音_*.jpg"))), key=os.path.getmtime)
     if not al:
         for v in CV.load_state(ctx["proj"]).get("variants", []):
             f = os.path.join(ctx["work"], str(v.get("file") or "").replace("\\", "/"))

@@ -329,12 +329,11 @@ def learn_now(state=None, ins=None):
 
 def output_state():
     """is the rough-cut / final file older than the latest edit?"""
-    out = os.path.join(PROJ, "output")
     import onejob
     edl_t = os.path.getmtime(EDL) if os.path.exists(EDL) else 0
     res = {}
     for key, pat in (("rough", "粗剪_預覽_*.mp4"), ("final", "成品_*.mp4"), ("bili", "B站版_*.mp4")):
-        fs = [f for f in __import__("glob").glob(os.path.join(out, pat)) if "_預覽_" not in f or key == "rough"]
+        fs = [f for o_ in ST0.outdirs(PROJ) for f in __import__("glob").glob(os.path.join(__import__("glob").escape(o_), pat)) if "_預覽_" not in f or key == "rough"]
         if fs:
             t = max(os.path.getmtime(f) for f in fs)
             res[key] = {"time": time.strftime("%m/%d %H:%M", time.localtime(t)), "outdated": t < (edl_t if key == "rough" else max(onejob.edited(WORK), os.path.getmtime(os.path.join(WORK, "bili.json")) if key == "bili" and os.path.exists(os.path.join(WORK, "bili.json")) else 0))}
@@ -1011,7 +1010,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 "proof": {"has_ai": bool(corr.get("ai_time")), "ai_time": corr.get("ai_time"),
                           "available": None},
                 "title": job.get("title", ""), "nocut": NOCUT(), "subtitles": job.get("subtitles", True), "proxy": PROXY or {"offsets": EST_OFFSETS, "total": EST_TOTAL},
-                "proxy_ready": PROXY is not None, "outputs": output_state(), "spec": {**ST0.out_spec(), "sizes": ST0.SIZE_ZH, "fpss": ST0.FPS_ZH},
+                "proxy_ready": PROXY is not None, "outputs": output_state(), "spec": {**ST0.out_spec(), "to": ST0.outdir(PROJ), "lost": bool(ST0.out_spec()["dir"]) and not os.path.isdir(ST0.out_spec()["dir"]), "sizes": ST0.SIZE_ZH, "fpss": ST0.FPS_ZH},
                 "rev": REV(), "insert_after": ins, **{k: (json.load(open(EDL, encoding="utf-8")).get(k, []) if os.path.exists(EDL) else []) for k in ("extra", "cuts", "splits", "mute", "zoom")}, "styled": bool(SEQ()),
                 "phrases": [{"id": p["id"], "c": p["c"], "why": p.get("why", ""), "flag": p.get("flag", ""),
                              "auto": p.get("why", "") if p["status"] == "D" else "",
@@ -1846,7 +1845,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 fresh("bili").keep(job.get("brand"), body.get("id"), body.get("v"))
             return self._json({"ok": True})
         if path == "/api/out_spec":
-            return self._json(ST0.set_out_spec(body))
+            try:
+                return self._json({**ST0.set_out_spec(body), "to": ST0.outdir(PROJ)})
+            except (ValueError, OSError) as e:
+                return self._json({"error": str(e)})
+        if path == "/api/pick":                                  # 選資料夾的視窗開在主電腦上；遠端由 remote.js 接手
+            return self._json({"paths": fresh("appwin").pick_dir(str(body.get("title") or "選擇資料夾"), str(body.get("at") or ""))})
         if path == "/api/claude_set":
             return self._json(fresh("claude_call").set_conf(body))
         if path in ("/api/claude_install", "/api/claude_login", "/api/claude_pick"):
@@ -1884,7 +1888,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if p and p.poll() is None:
                 kill_tree(p)
                 onejob.done(WORK)
-                for r_, _, fs_ in os.walk(os.path.join(PROJ, "output")):
+                for r_, _, fs_ in (w_ for o_ in ST0.outdirs(PROJ) for w_ in os.walk(o_)):
                     for f_ in fs_:
                         if f_.startswith("_輸出中_"):
                             try:
@@ -2054,7 +2058,7 @@ class H(http.server.BaseHTTPRequestHandler):
             queue_shorts(body["ids"])
             return self._json({"ok": True})
         if path == "/api/open_output":
-            d = os.path.join(PROJ, "output", "精華短片") if body.get("what") == "shorts" else os.path.join(PROJ, "output")
+            d = os.path.join(ST0.outdir(PROJ), "精華短片") if body.get("what") == "shorts" else ST0.outdir(PROJ)
             os.makedirs(d, exist_ok=True)
             if hasattr(os, "startfile"):
                 os.startfile(d)

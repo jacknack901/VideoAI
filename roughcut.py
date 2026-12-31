@@ -1188,7 +1188,10 @@ def main():
     except Exception:  # noqa: BLE001
         pass
     cut_len = write_srt(phrases, spans, outdir)
-    final = render(spans, clips, outdir, work)
+    import studio
+    box = studio.outdir(proj)
+    os.makedirs(box, exist_ok=True)
+    final = render(spans, clips, box, work)
     shutil.copy(os.path.join(work, "review.txt"), os.path.join(outdir, "剪輯對照表.txt"))
     msg = (f"粗剪完成：原始 {raw_total / 60:.1f} 分鐘 → 剪後 {cut_len / 60:.1f} 分鐘，{len(spans)} 個片段，"
            f"花了 {time.time() - t0:.0f} 秒\n檔案：{final}\n")

@@ -221,7 +221,7 @@ SIZE_ZH, FPS_ZH = {"4k": "4K", "1080": "1080p", "auto": "照品牌設定"}, {"60
 def out_spec():
     """輸出規格：全部影片共用。4k 是短邊 2160。沒選過就照品牌和影片類型的設定"""
     d = _read(OUTPUT, {})
-    return {"size": d["size"] if d.get("size") in SIZE_ZH else "auto", "fps": d["fps"] if d.get("fps") in FPS_ZH else "auto", "calm": bool(d.get("calm"))}
+    return {"size": d["size"] if d.get("size") in SIZE_ZH else "auto", "fps": d["fps"] if d.get("fps") in FPS_ZH else "auto", "calm": bool(d.get("calm")), "dir": str(d.get("dir") or "")}
 
 
 def set_out_spec(b):
@@ -229,8 +229,31 @@ def set_out_spec(b):
     d.update({k: str(b[k]) for k in ("size", "fps") if k in b})
     if "calm" in b:
         d["calm"] = bool(b["calm"])
+    if "dir" in b:
+        p = os.path.abspath(str(b["dir"])) if str(b["dir"] or "").strip() else ""
+        if p:                                                     # 真的寫得進去才算數，不要輸出半小時才失敗
+            t = os.path.join(p, f"_videoai_{os.getpid()}.tmp")
+            try:
+                with open(t, "w") as f:
+                    f.write("ok")
+                os.remove(t)
+            except OSError:
+                raise ValueError("這個資料夾不能存檔，請換一個") from None
+        d["dir"] = p
     _write(OUTPUT, d)
     return out_spec()
+
+
+def outdir(proj):
+    """成品放哪裡：選過位置就是 <那個資料夾>\\<專案名稱>（一支影片一個資料夾，同名的不會互相蓋掉）；
+    沒選過，或那顆硬碟現在沒接上，就放專案裡的 output。要找以前的成品用 outdirs"""
+    d = out_spec()["dir"]
+    return os.path.join(d, os.path.basename(os.path.abspath(proj))) if d and os.path.isdir(d) else os.path.join(proj, "output")
+
+
+def outdirs(proj):
+    """可能有成品的地方：現在的位置和專案裡的 output（換位置以前做的在那裡）"""
+    return list(dict.fromkeys([outdir(proj), os.path.join(proj, "output")]))
 
 
 def out_size(cfg=None, clip=None):

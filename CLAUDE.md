@@ -150,6 +150,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 - 成品先寫成 output\_輸出中_*.mp4，做好才換名。輸出進度印「進度 N% 說明」（onejob.Progress，每一步占多少在 finish.py 的 pro），介面只看這行。新增會跑很久的步驟一定要加進去，不然進度條會停住，使用者以為當掉。
 - 輸出時開的 ffmpeg 都要接 stdin=DEVNULL，並且要有時間上限或「多久沒動就停」。顯示卡編碼失敗或停住會自動改用 CPU。美顏用好幾個程式一起算（beauty.render），3 分鐘沒動會重開，還不行的段落用原本的畫面。
 - 原片格數比成品多時，主體一開始就切成成品的格數（bfps）。主體最多切到原片的大小，要放大是最後合成時才放。
+- 成品放哪裡一律問 studio.outdir(專案)，不要寫死專案的 output：使用者可以在輸出視窗選位置（config\output.json 的 dir，每支影片共用），成品放在 <那個資料夾>\<專案名稱>；硬碟沒接上就退回專案的 output。找以前的成品用 studio.outdirs（兩個地方都看）。逐字稿 srt 和剪輯對照表仍在專案的 output。遠端下載走 remote.where。
 - 輸出規格在 config\output.json（size 4k/1080/auto、fps 60/30/auto，全部影片共用），讀 studio.out_size()，不要另外寫死 1080 或 30。沒選過是 auto：照品牌的 canvas、fps。站長這台是 4K 60。
 - 顯示卡編碼由 roughcut.hw() 判斷，結果和失敗原因在 config\hw.json；編碼參數一律用 venc_for()。FFmpeg 新版會要求較新的 NVIDIA 驅動。
 - Windows 上 numpy 一直產生大陣列會慢好幾倍：美顏用 buf() 重複使用記憶體，shade 一次只算 48 列。改完看 work\beauty_time.txt（每格的等讀、計算、等寫）。
