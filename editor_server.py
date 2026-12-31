@@ -296,7 +296,7 @@ AIBASE = os.path.join(WORK, "ai_base.json")
 def keep_base(old):
     """使用者第一次動 AI 剪好的版本之前，先記下它的樣子。之後的差別就是「AI 剪錯的地方」"""
     if old.get("state") and old.get("_saved_by") != "transcript editor":
-        dump_json({"t": old.get("_saved_at") or 0, "sig": learn.sig(AUTO), **{k: old["state"].get(k) or {} for k in ("status", "wkeep")}}, AIBASE)
+        dump_json({"t": old.get("_saved_at") or 0, "sig": learn.sig(AUTO), **{k: old["state"].get(k) or {} for k in ("status", "wkeep")}, "cuts": old.get("cuts") or [], "extra": old.get("extra") or []}, AIBASE)
 
 
 def distill_soon():
@@ -310,7 +310,7 @@ def distill_soon():
     threading.Thread(target=go, daemon=True).start()
 
 
-def learn_now(state=None, ins=None):
+def learn_now(state=None, ins=None, cuts=None, extra=None):
     """record the user's corrections for the learning system (never blocks editing)."""
     if NOCUT():
         return   # 已剪好的影片不是自動粗剪的結果，不拿來學習
@@ -321,8 +321,8 @@ def learn_now(state=None, ins=None):
             e = json.load(open(EDL, encoding="utf-8"))
             if "state" not in e:
                 return
-            state, ins = e["state"], e.get("insert_after", {})
-        learn.record(os.path.basename(PROJ), job.get("brand"), AUTO, state, ins, load_notes(), json.load(open(AIBASE, encoding="utf-8")) if os.path.exists(AIBASE) else None)
+            state, ins, cuts, extra = e["state"], e.get("insert_after", {}), e.get("cuts"), e.get("extra")
+        learn.record(os.path.basename(PROJ), job.get("brand"), AUTO, state, ins, load_notes(), json.load(open(AIBASE, encoding="utf-8")) if os.path.exists(AIBASE) else None, cuts, extra, WORK)
     except Exception as ex:  # noqa: BLE001
         print("學習紀錄略過：", ex, flush=True)
 
@@ -1123,6 +1123,7 @@ class H(http.server.BaseHTTPRequestHandler):
         elif path == "/api/marks":
             try:
                 automarks = fresh("automarks")
+                learn.things(WORK)                               # AI 剛放好的先記下原本的樣子
                 with MARK_LOCK:
                     n = automarks.generate(JOB)
                     automarks.endmark(JOB)
@@ -2254,7 +2255,7 @@ class H(http.server.BaseHTTPRequestHandler):
             keep_base(old)
             dump_json(new, EDL)
             if not NOCUT():
-                learn_now(body["state"], body.get("insert_after", {}))
+                learn_now(body["state"], body.get("insert_after", {}), body.get("cuts"), body.get("extra"))
             refresh_subtitles_soon()
             if job.get("brand"):
                 try:

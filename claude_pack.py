@@ -631,6 +631,11 @@ def _drop(d):
 
 
 def backup(work, why=""):
+    try:                                                         # AI 要改了：使用者到目前為止改過的先收起來
+        import learn
+        learn.things(work, "keep")
+    except Exception:  # noqa: BLE001
+        pass
     root, old = _stack(work)
     for x in os.listdir(root):                                   # 上次沒刪乾淨的
         if x.startswith("_del_"):
@@ -706,6 +711,11 @@ def restore(job_path, which=None):
     if which:
         backup(work, "回到舊版本之前")
     put_back(work, snap)
+    try:
+        import learn
+        learn.things(work, "drop")                              # 還原不算使用者自己改的
+    except Exception:  # noqa: BLE001
+        pass
     if not which:
         _drop(d)
 

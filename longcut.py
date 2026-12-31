@@ -246,6 +246,8 @@ PLAN = """你要把下面全部的原始素材剪成一支長片。你已經看�
 - 總長 {lo}～{hi} 分鐘，一定要在這個範圍。內容夠就剪長一點，不夠就用好看的實景補，不要用重複的話湊。
 - 開頭 15～30 秒先放最吸引人的畫面當預告，配大字，然後主持人打招呼、講主題。
 - 每換一個地方是一章：先放幾秒實景和章節標題，再開始講。
+- 先列出素材裡全部的空間、主題和賣點，每一個都要有交代，不可以整個漏掉。沒有人講解的空間，用好看的穩定實景加字卡介紹。
+- 特別的設計、升級、連在一起的動線、自然光、質感細節都是賣點：動線要照走的順序連著放（例如更衣室走進洗衣間），看的人才懂。
 - 講話的鏡頭要完整：從一句話開頭剪到一句話結尾，s 和 e 用逐字稿的時間，中間講錯的地方切成兩個鏡頭跳過去。
 - 說錯、重複的一定要剪乾淨：同一句講兩次只留完整的那次；同一個詞連講兩次（「第三個廚房。第三個廚房是…」「那個門，那個門的話」）剪掉一個；講到一半改口的，改口前的剪掉；講到一半沒講完的不要。每一章結尾的「我們進去看吧」不要每次都留。剪完前後要接得通順。
 - 講話聽起來自然比剪得乾淨重要：一秒以內的停頓不要剪，那是說話的節奏；每一刀都要真的拿掉一段話，剪了會變硬的就整句留著。不要把一句話切成好幾小塊。
@@ -328,6 +330,53 @@ def snap(P, phrases, clips):
         x["s"], x["e"] = round(s, 3), round(e, 3)
 
 
+def knit(P, phrases):
+    """同一支只剪掉一點停頓（中間沒有字、不到 0.9 秒）的兩個鏡頭接回一個：那是說話的節奏，剪了會一頓一頓"""
+    M = {}
+    for p in phrases:
+        for w in p["words"]:
+            M.setdefault(w["c"], []).append((w["s"] + w["e"]) / 2)
+    out = []
+    for x in P["shots"]:
+        a = out[-1] if out else None
+        if a and not a.get("mute") and not x.get("mute") and not x.get("chapter") and int(a["clip"]) == int(x["clip"]) and -.02 <= x["s"] - a["e"] <= .9 and not any(a["e"] <= m <= x["s"] for m in M.get(int(x["clip"]) - 1, [])):
+            a["e"] = x["e"]
+            for k in ("over", "cards"):
+                if x.get(k):
+                    a[k] = (a.get(k) or []) + x[k]
+            continue
+        out.append(x)
+    P["shots"] = out
+
+
+def unused(P, up, phrases, clips):
+    """完全沒用到的素材、講了卻沒放進來的話 → 給 Claude 再想一次的文字。以前漏掉過更衣室這種重要的空間"""
+    use, no = {}, set(upright(clips))
+    for x in P["shots"]:
+        use.setdefault(int(x["clip"]), []).append((float(x["s"]), float(x["e"])))
+        for o in x.get("over") or []:
+            for q in o.get("split") or ([o] if o.get("clip") else []):
+                use.setdefault(int(q["clip"]), []).append((float(q["s"]), float(q["s"]) + float(o["d"])))
+    A = [f"第 {i} 支（{clips[i - 1]['duration']:.0f} 秒）{v['what']}" for i, v in sorted(up.items()) if i not in use and i - 1 not in no and v.get("good")]
+    B, run = [], None
+
+    def end():
+        if run and run[2] - run[1] >= 5:
+            B.append(f"第 {run[0] + 1} 支 {run[1]:.1f}～{run[2]:.1f}：" + "".join(run[3])[:60])
+    for w in sorted((w for p in phrases for w in p["words"]), key=lambda w: (w["c"], w["s"])):
+        if w["c"] in no or any(a <= (w["s"] + w["e"]) / 2 < b for a, b in use.get(w["c"] + 1, [])):
+            end()
+            run = None
+        elif run and run[0] == w["c"] and w["s"] - run[2] < 2:
+            run[2] = w["e"]
+            run[3].append(w["t"])
+        else:
+            end()
+            run = [w["c"], w["s"], w["e"], [w["t"]]]
+    end()
+    return ("\n\n# 完全沒有用到的素材\n" + "\n".join(A[:60]) if A else "") + ("\n\n# 他講了、但你沒有放的話\n" + "\n".join(B[:60]) if B else "")
+
+
 def check(P, clips, phrases, lo=LO, hi=HI, pics="", work=""):
     """→ 問題（空的就是好了）。work 有值時會查畫面晃不晃（steady 量過的）"""
     bad, use, no = [], [], set(upright(clips))
@@ -335,6 +384,7 @@ def check(P, clips, phrases, lo=LO, hi=HI, pics="", work=""):
         return ["沒有 shots"]
     try:
         snap(P, phrases, clips)
+        knit(P, phrases)
     except (KeyError, TypeError, ValueError, IndexError) as e:
         return [f"鏡頭格式不對：{e!r}"]
     for n, x in enumerate(P["shots"], 1):
@@ -766,7 +816,7 @@ def run(job_path, sounds=(), root="", ask="", say=lambda m: None, alive=lambda: 
         raise ValueError("Claude 排了三次還是不對，先不動你的影片：" + "、".join(bad[:3]))
     try:                                                         # 看一次成品
         say("Claude 正在看剪好的樣子…")
-        t, u = CC.see("這是你剪好的長片，每格是一個鏡頭（第幾個｜成品時間），「蓋上」是講話時蓋的畫面。\n看順序順不順、有沒有連續很像的畫面、畫面和內容對不對得上、有沒有穿幫。\n再把下面成品裡講的話從頭唸一次：有沒有說錯、重複、講到一半、接不通的，有就剪掉。\n沒問題只回「好」。有問題就輸出改好的整份 JSON（同樣格式、同樣規則）。\n\n你的清單：\n```json\n" + json.dumps(P, ensure_ascii=False) + "\n```\n\n成品裡講的話（鏡頭編號）：\n" + spoken(P, ph, PR.merged(PR.load_corr(work))) + "\n\n" + body, "長片：看成品", _result_sheet(P, clips, work, d), d, sysm)
+        t, u = CC.see("這是你剪好的長片，每格是一個鏡頭（第幾個｜成品時間），「蓋上」是講話時蓋的畫面。\n看順序順不順、有沒有連續很像的畫面、畫面和內容對不對得上、有沒有穿幫。\n再把下面成品裡講的話從頭唸一次：有沒有說錯、重複、講到一半、接不通的，有就剪掉。\n最後看下面「沒有用到的素材」和「沒有放的話」：有沒有漏掉整個空間、重要的賣點、或前面說過要介紹卻沒介紹的？有就補進去（排在動線對的位置），沒有就不用硬塞。\n沒問題只回「好」。有問題就輸出改好的整份 JSON（同樣格式、同樣規則）。\n\n你的清單：\n```json\n" + json.dumps(P, ensure_ascii=False) + "\n```\n\n成品裡講的話（鏡頭編號）：\n" + spoken(P, ph, PR.merged(PR.load_corr(work))) + unused(P, up, ph, clips) + "\n\n" + body, "長片：看成品", _result_sheet(P, clips, work, d), d, sysm)
         add(u)
         if "```" in t:
             Q = _json(t, "{")
@@ -790,7 +840,7 @@ def run(job_path, sounds=(), root="", ask="", say=lambda m: None, alive=lambda: 
             print("配樂略過：", repr(e), flush=True)
     try:
         import polish
-        ears_ = "\n" + polish.tell(polish.recheck(job_path, say, alive))
+        ears_ = "\n" + polish.check_all(job_path, say, alive)
     except Exception as e:  # noqa: BLE001                       重聽失敗不影響已經剪好的
         print("重聽略過：", repr(e), flush=True)
         ears_ = ""

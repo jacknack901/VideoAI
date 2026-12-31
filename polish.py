@@ -1,7 +1,9 @@
-"""剪完的收尾，都在本機算，不用 AI。
+"""剪完的收尾。除了 mend 都在本機算，不用 AI。
 tighten  講話中間停太久的收短（只動 edl.seq 的影片；看音量，不看逐字稿，字的時間常常不準）
-recheck  把成品從頭聽一次，跟字幕逐字比：多出來的（重複、沒剪乾淨）、少掉的（剪到字）都列出來"""
+recheck  把成品從頭聽一次，跟字幕逐字比：多出來的（重複、沒剪乾淨）、少掉的（剪到字）都列出來
+mend     重複和口誤請 Claude 判斷後自己剪掉，剪在停頓上，每一刀再聽一次，變差就退回去"""
 import difflib
+import json
 import os
 import re
 import wave
@@ -177,8 +179,8 @@ def compare(chars, heard, a, b, edge=1.2):
     return out
 
 
-def recheck(job_path, say=lambda m: None, alive=lambda: True, step=24):
-    """整支重聽。→ [(成品秒, 多／少／重複, 字, 前後文)]"""
+def recheck(job_path, say=lambda m: None, alive=lambda: True, step=24, at=None):
+    """整支重聽（at 有值時只聽那幾秒附近）。→ [(成品秒, 多／少／重複, 字, 前後文)]"""
     import bilingual
     import ears
     ch, ctx = bilingual.lines(job_path)
@@ -187,21 +189,128 @@ def recheck(job_path, say=lambda m: None, alive=lambda: True, step=24):
     for x in ch:
         T = [c for c in _num(x["text"]) if HAN.match(c)]
         chars += [(c, x["o"] + (x["oe"] - x["o"]) * (i + .5) / len(T)) for i, c in enumerate(T)]
-    total, out, t = sum(e - s for _, s, e in ctx["spans"]), [], 0.0
-    while t < total and alive():
-        a, b = t, min(total, t + step + 3)
+    total, out, t, W_ = sum(e - s for _, s, e in ctx["spans"]), [], 0.0, []
+    if at is None:
+        while t < total:
+            W_.append((t, min(total, t + step + 3)))
+            t += step
+    else:
+        W_ = [(max(0, x - 7), min(total, x + 7)) for x in at]
+    for a, b in W_:
+        if not alive():
+            break
         if any(a <= q < b for _, q in chars):
             say(f"重聽剪好的影片… {int(a // 60)}:{int(a % 60):02d}")
             rows = ears.cut_audio(work, ctx["spans"], edl.get("mute"), a, b)["rows"]
             H = [[(c, w["s"]) for w in W for c in _num(w["t"]) if HAN.match(c)] for _, W in rows]
             if H:
                 out += compare(chars, H, a, b)
-        t += step
     keep = []
     for x in sorted(out):
         if not any(abs(x[0] - y[0]) < 1 and x[1] == y[1] for y in keep):
             keep.append(x)
     return keep
+
+
+MEND = """這支影片剪好後重聽了一遍，下面這幾處可能是重複講、講錯沒剪乾淨。每一處都有聽到的字，前面是成品的第幾秒。
+判斷要不要剪：
+- 同一個詞或同一句連講兩次、講到一半改口、卡住的字（足、足足夠）：剪掉講得不順的那一次，留順的。
+- 本來就是這樣講的不要剪：疊字和加強語氣（慢慢、非常非常、看看）、聽錯的、專有名詞。拿不準就不要剪。
+- from、to 是要剪掉的範圍（成品秒數），從一個字的開頭剪到下一個要留的字的開頭。
+只輸出 JSON 陣列：[{"i": 編號, "from": 秒, "to": 秒}]，都不用剪就 []。"""
+
+
+def _snap(work, c, t, cache, r=.3):
+    """剪在沒聲音的地方：t 附近最近的停頓；沒有就回 None，不可以剪在字上"""
+    L = [min(max(t, a + .02), b - .02) for a, b in quiet(work, c, max(0, t - r), t + r, cache, .04)]
+    return min(L, key=lambda x: abs(x - t)) if L else None
+
+
+def cut_out(work, a, b, cache):
+    """成品的 a～b 秒拿掉（同一段裡）。→ 剪了沒。字的去留一起改，字幕才不會留著"""
+    ep, at = os.path.join(work, "edl_final.json"), 0.0
+    edl = ST._read(ep, {})
+    seq = [list(q) for q in edl.get("seq") or []]
+    for i, (c, s, e) in enumerate(seq):
+        if at <= a and b <= at + e - s + .01:
+            x, y = _snap(work, c, s + a - at, cache), _snap(work, c, s + b - at, cache)
+            if x is None or y is None or y - x < .08:
+                return False
+            seq[i:i + 1] = [q for q in ([c, s, round(x, 3)], [c, round(y, 3), e]) if q[2] - q[1] > .05]
+            on, wk = set(edl.get("seq_on") or []), (edl.get("state") or {}).get("wkeep") or {}
+            ph = ST._read(os.path.join(work, "phrases.json"), [])
+            W = [(w, x < (w["s"] + w["e"]) / 2 < y) for p in ph for k, w in enumerate(p["words"]) if w["c"] == c and f"{p['id']}:{k}" in on and x - 5 < (w["s"] + w["e"]) / 2 < y + 5]
+            lost, near = [c_ for w, z in W if z for c_ in _num(w["t"]) if HAN.match(c_) and c_ not in FILL], "".join(_num(w["t"]) for w, z in W if not z)
+            if lost and sum(c_ in near for c_ in lost) < .75 * len(lost):      # 剪掉的字，旁邊要還留著一份才是重複；沒有就是真的內容
+                return False
+            for p in ph:
+                for k, w in enumerate(p["words"]):
+                    if w["c"] == c and x < (w["s"] + w["e"]) / 2 < y:
+                        on.discard(f"{p['id']}:{k}")
+                        wk.setdefault(str(p["id"]), [bool(q) for q in p.get("wkeep") or [True] * len(p["words"])])[k] = False
+            edl.pop("_saved_by", None)
+            ST._write(ep, {**edl, "seq": seq, "seq_on": [q for q in edl.get("seq_on") or [] if q in on], "zoom": [z for z in edl.get("zoom") or [] if list(z) != [c, s, e]]})
+            return True
+        at += e - s
+    return False
+
+
+def mend(job_path, L, say=lambda m: None, most=16):
+    """重聽發現的重複、沒剪乾淨的，請 Claude 判斷後剪掉，每一刀都再聽一次，變差就退回去 → (修好的, 剩下的)"""
+    import bilingual
+    import brain
+    import ears
+    T = [x for x in L if x[1] in ("重複", "多")][:most]
+    if not T or not brain.usable():
+        return [], L
+    ctx = bilingual.lines(job_path)[1]
+    work = ctx["work"]
+    ep, cache = os.path.join(work, "edl_final.json"), {}
+    edl = ST._read(ep, {})
+    if not edl.get("seq") or edl.get("cuts") or edl.get("extra"):   # 使用者自己動過的不要碰
+        return [], L
+    say("Claude 正在看哪些要剪掉…")
+    B = []
+    for i, x in enumerate(T, 1):
+        rows = ears.cut_audio(work, ctx["spans"], edl.get("mute"), max(0, x[0] - 5), x[0] + 5)["rows"]
+        B.append(f"{i}. {x[0]:.1f} 秒附近，{'連講兩次' if x[1] == '重複' else '字幕沒有、但聽得到'}「{x[2]}」\n" + "\n".join("  聽法：" + " ".join(f"[{w['s']:.2f}]{w['t']}" for w in W) for _, W in rows[:2]))
+    m = re.search(r"\[.*\]", brain.ask(MEND + "\n\n" + "\n".join(B), "剪完檢查：修重複和口誤"), re.S)
+    try:
+        C = sorted(((int(q["i"]), float(q["from"]), float(q["to"])) for q in (json.loads(m.group(0)) if m else [])), key=lambda q: -q[1])
+    except (ValueError, KeyError, TypeError):
+        C = []
+    good = []
+    for i, a, b in C:                                            # 從後面往前剪，前面的秒數才不會跑掉
+        if not 1 <= i <= len(T) or not .08 <= b - a <= 8 or abs(a - T[i - 1][0]) > 6:
+            continue
+        was = [(p, open(p, "rb").read()) for p in (ep,)]
+        if not cut_out(work, a, b, cache):
+            continue
+        bad = [y for y in recheck(job_path, say, at=[a]) if y[1] == "少" or y[1] == T[i - 1][1] and y[2] == T[i - 1][2]]
+        if bad:
+            for p, x in was:
+                with open(p + ".tmp", "wb") as f:
+                    f.write(x)
+                os.replace(p + ".tmp", p)
+            continue
+        good.append(T[i - 1])
+    if good:
+        import longcut
+        longcut.smooth(work)
+        gone = {id(x) for x in good}
+        L = [(x[0] - sum(b - a for i, a, b in C if 1 <= i <= len(T) and id(T[i - 1]) in gone and a < x[0]), *x[1:]) for x in L if id(x) not in gone]
+    return sorted(good), L
+
+
+def check_all(job_path, say=lambda m: None, alive=lambda: True):
+    """重聽 → 修 → 給使用者看的話"""
+    L = recheck(job_path, say, alive)
+    try:
+        good, L = mend(job_path, L, say) if alive() else ([], L)
+    except Exception as e:  # noqa: BLE001                       沒登入、用量到上限：照樣列出來給他看
+        print("自動修略過：", repr(e)[:200], flush=True)
+        good = []
+    return ("重聽後自己修掉 " + str(len(good)) + " 處：" + "、".join(f"{int(x[0] // 60)}:{int(x[0] % 60):02d}「{x[2]}」" for x in good) + "\n" if good else "") + (tell(L) if L or not good else "其他地方都跟字幕一樣。")
 
 
 def shaky(job_path, say=lambda m: None):
@@ -257,4 +366,4 @@ def run(job_path, say=lambda m: None, alive=lambda: True):
         longcut.smooth(work)
     else:
         claude_pack.merge_top(work)
-    return (f"收掉 {r['處']} 處停頓，短了 {r['秒']} 秒。\n" if r["處"] else "沒有停太久的地方。\n") + (f"接得太緊的 {br} 處補了換氣。\n" if br else "") + tell(recheck(job_path, say, alive)) + tell_shaky(shaky(job_path, say))
+    return (f"收掉 {r['處']} 處停頓，短了 {r['秒']} 秒。\n" if r["處"] else "沒有停太久的地方。\n") + (f"接得太緊的 {br} 處補了換氣。\n" if br else "") + check_all(job_path, say, alive) + tell_shaky(shaky(job_path, say))
