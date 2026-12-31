@@ -251,7 +251,7 @@ function voiceTick() {
   const t = v.currentTime; let p = null, at = 0;
   if (!v.paused && VO.patches.length && mode === 'edit') { const [c, ct] = clipTime(t); p = VO.patches.find(x => x.mode === 'replace' ? x.c === c && ct >= x.s && ct < x.e : false); if (p) at = ct - p.s; else { const et = rawToEdit(t); p = VO.patches.find(x => { if (x.mode !== 'over') return false; const s = rawToEdit(offsets[x.c] + x.t); if (et >= s && et < s + x.dur) { at = et - s; return true; } return false; }); } }
   const mu = MUTES.length && mode === 'edit' && !v.paused && cur >= 0 && spans[cur] && inR(MUTES, spans[cur].c, spans[cur].ps - offsets[spans[cur].c], spans[cur].pe - offsets[spans[cur].c]);
-  const vol = mu ? 0 : p ? p.mode === 'replace' ? 0 : p.duck ?? .15 : v.paused ? 1 : plDuck(); if (v.volume !== vol) v.volume = vol;
+  const vol = mu ? 0 : p ? p.mode === 'replace' ? 0 : p.duck ?? .15 : v.paused ? 1 : plDuck(); if (v.volume !== vol) v.volume = vol; if (window.JV && JV.el.volume !== vol) JV.el.volume = vol;
   if (vNow && vNow !== (p && p.file)) { const a = vAud.get(vNow); if (a) a.pause(); vNow = null; }
   if (p) { let a = vAud.get(p.file); if (!a) { a = new Audio('/voice/' + p.file); vAud.set(p.file, a); } vNow = p.file; if (Math.abs(a.currentTime - at) > .25 && at < p.dur) a.currentTime = at; if (a.paused && at < p.dur - .03) a.play().catch(() => { }); }
 }

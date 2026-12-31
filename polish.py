@@ -8,7 +8,7 @@ import wave
 
 import studio as ST
 
-MOST, LEFT = .5, .32                                             # 停超過幾秒要收、收完剩幾秒
+MOST, LEFT = .9, .5                                              # 半秒左右的停頓是講話本來的節奏，每個都剪會很碎、很趕。 停超過幾秒要收、收完剩幾秒
 FILL = set("呢啊嘛的了喔哦吧啦那就啦欸誒哎呃也所以話是有個一這")          # 辨識本來就會漏掉或多聽的
 HAN = re.compile(r"[\u4e00-\u9fff]")
 
@@ -102,7 +102,7 @@ def tighten(work, most=MOST, left=LEFT):
     return {"處": n, "秒": round(sec, 1)}
 
 
-def breathe(work, low=.2, want=.3):
+def breathe(work, low=.1, want=.18):
     """兩句話接得太緊（接點前後加起來不到 low 秒沒聲音）聽起來很生硬：旁邊的原片如果剛好是停頓，拿一點回來，湊到 want 秒。
     只拿沒聲音的，不會帶到剪掉的字 → 幾處"""
     import reel

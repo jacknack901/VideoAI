@@ -876,7 +876,7 @@ def _exact_wav(f, d):
 XF = .03                                                     # 剪接點前後各多拿幾秒，兩邊交疊
 
 
-def _joined(spans, frames, fps, clips, out):
+def _joined(spans, frames, fps, clips, out, gain=None):
     """整條人聲：每個接點前後各 XF 秒交疊。直接相接（各自淡出、淡入）環境聲會斷一下，聽起來像被剪斷。每段長度跟畫面一樣，不會越差越多"""
     import wave
 
@@ -888,7 +888,7 @@ def _joined(spans, frames, fps, clips, out):
         a = max(0.0, s - XF)
         r = subprocess.run([FF, "-loglevel", "error", "-ss", f"{a:.4f}", "-i", clips[c]["path"], "-t", f"{n / sr + 2 * XF + .05:.4f}", "-map", "0:a:0", "-vn", "-ac", "2", "-ar", str(sr), "-f", "s16le", "-"],
                            stdin=subprocess.DEVNULL, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=300)
-        y = np.frombuffer(r.stdout[:len(r.stdout) // 4 * 4], np.int16).reshape(-1, 2).astype(np.float32)
+        y = np.frombuffer(r.stdout[:len(r.stdout) // 4 * 4], np.int16).reshape(-1, 2).astype(np.float32) * 10 ** ((gain or {}).get(c, 0) / 20)
         y = np.concatenate([np.zeros((x - round((s - a) * sr), 2), np.float32), y])[:n + 2 * x]
         return np.concatenate([y, np.zeros((n + 2 * x - len(y), 2), np.float32)])
     k = (np.arange(2 * x, dtype=np.float32) + .5)[:, None] / (2 * x)
@@ -999,7 +999,8 @@ def render(spans, clips, outdir, work, height=1080, out_name=None, cq=21, face=N
         try:
             if min(frames) / fps < 4 * XF:
                 raise ValueError("有太短的片段")
-            wavs = [_joined(spans, frames, fps, clips, os.path.join(work, "_joined.wav"))]
+            import voicecut
+            wavs = [_joined(spans, frames, fps, clips, os.path.join(work, "_joined.wav"), voicecut.gains(work, spans))]
         except (OSError, ValueError, subprocess.SubprocessError) as e:
             print(f"  聲音改用原本的接法：{e}", flush=True)
             wavs = list(ex.map(lambda x: _exact_wav(x[1], frames[x[0]] / fps), enumerate(files)))

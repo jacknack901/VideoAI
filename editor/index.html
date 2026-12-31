@@ -1140,10 +1140,12 @@ function tick(now) {
   }
   const ht = INS.now && INS.now.vt != null ? INS.now.vt : t;      // 播插入片段時，主影片會先轉到下一段；字幕和逐字稿留在原來那句
   marksTick(t); subsTick(ht);
+  const jv = window.jvTick && jvTick(t);                         // 聲音播接好的那一條，畫面跟著走（sound.js 的 JV）
   if (peekEnd !== null) { if (t >= peekEnd || v.paused) { peekEnd = null; if (!v.paused) v.pause(); } }
   else if (mode === 'edit' && spans.length) {
-    if (cur < 0 || t < spans[cur].ps - 0.35 || t > spans[cur].pe + 0.35 && !run) cur = findSpan(t);
-    if (cur < 0) { if (!v.paused) v.pause(); }
+    if (!jv && (cur < 0 || t < spans[cur].ps - 0.35 || t > spans[cur].pe + 0.35 && !run)) cur = findSpan(t);
+    if (jv) { }
+    else if (cur < 0) { if (!v.paused) v.pause(); }
     else if (!v.paused) {
       const sp = spans[cur];
       if (t < sp.ps - 0.03) v.currentTime = sp.ps;

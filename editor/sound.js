@@ -47,3 +47,42 @@ requestAnimationFrame(snxTick);
 setInterval(() => { MARKS.forEach(m => { if (m.kind === 'sfx' && m.p) snxLoad(m.p); }); }, 1500);                                               // 先載好，第一次播才不會慢
 document.addEventListener('pointerdown', () => snxCtx(), true); document.addEventListener('keydown', () => snxCtx(), true);                     // 瀏覽器要先有動作才能出聲音
 (async () => { for (let i = 0; i < 40; i++) { const r = await fetch('/api/fx').then(r => r.json()).catch(() => null); if (r && r.g) SNX.g = r.g; if (r && r.g && !r.busy) { if (i) SOUNDS = await fetch('/api/sounds').then(r => r.json()).catch(() => SOUNDS); break; } await new Promise(q => setTimeout(q, 3000)); } })();
+
+// ---------------------------------------------------------------- 接好的人聲
+// 主影片每一刀都要跳到原片的別處，聲音會斷 0.1～0.3 秒。所以聲音改播伺服器接好的一整條（跟輸出一樣），主影片靜音、畫面跟著聲音走。
+// 還沒做好（剛剪完）、看原始素材、試聽單句的時候，用主影片自己的聲音
+window.JV = { el: new Audio(), sig: '', want: '', busy: false, lat: .08, exp: -1, t0: 0, sync: true }; JV.el.preload = 'auto';
+const jvSig = () => spans.map(s => [s.c, s.s, s.e].join('_')).join() + '|' + JSON.stringify(MUTES);
+async function jvMake() {
+  if (window.VA_EYE || JV.busy || stale || !spans.length) return; const g = jvSig(); if (g === JV.sig || g === JV.bad) return; if (g !== JV.want) { JV.want = g; return; }      // 停手一下再做，不要每剪一刀就做一次
+  JV.busy = true; try { const r = await post2('/api/voicecut', { spans: spans.map(s => [s.c, s.s, s.e]), mute: MUTES }); if (r.k) { JV.el.pause(); JV.el.src = '/voicecut?k=' + r.k; JV.sig = g; JV.sync = true; } else JV.bad = g; } catch (e) { JV.bad = g; } JV.busy = false;
+}
+setInterval(jvMake, 500);
+let jvLast = null, jvOk = false;
+const jvReady = () => { if (jvLast !== spans || !jvOk) { jvLast = spans; jvOk = !!JV.sig && JV.sig === jvSig(); } return jvOk && !stale && JV.el.readyState >= 2 && !JV.el.error; };
+v.addEventListener('seeking', () => { if (Math.abs(v.currentTime - JV.exp) > .02) { JV.sync = true; JV.el.pause(); } });      // 使用者自己移動播放頭
+v.addEventListener('seeked', () => { if (JV.t0) { JV.lat = JV.lat * .7 + .3 * Math.max(.02, Math.min(.25, (performance.now() - JV.t0) / 1000)); JV.t0 = 0; } });
+v.addEventListener('pause', () => { JV.el.pause(); if (v.playbackRate !== 1) v.playbackRate = 1; });
+function jvTick(t, now) {
+  const ok = mode === 'edit' && spans.length > 0 && jvReady() && peekEnd === null; if (v.muted !== ok) v.muted = ok; if (!ok) { if (!JV.el.paused) JV.el.pause(); if (!v.paused && v.playbackRate !== 1) v.playbackRate = 1; JV.sync = true; return false; }
+  if (v.paused || INS.now) { if (!JV.el.paused) JV.el.pause(); JV.sync = true; return false; }
+  const a = JV.el, go = x => { JV.exp = Math.min(x + JV.lat, spans[cur].pe - .02); JV.t0 = performance.now(); v.currentTime = JV.exp; JV.at = performance.now(); };
+  if (JV.sync || a.paused && !a.ended || cur < 0 || cur >= spans.length) {
+    if (v.seeking) return true; if (cur < 0 || t < spans[cur].ps - .05 || t > spans[cur].pe + .12) cur = findSpan(t); if (cur < 0) return false;
+    if (t < spans[cur].ps - .03) { JV.exp = v.currentTime = spans[cur].ps; return true; }
+    const e = cum[cur] + Math.max(0, Math.min(t, spans[cur].pe) - spans[cur].ps); if (Math.abs(a.currentTime - e) > .01) a.currentTime = e; JV.sync = false; JV.at = performance.now(); a.play().catch(() => { JV.sync = true; }); return true;
+  }
+  if (a.seeking) return true; const n = a.currentTime, end = cum[cur] + spans[cur].e - spans[cur].s;
+  if (n >= end - .012 || a.ended) {
+    if (window.insHit && insHit(end)) { a.pause(); return true; }
+    if (cur + 1 >= spans.length) { a.pause(); v.pause(); JV.sync = true; return true; }
+    cur++; while (cur + 1 < spans.length && n >= cum[cur + 1]) cur++;
+    const x = spans[cur].ps + Math.max(0, n - cum[cur]); if (Math.abs(x - t) > .06) go(x); return true;
+  }
+  if (!v.seeking) {                                            // 畫面比聲音慢或快一點點：用播放速度追，差太多才跳
+    const x = spans[cur].ps + n - cum[cur], d = x - t; if (Math.abs(d) > .35 && performance.now() - (JV.at || 0) > 400) go(x);
+    else { const r = Math.abs(d) < .025 ? 1 : 1 + Math.max(-.15, Math.min(.15, d)); if (Math.abs(v.playbackRate - r) > .01) v.playbackRate = r; }
+  }
+  return true;
+}
+window.jvTick = jvTick;

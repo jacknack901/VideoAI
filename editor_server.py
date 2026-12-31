@@ -546,7 +546,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "longcut.py", "polish.py", "steady.py", "bilingual.py", "subtitles.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "voicecut.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "longcut.py", "polish.py", "steady.py", "bilingual.py", "subtitles.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -1280,6 +1280,12 @@ class H(http.server.BaseHTTPRequestHandler):
                 MIX["running"] = True
                 threading.Thread(target=run_mix, daemon=True).start()
             self._json({x: MIX[x] for x in ("running", "k", "msg", "err", "rep")})
+        elif path == "/voicecut":                                # 接好的人聲（voicecut.py）
+            k = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("k", [""])[0]
+            fp = os.path.join(WORK, "_voicecut", k + ".wav")
+            if not re.fullmatch(r"[0-9a-f]{14}", k) or not os.path.isfile(fp):
+                return self.send_error(404)
+            self._file(fp, "audio/wav", keep=86400)
         elif path == "/mixfile":
             k = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("k", [""])[0]
             fp = os.path.join(WORK, "mix", k + ".m4a")
@@ -1849,6 +1855,11 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json({**ST0.set_out_spec(body), "to": ST0.outdir(PROJ)})
             except (ValueError, OSError) as e:
                 return self._json({"error": str(e)})
+        if path == "/api/voicecut":
+            try:
+                return self._json({"k": fresh("voicecut").make(WORK, body.get("spans") or [], body.get("mute") or [], (PROXY or {})["offsets"])})
+            except Exception as e:  # noqa: BLE001
+                return self._json({"error": str(e)})              # 做不出來就用原本的播法，不要擋住剪輯
         if path == "/api/pick":                                  # 選資料夾的視窗開在主電腦上；遠端由 remote.js 接手
             return self._json({"paths": fresh("appwin").pick_dir(str(body.get("title") or "選擇資料夾"), str(body.get("at") or ""))})
         if path == "/api/claude_set":
