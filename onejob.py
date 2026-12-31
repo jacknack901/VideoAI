@@ -79,6 +79,31 @@ def end(p):
         pass
 
 
+CMD_MAX = 24000                                               # Windows 一行指令最多 32767 個字，超過會說「檔名或副檔名太長」（WinError 206）
+_FCS = []
+
+
+def fit(cmd, cwd):
+    """指令太長時：濾鏡改寫在檔案裡，cwd 底下的檔案改用短的寫法 → (指令, 用完要刪的檔案)"""
+    import subprocess
+    import uuid
+    if len(subprocess.list2cmdline(cmd)) < CMD_MAX or "-filter_complex" not in cmd:
+        return cmd, None
+    if not _FCS:                                              # 新版 FFmpeg 拿掉了 -filter_complex_script，改成 -/filter_complex
+        h = subprocess.run([cmd[0], "-hide_banner", "-h", "full"], stdin=subprocess.DEVNULL, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        _FCS.append("-filter_complex_script" if b"-filter_complex_script" in h else "-/filter_complex")
+    cmd, k = list(cmd), cmd.index("-filter_complex")
+    f = os.path.join(cwd, f"_fc_{uuid.uuid4().hex[:8]}.txt")
+    with open(f, "w", encoding="utf-8") as fh:
+        fh.write(cmd[k + 1])
+    cmd[k:k + 2] = [_FCS[0], os.path.basename(f)]
+    top = os.path.abspath(cwd) + os.sep
+    for i in range(1, len(cmd)):
+        if cmd[i - 1] == "-i" and os.path.abspath(cmd[i]).startswith(top):
+            cmd[i] = os.path.relpath(cmd[i], cwd)
+    return cmd, f
+
+
 def run(cmd, limit):
     """跑一個 ffmpeg，超過時間就停掉（顯示卡偶爾會讓它停在那裡不動）→ (代碼, 錯誤訊息)"""
     import subprocess

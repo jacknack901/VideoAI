@@ -205,7 +205,7 @@ def make(todo, fc, inputs, venc, encode, work, part, fps, lufs, tick, say):
     if len(res) < len(ths):
         return 1, "有一段沒有做完", [], ""
     for p, (*_, n) in zip(files, todo):                       # 每段剛好幾格先算好了，少一格都不行
-        got = subprocess.run([ST.FP, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames", "-of", "csv=p=0", p], capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+        got = subprocess.run([ST.FP, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames", "-of", "csv=p=0", p], capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip().strip(",")      # 有些 FFmpeg 會在後面多一個逗號
         if got != str(n):
             return 1, f"{os.path.basename(p)} 應該有 {n} 格，只有 {got} 格", [], ""
     g = ST.fix_loudness(snd, lufs)
@@ -220,7 +220,7 @@ def make(todo, fc, inputs, venc, encode, work, part, fps, lufs, tick, say):
 
 def clean(work):
     for f in os.listdir(work):
-        if re.fullmatch(r"_p\d+\.mp4|_audio\.m4a|concat_p\d*\.txt", f):
+        if re.fullmatch(r"_p\d+\.mp4|_audio\.m4a|concat_p\d*\.txt|_fc_\w+\.txt", f):
             try:
                 os.remove(os.path.join(work, f))
             except OSError:

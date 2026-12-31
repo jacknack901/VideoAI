@@ -362,6 +362,7 @@ def overlay_layers(job, kind, W, H):
 def encode(cmd, cwd, total, tick, stop=None):
     """跑 ffmpeg，隨時回報進度。超過 4 分鐘完全沒動就停掉。→ (代碼, 錯誤訊息)"""
     import threading
+    cmd, fcf = onejob.fit(cmd, cwd)
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", cwd=cwd,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     err, beat, stuck = [], [time.time(), -1], []
@@ -386,6 +387,11 @@ def encode(cmd, cwd, total, tick, stop=None):
             tick(int(ln[12:]) / 1e6 / max(1, total))
     code = p.wait()
     th.join(10)
+    if fcf:
+        try:
+            os.remove(fcf)
+        except OSError:
+            pass
     if code and stop is not None and stop.is_set():
         return code, "停止"
     return (code or 1, "停住不動太久") if stuck else (code, "".join(err)[-1500:].strip())
@@ -974,7 +980,7 @@ def main(bl=False):
             sj = ST._read(os.path.join(work, "shorts.json"), {})
             for x in sj.get("items", []):
                 if x["id"] == short["id"]:
-                    x["file"], x["qc"], x["done"] = os.path.relpath(out, proj), [i["msg"] for i in q["items"] if not i["ok"]], time.strftime("%m-%d %H:%M")
+                    x["file"], x["qc"], x["done"] = os.path.relpath(out, proj) if out.startswith(os.path.join(proj, "")) else out, [i["msg"] for i in q["items"] if not i["ok"]], time.strftime("%m-%d %H:%M")
                     if reel:
                         x["fresh"] = True                       # 成品是最新改過的樣子
             ST._write(os.path.join(work, "shorts.json"), sj)
