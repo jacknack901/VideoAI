@@ -991,7 +991,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b)
         elif path == "/api/presence":
             self._json({"proj": os.path.basename(PROJ)})
-        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/fixed.js", "/reel.js", "/review.js", "/sound.js", "/layout.js", "/app.js", "/bin.js", "/ui.css"):
+        elif path in ("/ai.js", "/ui.js", "/fx.js", "/sakuga.js", "/fixed.js", "/reel.js", "/review.js", "/sound.js", "/layout.js", "/app.js", "/bin.js", "/mobile.js", "/mobile.css", "/ui.css"):
             b = open(os.path.join(BASE, "editor", path[1:]), "rb").read()
             self.send_response(200)
             self.send_header("Content-Type", ("text/css" if path.endswith(".css") else "text/javascript") + "; charset=utf-8")

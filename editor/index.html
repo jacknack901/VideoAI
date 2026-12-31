@@ -2,6 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="google" content="notranslate"><meta name="theme-color" content="#141518"><meta name="color-scheme" content="dark">
 <title>逐字稿剪輯器</title>
 <style>
@@ -552,7 +553,7 @@
   <div class="vsplit" data-sp="panel"></div>
   <section id="left">
     <div id="stageBox"><div class="stage">
-      <video id="v" preload="auto"></video>
+      <video id="v" preload="auto" playsinline></video>
       <div id="ovl" style="position:absolute;inset:0;pointer-events:none;overflow:hidden"></div>
       <div id="ovlT"><img id="ovlTi" alt=""><i class="hd"></i></div>
       <div id="ovlS"></div>
@@ -3693,5 +3694,6 @@ load().then(() => { loadStudio(); loadNotes(); loadMarks(); loadSubs(); loadBran
 <script src="/layout.js"></script>
 <script src="/app.js"></script>
 <script src="/bin.js"></script>
+<script src="/mobile.js"></script>
 </body>
 </html>

@@ -427,6 +427,20 @@ class H(http.server.BaseHTTPRequestHandler):
             self._json(update.check("force=1" in self.path))
         elif path == "/api/remote":
             self._json(remote.status())
+        elif path == "/api/qr":                                  # 手機掃的方塊圖，只畫自己的網址
+            u = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("u", [""])[0]
+            try:
+                import cv2
+                if u not in [x["url"] for x in remote.status()["urls"]]:
+                    raise ValueError
+                b = cv2.imencode(".png", cv2.copyMakeBorder(cv2.QRCodeEncoder.create().encode(u), 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=255))[1].tobytes()
+            except Exception:  # noqa: BLE001
+                return self.send_error(404)                       # 畫不出來就只顯示網址
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
         elif path == "/api/library":
             p = studio.library_root()
             self._json({"path": p, "ok": os.path.isdir(p)})

@@ -33,7 +33,7 @@ MEDIA = VIDEO | {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 TAIL = ipaddress.ip_network("100.64.0.0/10")
 AGE = 7 * 86400
 SESS, FAIL, SRV, LOCK = {}, {}, {}, threading.RLock()
-BLOCK = {"/api/remote", "/api/open_url", "/api/find_files", "/api/update", "/api/pick", "/api/open_folder", "/api/open_output", "/api/open_library", "/api/ai_memes_open", "/api/shortcut", "/api/library",
+BLOCK = {"/api/remote", "/api/qr", "/api/open_url", "/api/find_files", "/api/update", "/api/pick", "/api/open_folder", "/api/open_output", "/api/open_library", "/api/ai_memes_open", "/api/shortcut", "/api/library",
          "/api/claude_install", "/api/claude_login", "/api/claude_pick", "/api/incoming", "/api/quit"}          # 會在主電腦開視窗、或只該在主電腦設定的
 
 
@@ -203,7 +203,7 @@ def session(cookie):
     return m.group(1)
 
 
-LOGIN = """<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>VideoAI 登入</title>
+LOGIN = """<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VideoAI 登入</title>
 <style>body{background:#0e1014;color:#e6e9ee;font:16px "Microsoft JhengHei",sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}form{background:#1b1e26;border:1px solid #333947;border-radius:14px;padding:28px;width:320px}h1{font-size:20px;margin:0 0 16px}input{width:100%;box-sizing:border-box;height:44px;background:#0f1013;color:#fff;border:1px solid #3a4152;border-radius:8px;padding:0 12px;font-size:16px}button{width:100%;height:44px;margin-top:12px;border:0;border-radius:8px;background:#ffd400;font-size:16px;font-weight:700;cursor:pointer}p{color:#ffb84d;margin:12px 0 0;font-size:14px}</style>
 <form method="post" action="/__r/login"><h1>連線到 VideoAI</h1><input type="password" name="pw" placeholder="連線密碼" autofocus autocomplete="current-password"><button>登入</button>@MSG@</form></html>"""
 

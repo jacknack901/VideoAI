@@ -2,6 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="google" content="notranslate"><meta name="theme-color" content="#141518"><meta name="color-scheme" content="dark">
 <title>VideoAI 工作台</title>
 <style>
@@ -52,6 +53,15 @@
   .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:#2c2f36; padding:9px 18px; border-radius:8px; opacity:0; transition:opacity .25s; pointer-events:none; z-index:99; box-shadow:0 8px 24px #0008; } .toast.show { opacity:1; }
   @media (max-width:820px) { .new { flex-direction:column; align-items:flex-start; } .new .btns { margin-left:0; } .sys { display:none; } }
   .mnu { position:relative; } .mnu > div { display:none; position:absolute; right:0; top:42px; min-width:180px; padding:4px; background:var(--card); border:1px solid var(--line2); border-radius:10px; box-shadow:0 16px 40px #000a; } .mnu.open > div { display:block; } .mnu > div button { width:100%; height:36px; color:var(--text); }
+  /* 手機 */
+  @media (max-width:700px) {
+    body { font-size:15px; -webkit-text-size-adjust:100%; } input, select { font-size:16px; height:44px; } button { min-height:42px; }
+    header { height:calc(52px + env(safe-area-inset-top)); padding:env(safe-area-inset-top) 12px 0; } main { padding:14px 14px calc(60px + env(safe-area-inset-bottom)); }
+    .new { padding:16px; gap:14px; margin-bottom:18px; } .new p { display:none; } .new .btns { width:100%; } .new .btns button { flex:1; height:46px; justify-content:center; }
+    .bar0 { flex-direction:column; align-items:stretch; gap:0; border:0; } .bar0 .sp { display:none; } #flt { order:2; justify-content:space-between; border-bottom:1px solid var(--line); gap:10px; } #flt button { font-size:14.5px; } #q { width:100%; height:44px; font-size:16px; margin:0 0 6px; }
+    #list { grid-template-columns:1fr; gap:14px; } .t { font-size:16.5px; } .meta { font-size:13px; } .state { font-size:14px; } .acts .main { height:46px; font-size:15px; } .acts .icon { width:46px; height:46px; } .acts .icon svg { width:21px; height:21px; }
+    #modal, .mask, #dlg2 { align-items:flex-end !important; } #box, .mbox, #dlg2 > div { width:100% !important; max-width:none !important; max-height:92vh; overflow:auto; border-radius:16px 16px 0 0 !important; padding:18px 16px calc(18px + env(safe-area-inset-bottom)) !important; } .row label:empty { display:none; } .pills button { height:auto; min-height:42px; white-space:normal; text-align:left; } .ask .row button { flex:1; justify-content:center; height:46px; } .toast { max-width:88vw; }
+  }
 </style>
 </head>
 <body>
@@ -60,7 +70,7 @@
   <span class="sp"></span>
   <div class="sys" id="sys"></div>
   <button class="ghost" id="bUp" title="檢查有沒有新版">檢查更新</button>
-  <div class="mnu" id="mnu"><button class="ghost" id="bMnu">設定</button><div><button class="ghost" id="bLib" title="音效、背景音樂、迷因放在哪個資料夾">素材庫</button><button class="ghost" id="bRem" title="讓其他電腦用瀏覽器連進來剪">遠端連線</button><button class="ghost" id="bReport" title="系統從你的修改學到了什麼">學習報告</button><button class="ghost" id="bShortcut" title="在桌面建立工作台圖示">桌面捷徑</button></div></div>
+  <div class="mnu" id="mnu"><button class="ghost" id="bMnu">設定</button><div><button class="ghost" id="bLib" title="音效、背景音樂、迷因放在哪個資料夾">素材庫</button><button class="ghost" id="bRem" title="用手機或其他電腦連進來剪">手機和遠端</button><button class="ghost" id="bReport" title="系統從你的修改學到了什麼">學習報告</button><button class="ghost" id="bShortcut" title="在桌面建立工作台圖示">桌面捷徑</button></div></div>
 </header>
 <main>
   <div class="new" id="drop">
@@ -200,11 +210,11 @@ const D2 = $('#dlg2'), d2 = h => { D2.firstChild.innerHTML = h; D2.style.display
 D2.onclick = e => { if (e.target === D2 || e.target.dataset.x !== undefined) d2x(); };
 const remP = b => fetch('/api/remote', { method: 'POST', headers: { 'X-VA': '1' }, body: JSON.stringify(b) }).then(r => r.json());
 async function remDlg() {
-  const r = await (await fetch('/api/remote')).json(), u = (k, t) => { const l = r.urls.filter(x => x.kind === k); return l.length ? `<p style="margin:12px 0 4px;color:var(--dim)">${t}</p>${l.map(x => `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><b style="flex:1;font-size:17px;user-select:all">${x.url}</b><button data-cp="${x.url}">複製</button></div>`).join('')}` : ''; };
-  d2(`<h2 style="margin:0 0 10px">遠端連線　<small style="color:${r.on ? '#46e07a' : 'var(--dim)'}">${r.on ? '開啟中' : '關閉'}</small></h2>` + (r.on ? `<p>在另一台電腦的瀏覽器輸入這個網址，再輸入連線密碼。</p>${u('lan', '同一個網路（家裡、公司）')}${u('tailscale', '在外面（兩台都要裝 Tailscale）')}${r.urls.length ? '' : '<p>找不到網路位址，請確認有連上網路。</p>'}<p style="color:var(--dim);font-size:13px;line-height:1.7">第一次開啟時，Windows 會問要不要允許 Python 連線，請勾「私人網路」再按允許。這台電腦要開著，工作台的黑色視窗也不能關。不要在路由器開放連接埠。</p>`
-    : '<p style="line-height:1.8">打開後，同一個網路的其他電腦可以用瀏覽器連進來剪片。辨識和輸出還是由這台電腦跑。</p>')
+  const r = await (await fetch('/api/remote')).json(), u = (k, t) => { const l = r.urls.filter(x => x.kind === k); return l.length ? `<p style="margin:12px 0 4px;color:var(--dim)">${t}</p>${l.map(x => `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><img src="/api/qr?u=${encodeURIComponent(x.url)}" alt="" style="width:112px;height:112px;border-radius:8px;image-rendering:pixelated;background:#fff" onerror="this.remove()"><b style="flex:1;font-size:17px;user-select:all">${x.url}</b><button data-cp="${x.url}">複製</button></div>`).join('')}` : ''; };
+  d2(`<h2 style="margin:0 0 10px">遠端連線　<small style="color:${r.on ? '#46e07a' : 'var(--dim)'}">${r.on ? '開啟中' : '關閉'}</small></h2>` + (r.on ? `<p>手機：用相機掃方塊圖，再輸入連線密碼，會自動用手機版面。其他電腦：在瀏覽器輸入網址。</p>${u('lan', '同一個網路（家裡、公司）')}${u('tailscale', '在外面（手機和這台電腦都要裝 Tailscale）')}${r.urls.length ? '' : '<p>找不到網路位址，請確認有連上網路。</p>'}<p style="color:var(--dim);font-size:13px;line-height:1.7">第一次開啟時，Windows 會問要不要允許 Python 連線，請勾「私人網路」再按允許。這台電腦要開著，工作台的黑色視窗也不能關。不要在路由器開放連接埠。</p>`
+    : '<p style="line-height:1.8">打開後，同一個網路的手機、其他電腦可以用瀏覽器連進來剪片。辨識和輸出還是由這台電腦跑。</p>')
     + `<div style="margin:14px 0"><input id="rmP" type="password" autocomplete="new-password" placeholder="${r.has_password ? '要換密碼才填' : '設定連線密碼，至少 8 個字'}" style="width:100%"></div><p style="color:var(--dim);font-size:13px">知道密碼的人就能看到和修改你的影片。請不要用你其他網站的密碼。</p><div style="display:flex;gap:8px;justify-content:flex-end"><button data-x>關閉視窗</button>${r.on ? '<button id="rmC">換密碼</button><button id="rmO">停止連線</button>' : '<button id="rmS" class="primary">開啟遠端連線</button>'}</div>`);
-  const go = async b => { const x = await remP(b); if (x.error) return toast(x.error); toast(b.on === false ? '已停止，其他電腦連不進來了' : b.on ? '已開啟' : '密碼換好了，其他電腦要重新登入'); remDlg(); }, pw = () => $('#rmP').value;
+  const go = async b => { const x = await remP(b); if (x.error) return toast(x.error); toast(b.on === false ? '已停止，其他裝置連不進來了' : b.on ? '已開啟' : '密碼換好了，其他裝置要重新登入'); remDlg(); }, pw = () => $('#rmP').value;
   if (r.on) { $('#rmO').onclick = () => go({ on: false }); $('#rmC').onclick = () => pw() ? go({ password: pw() }) : toast('先輸入新密碼'); } else $('#rmS').onclick = () => go({ on: true, ...(pw() ? { password: pw() } : {}) });
   D2.querySelectorAll('[data-cp]').forEach(b => b.onclick = async () => { await navigator.clipboard.writeText(b.dataset.cp); toast('已複製'); });
 }
@@ -313,7 +323,7 @@ setInterval(pollIncoming, 1500);
 
 // 右鍵選單、把影片拖進來
 async function openEd(name, neww) {
-  if (window.VAAPP && !neww) { document.body.insertAdjacentHTML('beforeend', '<div id="opn" style="position:fixed;inset:0;background:#0b0c0ee6;z-index:200;display:flex;align-items:center;justify-content:center;font-size:15px;color:#a3a6af">剪輯器啟動中…</div>'); const r = await post('/api/editor', { name }).catch(() => ({})); if (r.url) { location.href = r.url; return; } $('#opn').remove(); return toast(r.error || '啟動失敗'); }
+  if ((window.VAAPP || matchMedia('(pointer: coarse)').matches) && !neww) { document.body.insertAdjacentHTML('beforeend', '<div id="opn" style="position:fixed;inset:0;background:#0b0c0ee6;z-index:200;display:flex;align-items:center;justify-content:center;font-size:15px;color:#a3a6af">剪輯器啟動中…</div>'); const r = await post('/api/editor', { name }).catch(() => ({})); if (r.url) { location.href = r.url; return; } $('#opn').remove(); return toast(r.error || '啟動失敗'); }
   if (window.VAOPEN) { const r = await post('/api/editor', { name }); return r.url ? VAOPEN(r.url) : toast(r.error || '啟動失敗'); }
   const w = window.open('about:blank', '_blank');
   if (w) w.document.write('<body style="background:#0e1014;color:#ccc;font:16px Microsoft JhengHei,sans-serif;padding:40px">剪輯器啟動中…</body>');
