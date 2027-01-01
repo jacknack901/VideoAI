@@ -546,7 +546,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "voicecut.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "longcut.py", "polish.py", "steady.py", "bilingual.py", "subtitles.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "voicecut.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "longcut.py", "polish.py", "steady.py", "bilingual.py", "subtitles.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "cover_pics.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -756,7 +756,7 @@ def run_claude(jid, task, say, at=None):
             return
         if task in ("cover", "cover_edit"):                     # 封面
             q, CA = json.loads(say or "{}"), fresh("cover_ai")
-            f = (lambda: CA.make(JOB, str(q.get("say") or ""), q.get("layout"), 3, lambda _, m: msg(m), alive)) if task == "cover" else (lambda: CA.revise(JOB, str(q.get("id")), str(q.get("say") or ""), "bili" if q.get("to") == "bili" else None, lambda _, m: msg(m), alive))
+            f = (lambda: CA.make(JOB, str(q.get("say") or ""), q.get("layout"), 3, lambda _, m: msg(m), alive, q.get("refs") or [], q.get("now"))) if task == "cover" else (lambda: CA.revise(JOB, str(q.get("id")), str(q.get("say") or ""), "bili" if q.get("to") == "bili" else None, lambda _, m: msg(m), alive, q.get("refs") or [], q.get("boxes") or [], q.get("now")))
             r = f()
             if alive():
                 CLJ.update(running=False, task=task, **(r or {}))
@@ -1514,6 +1514,26 @@ class H(http.server.BaseHTTPRequestHandler):
             if r.get("type") == "image":
                 threading.Thread(target=run_cut, daemon=True).start()
             return self._json(r)
+        if path == "/api/cover_ref":                            # 封面：他附的參考圖
+            name = os.path.basename(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", [""])[0].replace("\\", "/"))
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 20 < n < 60_000_000:
+                self.close_connection = True
+                return self._json({"error": "圖片是空的，或超過 60 MB"})
+            try:
+                import io
+                from PIL import Image
+                im = Image.open(io.BytesIO(self.rfile.read(n)))
+                al = im.mode in ("RGBA", "LA", "P")
+                im = im.convert("RGBA" if al else "RGB")
+                im.thumbnail((3000, 3000))
+                d = os.path.join(WORK, "covers", "ref")
+                os.makedirs(d, exist_ok=True)
+                f = f"{int(time.time() * 1000)}{'.png' if al else '.jpg'}"
+                im.save(os.path.join(d, f), **({} if al else {"quality": 93}))
+            except Exception:  # noqa: BLE001
+                return self._json({"error": "這個檔案不是圖片"})
+            return self._json({"ok": True, "file": f, "name": name})
         if path == "/api/fixed_upload":
             name = os.path.basename(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("name", [""])[0].replace("\\", "/"))
             stem, ext = os.path.splitext(name)

@@ -179,6 +179,9 @@
   .cv:hover .x { display:inline-flex; }
   .ced { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:16px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
   .ced > div { min-width:0; }
+  .cvbig { position:relative; cursor:crosshair; touch-action:pan-y; user-select:none; } .cvbig.short { width:fit-content; margin:0 auto; } #cvMarks i { position:absolute; border:2px solid #ff003c; pointer-events:none; } #cvMarks b { background:#ff003c; color:#fff; font:700 13px/18px sans-serif; padding:0 6px; position:absolute; left:0; top:0; }
+  .cvchips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; } .cvchips > button { font-size:12.5px; padding:4px 10px; } .cvref { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; background:var(--panel2,#2a2d2c); border-radius:6px; padding:2px 2px 2px 4px; } .cvref img { height:22px; border-radius:3px; } .cvref.bx { padding-left:8px; } .cvref button { background:none; border:0; padding:2px 6px; color:var(--dim); }
+  .cvre { margin:10px 0; font-size:13px; } .cvre p { margin:0 0 6px; line-height:1.6; } .cvre > div { display:flex; gap:8px; padding:4px 0; color:var(--dim); } .cvre b { flex:none; font-weight:600; } .cvre .no, .cvre .no b { color:#ff8a7a; } .cvre small { display:block; }
   .cvg { display:grid; grid-template-columns:34px 1fr; align-items:baseline; margin-bottom:6px; } .cvg small { color:var(--dim); } .pals { display:flex; gap:7px; } .pals button { width:30px; height:30px; border-radius:7px; padding:0; border:1px solid var(--line2); } .pals button.on { outline:2px solid var(--accent); outline-offset:2px; }
   #clRes { max-height:32vh; overflow:auto; flex:none; box-sizing:border-box; } #panel { overflow:hidden; } #caps, #doc { min-height:0; } #clRes .say { margin-top:4px; color:var(--text); } #clRes .nds p { margin:8px 0 4px; } #clRes .nd { display:flex; align-items:center; gap:8px; padding:6px 8px; margin:4px 0; border:1px dashed var(--line2); border-radius:6px; } #clRes .nd span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #clRes .nd.over { border-color:var(--accent); background:#2a2610; } #clRes .nd.ok { border-style:solid; opacity:.75; } #clRes .nd button { padding:3px 8px; font-size:12px; flex:none; }
   #tldrop { position:absolute; display:none; z-index:6; pointer-events:none; border-radius:4px; font-size:11.5px; color:#fff; padding:3px 6px; box-sizing:border-box; overflow:hidden; white-space:nowrap; border:2px dashed #ffd400; background:#b8860b88; }
@@ -1940,7 +1943,17 @@ $('#bAuto').onclick = async () => {
 };
 
 // ================= 封面 =================
-let CV_ST = null, cvSel = null, cvTimer = null;
+let CV_ST = null, cvSel = null, cvTimer = null, cvRefs = [], cvBox = [], cvTxt = {};      // cvRefs 附的圖、cvBox 在封面上框的地方、cvTxt 打到一半的字
+const cvChips = k => `<div class="cvchips" data-k="${k}"><button data-cvt2="now" title="左邊影片停在想要的那一格，再按這個">＋ 現在這一格</button><button data-cvt2="ref" title="也可以直接貼上，或把圖拖進來">＋ 附圖</button>${cvRefs.map((r, i) => `<span class="cvref"><img src="/cimg/ref/${r.file}">圖${i + 1}<button data-rx="${i}" title="拿掉">✕</button></span>`).join('')}${k === 'cvFix' ? cvBox.map((b, i) => `<span class="cvref bx">框${i + 1}<button data-bx="${i}" title="拿掉">✕</button></span>`).join('') : ''}</div>`;
+function cvPut(id, s) { const t = $('#' + id); if (!t) return; const a = t.selectionStart ?? t.value.length, b = t.value; s = (a && !/\s/.test(b[a - 1]) ? ' ' : '') + s + ' '; t.value = b.slice(0, a) + s + b.slice(t.selectionEnd ?? a); cvTxt[id] = t.value; t.focus(); t.selectionStart = t.selectionEnd = a + s.length; }
+const cvDraw = () => { document.querySelectorAll('.cvchips').forEach(x => x.outerHTML = cvChips(x.dataset.k)); const m = $('#cvMarks'); if (m) m.innerHTML = cvBox.map((b, i) => `<i style="left:${b[0] * 100}%;top:${b[1] * 100}%;width:${b[2] * 100}%;height:${b[3] * 100}%"><b>${i + 1}</b></i>`).join(''); };
+async function cvAdd(files, id) {
+  for (const f of [...files].filter(f => /^image\//.test(f.type)).slice(0, 6 - cvRefs.length)) {
+    const r = await (await fetch('/api/cover_ref?name=' + encodeURIComponent(f.name || '貼上.png'), { method: 'POST', body: f })).json(); if (r.error) { toast(r.error); continue; }
+    cvRefs.push(r); cvDraw(); cvPut(id, `圖${cvRefs.length}`);
+  }
+}
+const cvExtra = () => ({ now: nowD(), ...(cvRefs.length ? { refs: cvRefs.map(r => r.file) } : {}) });
 $('#tCover').onclick = () => { showTab('cover'); loadCovers(); };
 const cimg = (f, tm) => '/cimg/' + encodeURI(f.replace(/\\/g, '/').replace(/^covers\//, '')) + '?t=' + Math.round((tm || 0) * 1000);
 async function loadCovers() {
@@ -1953,7 +1966,7 @@ async function loadCovers() {
 function renderCovers() {
   const S = CV_ST, g = S.gen || {}, sel = S.variants.find(v => v.id === cvSel);
   const short = (sel ? sel.spec.layout : S.layout) === 'short';
-  let h = `<div class="cvai"><textarea id="cvSay" rows="2" placeholder="想要什麼感覺？不寫也可以，Claude 會看完影片自己想。例如：質感一點、表情要大、像電影海報">${esc2($('#cvSay') ? $('#cvSay').value : '')}</textarea>
+  let h = `<div class="cvai"><textarea id="cvSay" rows="2" placeholder="想要什麼感覺？不寫也可以，Claude 會看完影片自己想。可以指定畫面，例如：背景用 0:55 的房子、表情要大、像電影海報">${esc2(cvTxt.cvSay || '')}</textarea>${cvChips('cvSay')}
     <div class="cr"><button id="cAI" class="primary">讓 Claude 設計 3 張</button><div class="pills2" id="cFor" style="margin:0"><button data-for="" class="${CV_ST.bili ? '' : 'on'}">${S.layout === 'short' ? '短影音' : 'YouTube'}</button><button data-for="bili" class="${CV_ST.bili ? 'on' : ''}">B 站</button></div></div></div>
     <div class="row" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <button id="cGen" title="一次排出十幾種固定版型給你挑。標題由 Claude 想，用量很少" ${g.running ? 'disabled' : ''}>${S.variants.length ? '重新套版型' : '套現成版型'}</button>
@@ -1963,14 +1976,14 @@ function renderCovers() {
   h += `<div class="cgrid ${short ? 'short' : ''}">` + S.variants.map(v => `<div class="cv ${v.id === cvSel ? 'on' : ''}" data-id="${v.id}"><img src="${cimg(v.file, v.time)}">${v.spec.layout === 'bili' ? '<span class="bl">B 站</span>' : ''}<button class="x" data-del="${v.id}" title="刪除這個">✕</button></div>`).join('') + '</div>';
   if (sel) {
     const sp = sel.spec;
-    h += `<div class="ced"><div><img class="big ${sp.layout === 'short' ? 'short' : ''}" id="cBig" src="${cimg(sel.file, sel.time)}">
+    h += `<div class="ced"><div><div class="cvbig ${sp.layout === 'short' ? 'short' : ''}"><img class="big ${sp.layout === 'short' ? 'short' : ''}" id="cBig" draggable="false" src="${cimg(sel.file, sel.time)}"><div id="cvMarks"></div></div>${sp.ai ? '<p class="phint" style="margin:6px 0 0">要改哪裡，可以直接在圖上拖一個框</p>' : ''}
       ${sp.layout === 'bili' ? `<div class="c43"><img id="c43" src="${cimg(sel.file.replace(/\.jpg$/, '_43.jpg'), sel.time)}"><small>4:3 這張給首頁和列表，上面 16:9 給播放頁，投稿頁可以分開換。<br>最下面一條在列表會蓋上播放數，重要的字不要放那裡。</small></div>` : ''}
       <div class="row" style="display:flex;gap:8px;margin-top:10px;align-items:center">
         <button id="cSave" class="primary">存成封面</button><button id="cDup">複製一份來改</button>${sp.layout === 'bili' ? '' : `<button id="cBili" title="簡體字、4:3 和 16:9 各一張${sp.ai ? '，Claude 會重新排過' : ''}">做 B 站版</button>`}
         <span id="cMsg" style="font-size:12.5px;color:var(--dim)"></span></div></div>
       <div>
-        <div class="cvai"><textarea id="cvFix" rows="2" placeholder="${sp.ai ? '哪裡要改，直接說。例如：人再大一點、背景換暗、主標改兩行' : '說你想怎麼改，Claude 會照這張的字重新設計'}"></textarea><div class="cr"><button id="cFix">請 Claude 改這張</button></div></div>
-        ${sp.ai ? `<p class="phint">${esc2(sp.name)}：${esc2(sp.why || '')}</p>${Object.entries(sp.texts || {}).map(([k, t]) => `<label>${esc2(k.replace(/^\d+:/, ''))}</label><textarea class="cvt" data-cvt="${esc2(k)}" rows="${t.split('\n').length}">${esc2(t)}</textarea>`).join('')}</div></div>` : `
+        <div class="cvai"><textarea id="cvFix" rows="3" placeholder="${sp.ai ? '哪裡要改，直接說。例如：背景換成 0:55 的房子、人再大一點、框1 的字拿掉' : '說你想怎麼改，Claude 會照這張的字重新設計'}">${esc2(cvTxt.cvFix || '')}</textarea>${cvChips('cvFix')}<div class="cr"><button id="cFix">請 Claude 改這張</button></div></div>
+        ${sp.ai ? `${sp.reply ? `<div class="cvre"><p>${esc2(sp.reply)}</p>${(sp.done || []).map(([t, ok, w]) => `<div class="${ok ? '' : 'no'}"><b>${ok ? '做到' : '沒做到'}</b><span>${esc2(t)}${ok ? '' : `<small>${esc2(w)}</small>`}</span></div>`).join('')}</div>` : ''}<p class="phint">${esc2(sp.name)}：${esc2(sp.why || '')}</p>${Object.entries(sp.texts || {}).map(([k, t]) => `<label>${esc2(k.replace(/^\d+:/, ''))}</label><textarea class="cvt" data-cvt="${esc2(k)}" rows="${t.split('\n').length}">${esc2(t)}</textarea>`).join('')}</div></div>` : `
         <label>版型</label><div id="cTpl">${[['專業', k => (S.pro || []).includes(k)], ['綜藝', k => !(S.pro || []).includes(k)]].map(([g, f]) => `<div class="cvg"><small>${g}</small><div class="pills2">${Object.entries(S.tpls || {}).filter(([k]) => f(k)).map(([k, n]) => `<button data-tpl="${k}" class="${k === (sp.tpl || 'classic') ? 'on' : ''}">${n}</button>`).join('')}</div></div>`).join('')}</div>
         ${(S.pro || []).includes(sp.tpl) ? `<label>底色</label><div class="pals" id="cPal">${Object.entries(S.pals || {}).map(([k, [n, c]]) => `<button data-pal="${k}" title="${n}" style="background:${c}" class="${k === (sp.pal || S.pal_def[sp.tpl]) ? 'on' : ''}"></button>`).join('')}</div>` : ''}
         <label>主標（大字，打空格就在那裡換行）</label><input type="text" class="main" id="cMain" value="${esc2(sp.main)}">
@@ -1986,7 +1999,7 @@ function renderCovers() {
         <label>尺寸</label><div class="pills2" id="cLay"><button data-l="long" class="${sp.layout === 'long' ? 'on' : ''}">長影音 16:9</button><button data-l="short" class="${sp.layout === 'short' ? 'on' : ''}">短影音 9:16</button><button data-l="bili" class="${sp.layout === 'bili' ? 'on' : ''}">B 站 4:3＋16:9</button></div>
       </div></div>`}`;
   }
-  $('#coverPane').innerHTML = h; bindCover();
+  $('#coverPane').innerHTML = h; bindCover(); cvDraw();
 }
 const coverMore = sp => (CV_ST.products || []).map(p => p.path).filter(p => p !== sp.product).slice(0, 5);
 function curSpec() { const v = CV_ST.variants.find(x => x.id === cvSel); return v ? { ...v.spec } : null; }
@@ -2010,16 +2023,33 @@ function bindCover() {
     await post2('/api/cover_gen'); cvSel = null;
     for (;;) { await new Promise(r => setTimeout(r, 1500)); await loadCovers(); if (!CV_ST.gen.running) { toast(CV_ST.gen.msg); break; } }
   });
-  on('#cAI', 'click', () => runClaude('cover', JSON.stringify({ say: $('#cvSay').value, ...(CV_ST.bili ? { layout: 'bili' } : {}) })));
-  on('#cBili', 'click', () => { const sp = curSpec(); if (sp.ai) return runClaude('cover_edit', JSON.stringify({ id: cvSel, to: 'bili', say: $('#cvFix').value.trim() })); reRender({ ...sp, layout: 'bili' }, true); });
-  on('#cFix', 'click', () => { const t = $('#cvFix').value.trim(); if (!t) return $('#cvFix').focus(); runClaude('cover_edit', JSON.stringify({ id: cvSel, say: t })); });
+  on('#cAI', 'click', () => runClaude('cover', JSON.stringify({ say: $('#cvSay').value, ...cvExtra(), ...(CV_ST.bili ? { layout: 'bili' } : {}) })));
+  on('#cBili', 'click', () => { const sp = curSpec(); if (sp.ai) return runClaude('cover_edit', JSON.stringify({ id: cvSel, to: 'bili', say: $('#cvFix').value.trim(), ...cvExtra() })); reRender({ ...sp, layout: 'bili' }, true); });
+  on('#cFix', 'click', () => { const t = $('#cvFix').value.trim(); if (!t) return $('#cvFix').focus(); runClaude('cover_edit', JSON.stringify({ id: cvSel, say: t, boxes: cvBox, ...cvExtra() })); });
+  ['cvSay', 'cvFix'].forEach(id => { const t = $('#' + id); if (!t) return; t.oninput = () => cvTxt[id] = t.value;
+    t.onpaste = e => { const f = [...(e.clipboardData || {}).files || []]; if (f.length) { e.preventDefault(); cvAdd(f, id); } };
+    t.ondragover = e => { if (webDrag(e)) { e.preventDefault(); e.stopPropagation(); } }; t.ondrop = e => { if (!webDrag(e)) return; e.preventDefault(); e.stopPropagation(); grab(e.dataTransfer).then(fs => cvAdd(fs, id)); }; });
+  const big = $('#cBig'), wrap = big && big.parentElement;      // 在封面上拖一個框，說「框1」就是那裡
+  if (wrap && (curSpec() || {}).ai) wrap.onpointerdown = e => {
+    if (e.button || cvBox.length > 5) return; const r = big.getBoundingClientRect(), f = e => [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))], [x, y] = f(e), i = cvBox.length;
+    wrap.setPointerCapture(e.pointerId); const mv = e => { const [a, b] = f(e); cvBox[i] = [Math.min(x, a), Math.min(y, b), Math.abs(a - x), Math.abs(b - y)]; cvDraw(); };
+    wrap.onpointermove = mv; wrap.onpointerup = wrap.onpointercancel = () => { wrap.onpointermove = wrap.onpointerup = wrap.onpointercancel = null; const b = cvBox[i]; if (!b) return; if (b[2] < .02 || b[3] < .02) cvBox.splice(i); else cvPut('cvFix', `框${i + 1}`); cvDraw(); };
+  };
   document.querySelectorAll('[data-cvt]').forEach(x => x.oninput = () => { clearTimeout(cvTimer); cvTimer = setTimeout(() => { const sp = curSpec(); sp.texts = Object.fromEntries([...document.querySelectorAll('[data-cvt]')].map(y => [y.dataset.cvt, y.value])); reRender(sp); }, 900); });
   const pane = $('#coverPane');
   pane.onclick = async e => {
+    const ck = e.target.closest('.cvchips');
+    if (ck) {
+      const b = e.target.closest('button'), k = ck.dataset.k; if (!b) return;
+      if (b.dataset.rx) { cvRefs.splice(+b.dataset.rx, 1); cvDraw(); } else if (b.dataset.bx) { cvBox.splice(+b.dataset.bx, 1); cvDraw(); }
+      else if (b.dataset.cvt2 === 'now') { v.pause(); const t = nowD(); cvPut(k, `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')} 的畫面`); }
+      else { const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.multiple = true; f.onchange = () => cvAdd(f.files, k); f.click(); }
+      return;
+    }
     const del = e.target.closest('[data-del]');
     if (del) { e.stopPropagation(); await post2('/api/cover_delete', { id: del.dataset.del }); if (cvSel === del.dataset.del) cvSel = null; return loadCovers(); }
     const fo = e.target.closest('[data-for]'); if (fo) { CV_ST.bili = fo.dataset.for === 'bili'; document.querySelectorAll('#cFor button').forEach(x => x.classList.toggle('on', x === fo)); return; }
-    const c = e.target.closest('.cv'); if (c) { cvSel = c.dataset.id; return renderCovers(); }
+    const c = e.target.closest('.cv'); if (c) { if (cvSel !== c.dataset.id) cvBox = []; cvSel = c.dataset.id; return renderCovers(); }
     const sp = curSpec(); if (!sp) return;
     const t = e.target.closest('[data-ti]'); if (t) { Object.assign(sp, CV_ST.titles[+t.dataset.ti]); return reRender(sp); }
     const f = e.target.closest('[data-f]'); if (f) { sp.frame = f.dataset.f; return reRender(sp); }
@@ -2977,7 +3007,7 @@ async function runClaude(task, say) {
     if (!err && task === 'bili') { W.style.display = 'none'; exVer = exVer === 'finish' ? 'finish_bili' : exVer; $('#bExport').click(); toast(j.n ? `找到 ${j.n} 段，勾起來就會剪掉` : '沒有找到導流的段落'); return; }
     if (!err && task === 'english') { W.style.display = 'none'; await loadSubs(); await enDraw(); toast(say === 'missing' ? `補好 ${j.n} 行英文` : `順好了，${j.n} 行都有英文`); return; }
     if (!err && task === 'teaser') { dirty = false; clearTimeout(saveTimer); try { sessionStorage.setItem('va_msg', `預告放好了，${j.n} 段，另外兩種剪法在下面可以換`); sessionStorage.setItem('va_key', 'teaser'); } catch (e) { } location.reload(); await new Promise(() => { }); }
-    if (!err && /^cover/.test(task)) { W.style.display = 'none'; cvSel = j.first; await loadCovers(); toast(task === 'cover' ? `設計好 ${j.n} 張` : '改好了，原本那張還在'); return; }
+    if (!err && /^cover/.test(task)) { W.style.display = 'none'; cvSel = j.first; cvTxt[task === 'cover' ? 'cvSay' : 'cvFix'] = ''; cvRefs = []; cvBox = []; await loadCovers(); toast(task === 'cover' ? `設計好 ${j.n} 張` : (j.undone || []).length ? `改好了，但有 ${j.undone.length} 項沒做到，看下面` : '改好了，原本那張還在'); return; }
     if (!err && ['ask', 'rough', 'first', 'card', 'full', 'style', 'polish'].includes(task)) {
       if (!j.applied) { W.style.display = 'none'; $('#askIn') && ($('#askIn').value = ''); await loadClaude(); return; }
       dirty = false; clearTimeout(saveTimer); try { sessionStorage.setItem('va_cl', JSON.stringify({ ...j.applied, use: j.use, tab: 'ai' })); } catch (e) { } location.reload(); await new Promise(() => { });
