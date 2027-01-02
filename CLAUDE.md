@@ -93,7 +93,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | cards.py | 特殊字卡（s_ 開頭）的畫法。新增樣式要同時改 cards.STYLES 和 index.html 的 STY_ZH |
 | pick.py | 長影片選片段：縮圖、鏡頭、波形、辨識說話內容、切片段 |
 | vcut.py | 影片去背（key 綠幕純色、person 真人 RVM、object 和 anime ISNet）。用另一個程式跑，顯示卡版 onnxruntime 裝在 tools\ort_gpu，模型在 models\vcut。結果是透明 webm，在 work\asset_cut。讀素材檔案要先過 vcut.live()，去背過的會多 cutv。介面是 ai.js 的 vcRow、vcSet |
-| bgmskip.py | 背景音樂避開的地方。ranges 算成品時間的範圍（插入和蓋上去的影片有聲音、studio.json 的 bgm_mute），filt 給 ffmpeg，預覽是 ai.js 的 bsRanges、bsGate，要一起改。heard 量素材有沒有聲音，記在 work\bgm_skip.json。scan 用 fx\music.onnx（CED-tiny）找原片的音樂，只在使用者按按鈕時跑 |
+| bgmskip.py | 背景音樂避開的地方。ranges 算成品時間的範圍（插入和蓋上去的影片有聲音、studio.json 的 bgm_mute），filt 給 ffmpeg，預覽是 ai.js 的 bsRanges、bsGate，要一起改。heard 量素材有沒有聲音，記在 work\bgm_skip.json。scan 用 fx\music.onnx（CED-tiny）找原片的音樂，只在使用者按按鈕時跑。lifts、lift_filt 是反過來：現場聲音關掉 2 秒以上的段落音樂放大 LIFT 倍（studio.json 的 bgm_lift），預覽是 ai.js 的 bsLifts、bsLift |
 | quick.py | 讓剪輯器順的部分：狀態快取（cached）、去背圖小圖、超過 760p 影片的預覽小影片（work\asset_pv，網址加 pv=1）。輸出一律用原檔。每個請求都會跑到的地方不要直接查硬碟或 AI 狀態 |
 | editor/ui.css、ui.js、layout.js | 版面。左邊在 ui.js 的 GROUPS，照剪片順序：開始（代號是 ai）、剪接、字幕、素材、字卡、聲音、畫面、精華、發佈、設定。新功能加進對應那一步的 t，不要加到最外層，也不要再堆回「開始」。右邊是 layout.js 的「Claude｜內容設定」，對話（askIn、askOut、clBox）固定在右邊，不在 studioPane 裡。renderClaude 產生的東西由 layout.js 分到右邊、開始、設定。「開始」的進度在 homeRows，加了新步驟要補一列。顏色、按鈕、間距的規則寫在 ui.css 開頭 |
 | editor/ai.js | 上面這些功能的介面（素材的 AI 產生、動畫、配音、AI 作曲），在 index.html 之後載入 |

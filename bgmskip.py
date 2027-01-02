@@ -99,6 +99,32 @@ def filt(L):
     return f"asetnsamples=n=480,volume='{expr(L)}':eval=frame" if L else "anull"
 
 
+LIFT = 5.0                                                       # 展示段音樂放大幾倍（14 dB）。ai.js 的 bsLift 要一起改
+
+
+def lifts(set_, spans, mute, ins, lead=0.0):
+    """現場聲音關掉、沒人講話的段落（2 秒以上）→ 成品的 [(開始, 結束)]，那裡音樂是主角，要聽得清楚"""
+    if not set_.get("bgm_lift", True) or not mute:
+        return []
+    at = lambda o: lead + o + sum(d for t, d, _ in ins if t <= o + .02)  # noqa: E731
+    o, L = 0.0, []
+    for c, s, e in spans:
+        if any(m[0] == c and min(e, m[2]) - max(s, m[1]) > .6 * (e - s) for m in mute):
+            if L and at(o) - L[-1][1] < .1:
+                L[-1][1] = at(o) + e - s
+            else:
+                L.append([at(o), at(o) + e - s])
+        o += e - s
+    return [(round(a, 3), round(b, 3)) for a, b in L if b - a >= 2]
+
+
+def lift_filt(L):
+    """前 0.1 秒放大，結束前 0.5 秒收回來，不會壓到下一句話"""
+    if not L:
+        return "anull"
+    return "asetnsamples=n=480,volume='1+%.2f*(%s)':eval=frame" % (LIFT - 1, "+".join(f"clip((t-{a - .05:.3f})/.1,0,1)*clip(({b:.3f}-t)/.5,0,1)" for a, b in L))
+
+
 # ------------------------------------------------------------------ 找原片本來就有的音樂（CED-tiny，在本機跑）
 def _feats(x, B, W):
     import numpy as np

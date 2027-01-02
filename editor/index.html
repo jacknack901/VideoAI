@@ -2731,7 +2731,7 @@ function studioTick() {
   if (v.style.transform !== tr) { v.style.transformOrigin = '50% 38%'; v.style.transform = tr; }
   const mx = ST.set.bgm_segs.length > 0, play = (!v.paused || !!INS.now) && mode === 'edit' && !!bgmEl.dataset.src;
   if (play) {
-    const want = nowD() || 0, d = bgmEl.duration, vo_ = bgBase * (window.bsGate ? bsGate(want) : 1); if (Math.abs(bgmEl.volume - vo_) > .001) bgmEl.volume = vo_;
+    const want = nowD() || 0, d = bgmEl.duration, vo_ = Math.min(1, bgBase * (window.bsGate ? bsGate(want) * bsLift(want) : 1)); if (Math.abs(bgmEl.volume - vo_) > .001) bgmEl.volume = vo_;
     if (mx ? d && want < d && Math.abs(want - bgmEl.currentTime) > .35 : d && Math.abs((want % d) - bgmEl.currentTime) > 1.2) bgmEl.currentTime = mx ? want : want % d;
     if (bgmEl.paused && !(mx && d && want >= d - .1)) bgmEl.play().catch(() => {});
   } else if (!bgmEl.paused) bgmEl.pause();

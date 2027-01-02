@@ -874,6 +874,9 @@ def main(bl=False):
             cov = [(l_[0], l_[1]) for l_ in layers if l_[3] in ("video", "alpha") and float((l_[7] or {}).get("vol") or 0) > 0 and (l_[7] or {}).get("bgm") != "on" and l_[2] in ps and bgmskip.heard(work, ps[l_[2]], kc[ps[l_[2]]]["path"])]
             off = bgmskip.ranges(studio, spans, ins_, cov, f_lead, more)
             gate = bgmskip.filt(off)
+            up = bgmskip.lifts(studio, spans, edl.get("mute"), ins_, f_lead)
+            if up:
+                gate += "," + bgmskip.lift_filt(up)
             if off:
                 print(f"  背景音樂避開 {len(off)} 個地方：" + "、".join(f"{int(a // 60)}:{int(a % 60):02d}～{int(b // 60)}:{int(b % 60):02d}" for a, b in off[:8]) + ("…" if len(off) > 8 else ""), flush=True)
         except Exception as e:  # noqa: BLE001

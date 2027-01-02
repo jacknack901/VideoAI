@@ -381,7 +381,7 @@ def _sets():
     pick = lambda d: {(v[0] if isinstance(v, tuple) else v): k for k, v in d.items()}  # noqa: E731
     out = {"調色風格": (("look",), pick(color.LOOKS)), "風格強度": (("adj", "amt"), (0, 100)), "亮度": (("adj", "ev"), (-100, 100)), "對比": (("adj", "con"), (-100, 100)), "飽和度": (("adj", "sat"), (-100, 100)),
            "色溫": (("adj", "temp"), (-100, 100)), "人聲處理": (("voice",), pick(ST.VOICES)), "配樂音量": (("bgm_vol",), pick(ST.BGM_LUFS)), "剪接點推近": (("punch",), pick(ST.PUNCH)),
-           "配樂避開原本有音樂的地方": (("bgm_skip",), {"開": True, "關": False}), "左右鏡像": (("flip",), {"整支": [[c, 0.0, 99999.0] for c in range(60)], "不要": []})}
+           "配樂避開原本有音樂的地方": (("bgm_skip",), {"開": True, "關": False}), "展示段音樂變大聲": (("bgm_lift",), {"開": True, "關": False}), "左右鏡像": (("flip",), {"整支": [[c, 0.0, 99999.0] for c in range(60)], "不要": []})}
     out.update({"美顏 " + v[0]: (("beauty", k), (v[2], 100)) for k, v in beauty.KEYS.items()})
     return out
 

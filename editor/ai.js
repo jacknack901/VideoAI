@@ -975,6 +975,13 @@ window.bsRanges = () => {
   R.forEach(r => { const z = o[o.length - 1]; if (z && r[0] - z[1] < 1.5) z[1] = Math.max(z[1], r[1]); else o.push([...r]); }); bsC = { k, v: o }; return o;
 };
 window.bsGate = t => bsRanges().reduce((g, [a, b]) => g * (1 - Math.max(0, Math.min(1, (t - Math.max(0, a - .25)) / .3)) * Math.max(0, Math.min(1, (b + .55 - t) / .6))), 1);
+// 現場聲音關掉的段落（2 秒以上）沒人講話，音樂放大。跟 bgmskip.lifts、lift_filt 一樣
+let blC = {};
+window.bsLifts = () => {
+  if (!bsOn() || !ST.set.bgm_lift || !MUTES.length || !spans.length) return []; const L = insList(), k = JSON.stringify([MUTES, spans.length, editLen, L.map(x => [x.a, x.b])]); if (blC.k === k) return blC.v; const o = [];
+  spans.forEach((x, i) => { if (!MUTES.some(m => m[0] === x.c && Math.min(x.e, m[2]) - Math.max(x.s, m[1]) > .6 * (x.e - x.s))) return; const a = e2d(cum[i], true, L), b = a + x.e - x.s, z = o[o.length - 1]; if (z && a - z[1] < .1) z[1] = b; else o.push([a, b]); }); blC = { k, v: o.filter(r => r[1] - r[0] >= 2) }; return blC.v;
+};
+window.bsLift = t => 1 + 4 * bsLifts().reduce((g, [a, b]) => g + Math.max(0, Math.min(1, (t - a + .05) / .1)) * Math.max(0, Math.min(1, (b - t) / .5)), 0);
 const bsSet = (L, n) => setStudio({ bgm_mute: L }, n);
 window.bsAdd = async (c, s, e) => {
   if (!bsOn()) return toast('還沒有放背景音樂'); await bsSet([...(ST.set.bgm_mute || []), { id: 'mu' + Date.now(), c, s: Math.round(s * 100) / 100, e: Math.round(e * 100) / 100 }], '這段不放音樂'); tlSig = ''; bsDraw(); toast('這段不放背景音樂。在「聲音」的「避開」可以拿掉');
@@ -982,7 +989,7 @@ window.bsAdd = async (c, s, e) => {
 function bsDraw() {
   const B = $('#bsBox'); if (!B || !ST) return; if (!bsOn()) { B.innerHTML = ''; B.style.display = 'none'; return; } B.style.display = ''; const C = bsClips(), M = (ST.set.bgm_mute || []).map(m => ({ m, r: bsMute(m) })).filter(x => x.r.length), J = BS.job, whole = bsRanges().reduce((s, r) => s + r[1] - r[0], 0) > outLen() * .9;
   B.innerHTML = `<h3>避開已經有聲音的地方</h3><p>插入的影片自己有音樂或聲音時，背景音樂先停，播完再回來，才不會兩種音樂疊在一起。</p>
-    <label class="chk"><input type="checkbox" id="bsAll" ${ST.set.bgm_skip ? 'checked' : ''}> 自動避開插入和蓋上去的影片</label>
+    <label class="chk"><input type="checkbox" id="bsAll" ${ST.set.bgm_skip ? 'checked' : ''}> 自動避開插入和蓋上去的影片</label>${MUTES.length ? `<label class="chk"><input type="checkbox" id="bsUp" ${ST.set.bgm_lift ? 'checked' : ''}> 沒人講話的展示段，音樂放大聲</label>` : ''}
     ${ST.set.bgm_skip && C.length ? `<div class="bsl">${C.map((x, i) => `<div><button data-bs="go" data-t="${x.a}" title="跳到這裡">${fmt(x.a)}</button><span>${esc2(x.n)}</span><select data-bsc="${i}"><option value="" ${x.off ? 'selected' : ''}>先停</option><option value="on" ${x.off ? '' : 'selected'}>照樣播</option></select></div>`).join('')}</div>` : ST.set.bgm_skip ? '<p class="dimt">現在沒有自己有聲音的插入影片。</p>' : ''}
     <h4 class="grp">原片的某一段</h4><p class="phint">在字幕框起一段文字，按「不放音樂」。或讓軟體聽一遍，找出原片本來就有音樂的地方。</p>
     <div class="rw"><button data-bs="find" ${J.running ? 'disabled' : ''}>${J.running ? esc2(J.msg) : '找原片有音樂的地方'}</button></div>${J.err ? `<p class="warn">沒有完成：${esc2(J.err)}</p>` : !J.running && J.n === 0 ? '<p class="dimt">原片沒有聽到音樂。</p>' : ''}
@@ -999,6 +1006,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   const x = e.target; if (!x.closest || !x.closest('#bsBox')) return; e.stopPropagation();
   if (x.id === 'bsAll') { const on = x.checked; x.blur(); await setStudio({ bgm_skip: on }, '背景音樂避開插入影片'); }
+  else if (x.id === 'bsUp') { const on = x.checked; x.blur(); await setStudio({ bgm_lift: on }, '展示段音樂大小'); }
   else if (x.dataset.bsc) { const c = bsClips()[+x.dataset.bsc], val = x.value || null; x.blur(); if (c.m) { const n = { ...clone(c.m) }; if (val) n.bgm = val; else delete n.bgm; await saveMark(n); } else { await post2('/api/placement', { key: c.p.key, bgm: val }); await loadAssets(); } }
   tlSig = ''; bsDraw();
 }, true);
