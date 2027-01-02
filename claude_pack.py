@@ -155,7 +155,7 @@ TASKS = {
     "card": ("字卡和動畫", ("card",), "CAPN"),
     "short": ("挑精華短片", ("short",), "S"),
     "full": ("全部一次做", ("cut", "fix", "card", "short", "look"), "-+=G/CAPNSL"),
-    "ask": ("照你說的改", ("cut", "fix", "card", "edit", "short", "look"), "-+=G/CAPNSLXEMZIHJVOK"),
+    "ask": ("照你說的改", ("cut", "fix", "card", "edit", "short", "look"), "-+=G/CAPNSLXEMZIHJVOKBT"),
     "pick": ("推薦選擇題", ("pick",), ""),
 }
 
@@ -437,7 +437,11 @@ def parse(job_path, text, task="full"):
         if (q := re.match(r"^[?？]\s*(\d+)\s*(?:\|(.*))?$", ln)):        # 拿不準的：不改，列進「檢查剪接」
             doubt[q.group(1)] = (q.group(2) or "").strip()[:24]
             continue
-        g = re.match(r"^([-+=/CAPNSGLXEMZIHJVOK])\s*(\d*)\s*(?:\|(.*))?$", ln)
+        sec = None
+        if task == "ask" and (q := re.match(r"^([CAPHZI])\s*@\s*(?:(\d+):)?(\d+(?:\.\d+)?)\s*秒?\s*(\|.*)$", ln)):      # 指定成品秒數，沒人講話的地方也能放
+            sec = int(q[2] or 0) * 60 + float(q[3])
+            ln = q[1] + q[4]
+        g = re.match(r"^([-+=/CAPNSGLXEMZIHJVOKBT])\s*(\d*)\s*(?:\|(.*))?$", ln)
         if not g:
             if "|" in ln or re.match(r"^[-+=]\d", ln):
                 bad.append((ln, "看不懂"))
@@ -458,10 +462,20 @@ def parse(job_path, text, task="full"):
                     continue
                 pid, f = f[0], f[1:] + [""]
         p = byid.get(int(pid)) if pid else None
-        if op not in "GLXEVJ" and p is None and not (op == "K" and not pid):
+        if sec is not None:
+            import media
+            c0, t0 = media.spot(job_path, sec)
+            p = min((x for x in ph if x["words"]), key=lambda x: (x["words"][0]["c"] != c0, abs(x["words"][0]["s"] - t0)), default=None)
+            if p is None:
+                bad.append((raw.strip(), "這支影片沒有逐字稿，還不能放"))
+                continue
+            pid, f[0] = str(p["id"]), ""
+        if op not in "GLXEVJBT" and p is None and not (op == "K" and not pid):
             bad.append((ln, "沒有這一行"))
             continue
         o = {"op": op, "id": int(pid) if pid else None, "f": f}
+        if sec is not None:
+            o["at"] = {"c": c0, "s": round(t0, 2), "e": round(t0, 2)}
         if ref:
             o["ref"] = ref
         if ex:
@@ -540,6 +554,14 @@ def parse(job_path, text, task="full"):
         elif op == "M":
             o["label"] = f"移到「{(f[0] or ''.join(w['x'] for w in p['words']))[:14]}」"
         elif op == "Z":
+            if (q := re.fullmatch(r"#\w+|素材\d+", f[1])):             # 用素材的聲音當音效：素材7|從第幾秒|幾秒
+                import media
+                if not media.find(work, f[1]):
+                    bad.append((ln, "沒有這個素材編號"))
+                    continue
+                o["feel"], o["cut"], o["label"] = None, f[1:4], f"音效「{f[1]}」"
+                ops.append(o)
+                continue
             if f[1] not in FEEL and not re.fullmatch(r"音\d+", f[1]):
                 bad.append((ln, "沒有這種音效"))
                 continue
@@ -590,6 +612,15 @@ def parse(job_path, text, task="full"):
                 bad.append((ln, "不能移到那裡"))
                 continue
             o["to"], o["label"] = q["id"], "「" + "".join(w["x"] for w, k in zip(p["words"], p["wkeep"]) if k)[:12] + "」調換順序"
+        elif op in "BT":
+            import media
+            if op == "B" and f[0] in ("無", "不要", "拿掉"):
+                o["label"] = "拿掉配樂"
+            elif not media.find(work, f[0]):
+                bad.append((ln, "找不到這個聲音"))
+                continue
+            else:
+                o["label"] = ("配樂換成「" if op == "B" else "取出聲音「") + f[0] + "」"
         elif op == "J":
             try:
                 o["set"] = set_patch(ST.settings(work), f[0], f[1])
@@ -1048,7 +1079,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
     marks = [m for m in ST._read(os.path.join(work, "marks.json"), []) if task == "ask" or "C" not in can or not str(m.get("id", "")).startswith("cl")]
     seq = str(int(time.time()))[-6:]
     for i, o in enumerate(x for x in ops if x["op"] == "C"):
-        w0, w1 = byid[o["id"]]["words"][min(o["cov"])], byid[o["id"]]["words"][max(o["cov"])]
+        w0, w1 = (o["at"], o["at"]) if o.get("at") else (byid[o["id"]]["words"][min(o["cov"])], byid[o["id"]]["words"][max(o["cov"])])
         hide = {"hide_sub": {"c": w0["c"], "s": w0["s"], "e": w1["e"]}} if ST.grounded(o["f"][1], o["f"][0]) else {}
         marks.append({"id": f"cl{seq}{i}a", "kind": "text", "c": w0["c"], "t": round(w0["s"], 2), "dur": round(min(3.5, max(1.5, w1["e"] - w0["s"] + .5)), 1),
                       "text": o["f"][1], "style": o["style"], **hide, **style_of(o.get("ex") or {}, "text", vert)})
@@ -1056,7 +1087,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
         if sfx:
             marks.append({"id": f"cl{seq}{i}b", "kind": "sfx", "c": w0["c"], "t": round(w0["s"], 2), "p": sfx, "vol": .6})
     cache = ST._read(os.path.join(work, "assets.json"), {})
-    at = lambda o: byid[o["id"]]["words"][first(o["cov"])]  # noqa: E731
+    at = lambda o: o.get("at") or byid[o["id"]]["words"][first(o["cov"])]  # noqa: E731
     num = lambda x: float(re.sub(r"[^\d.]", "", x) or 0)  # noqa: E731
     for i, o in enumerate(x for x in ops if x["op"] in "PA" and ((x.get("ex") or {}).get("feel") or (x.get("ex") or {}).get("snd"))):
         sfx = snd_path(work, o["ex"], sounds)
@@ -1066,7 +1097,18 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
         w0 = at(o)
         base = {"id": f"cl{seq}{i}{o['op'].lower()}", "c": w0["c"], "t": round(w0["s"], 2)}
         if o["op"] == "Z":
-            sfx = snd_path(work, o.get("ex"), sounds, o["feel"])
+            if o.get("cut"):
+                try:
+                    import media
+                    a_, nm_, _ = media.find(work, o["cut"][0])
+                    s_ = num(o["cut"][1]) if re.search(r"\d", o["cut"][1]) else None
+                    s_ = media.lead(a_) if s_ is None else s_
+                    sfx = media.take(a_, nm_, s_, s_ + (num(o["cut"][2]) or 2), music=False)[0]
+                except Exception as e:  # noqa: BLE001
+                    bad.append({"line": o["label"], "why": str(e)[:80]})
+                    continue
+            else:
+                sfx = snd_path(work, o.get("ex"), sounds, o["feel"])
             if sfx:
                 marks.append({**base, "kind": "sfx", "p": sfx, "vol": .6})
             else:
@@ -1153,7 +1195,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
     acts, big = [o for o in ops if o["op"] in "PAH"], set()
     for i, o in enumerate(acts):
         progress(i / max(1, len(acts)), o["label"])
-        w0 = byid[o["id"]]["words"][first(o["cov"])]
+        w0 = at(o)
         pos = {"pid": o["id"], "c": w0["c"], "t": round(w0["s"], 2), "source": "claude", "how": "Claude"}
         if o["op"] == "P":
             a = cache[o["key"]]
@@ -1179,7 +1221,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
                 a = AS.add_file(proj, fp, o["f"][1][:24], "broll")
                 aigen.patch_asset(a["key"], motion=True, alpha=True, claude=True, html=fp[:-5] + ".html")
                 big.add(a["key"])
-                w1 = byid[o["id"]]["words"][max(o["cov"])]
+                w1 = o.get("at") or byid[o["id"]]["words"][max(o["cov"])]
                 tx = re.sub(r"\s+", "", re.sub(r"<[^>]*>", "", re.sub(r"(?is)<style.*?</style>", "", o["html"])))
                 hide = {"hide_sub": {"c": w0["c"], "s": w0["s"], "e": w1["e"]}} if len(o["f"][0]) >= 3 and ST.grounded(tx, o["f"][0]) else {}
                 pls.append({**pos, "key": a["key"], "x": 0, "y": 0, "w": 1, **hide, "mode": "pip", "dur": sec})
@@ -1193,7 +1235,7 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
                 key = aigen.hf_make(k, q, sec)
                 aigen.patch_asset(key, claude=True)
                 x, y, w = aigen.hyper.T[k][5 if vert else 4]
-                sz, w1 = HY.T[k][1], byid[o["id"]]["words"][max(o["cov"])]
+                sz, w1 = HY.T[k][1], o.get("at") or byid[o["id"]]["words"][max(o["cov"])]
                 hide = {"hide_sub": {"c": w0["c"], "s": w0["s"], "e": w1["e"]}} if ST.grounded(" ".join(str(v) for a, v in q.items() if a != "color"), o["f"][0]) else {}
                 pls.append({**pos, "key": key, "x": x, "y": y, "w": w, **hide, **style_of({a: v for a, v in ex.items() if a in ("spot", "size")}, "pl", vert, sz[1] / sz[0], w), "mode": "pip", "dur": sec})
                 continue
@@ -1242,6 +1284,22 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
         if o["op"] == "J":
             (a, *b), v = o["set"]
             ST.save_settings(work, {a: {**(ST.settings(work).get(a) or {}), b[0]: v} if b else v})
+    for o in ops:                                                # 配樂、取出聲音
+        if o["op"] in "BT":
+            import media
+            try:
+                sec_ = lambda x, no=None: (lambda g: int(g[1] or 0) * 60 + float(g[2]) if g else no)(re.search(r"(?:(\d+):)?(\d+(?:\.\d+)?)", x))  # noqa: E731
+                progress(1, o["label"] + "…")
+                if o["op"] == "T":
+                    a_, nm_, _ = media.find(work, o["f"][0])
+                    o["label"] = "取出聲音「" + os.path.basename(media.take(a_, o["f"][1] or nm_, sec_(o["f"][2], 0.0 if o["f"][2] in ("頭", "0") else None), sec_(o["f"][3]), music="效" not in o["f"][4])[0].replace("\\", "/")) + "」"
+                elif o["label"] == "拿掉配樂":
+                    ST.save_settings(work, {"bgm": "", "bgm_segs": []})
+                else:
+                    o["label"] = "配樂" + media.put_music(job_path, o["f"][0], 0.0 if not o["f"][1] else sec_(o["f"][1]), sec_(o["f"][2], 0.0))
+            except Exception as e:  # noqa: BLE001
+                bad.append({"line": o["label"], "why": str(e)[:120]})
+                o["no"] = True
     # 7) 風格
     for o in ops:
         if o["op"] == "L":
@@ -1263,7 +1321,9 @@ def apply(job_path, text, sounds, progress=lambda f, m: None, task="full"):
             ST.save_settings(work, patch)
     cnt = {}
     for o in ops:
-        n = {"-": "刪減", "+": "救回", "=": "錯字", "/": "斷句", "C": "字卡", "A": "動畫", "P": "素材", "N": "缺圖建議", "S": "精華短片", "G": "專有名詞", "L": "風格", "X": "刪除", "E": "修改", "M": "移動", "Z": "音效", "H": "設計動畫", "K": "字幕顏色", "J": "設定", "V": "音量", "O": "調換順序", "I": "插入"}[o["op"]]
+        if o.get("no"):
+            continue
+        n = {"-": "刪減", "+": "救回", "=": "錯字", "/": "斷句", "C": "字卡", "A": "動畫", "P": "素材", "N": "缺圖建議", "S": "精華短片", "G": "專有名詞", "L": "風格", "X": "刪除", "E": "修改", "M": "移動", "Z": "音效", "H": "設計動畫", "K": "字幕顏色", "J": "設定", "V": "音量", "O": "調換順序", "I": "插入", "B": "配樂", "T": "取出聲音"}[o["op"]]
         cnt[n] = cnt.get(n, 0) + 1
     grp = {}
     for n in need:

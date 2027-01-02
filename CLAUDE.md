@@ -56,6 +56,7 @@ irm https://raw.githubusercontent.com/jacknack901/VideoAI/main/install.ps1 | iex
 | eyes.py | Claude 的眼睛：用電腦本來就有的 Edge 或 Chrome 在背景開網頁截圖（自己講 DevTools 協定，不用另外裝）。safe_html 會拿掉 HTML 裡的程式碼和外部網址，film 把 CSS 動畫一格一格拍成透明 WebM |
 | cover_ai.py | Claude 設計封面：gather 準備圖（畫面、去背、商品、插入片段）→ make 設計 3 張 → _polish 看成品再修。revise 是「請 Claude 改這張」。每張在 work\covers\ai\<代號>，spec.ai=True，字在 spec.texts（元素的 data-t）。revise（請 Claude 改這張）：他的話放最前面和最後面，帶著這張一路以來說過的（spec.asks），先拆成清單再改，改完只檢查「他說的做到了沒」（VERIFY），不可以再加「藝術總監」式的第二輪，以前就是這樣把他要的改回去。結果在 spec.reply、spec.done。圖不夠時 Claude 回 ```need 要秒數 |
 | cover_pics.py | 封面的圖：times 從他的話裡找秒數（成品時間，跟剪輯器時間軸一樣），shot 抓那一秒的原畫質＋去背（person，兩個模型合起來）＋沒有人的背景（plate，固定鏡頭才有），beautify 是照片版美顏，sheet 是整支影片總覽，ref 是他附的圖（covers\ref）。他指定的畫面一定要用到，沒用到會被軟體抓出來 |
+| media.py | 聲音和影像的小工具，Claude 和介面共用：take 從影片只取聲音（跳過開頭沒聲音的地方、可以指定成品第幾秒進來，前面直接補安靜），hear、tell 聽出拍子和變大聲的地方給 Claude 看，spot 把成品秒數換成原片位置，craft 做回答裡的 ```ffmpeg 區塊（args 只准讀指定的素材，新增參數要想過能不能讀到別的檔案），text 是放進提示的規則。指令 B 是配樂、T 是只取聲音，C A P H Z I 可以寫 @成品秒數（有 shots 時等鏡頭排好才放，見 edit_ai._do 的 late）。Claude 說「做不到」通常是缺工具：先來這裡補，不要只改提示 |
 | edit_ai.py | 「想怎麼改」：Look 在背景打開剪輯器拍畫面（HOOK 會擋掉所有存檔），run 是看 → 改 → 套用 → 檢查改過的地方，最多再修一次。對話記在 work\claude\chat.json。登入 Claude 後每一句都走這裡，不再先用關鍵字規則 |
 | cover_pro.py | 專業風封面版型（實拍不模糊、平塗色塊、不加框和白邊）。新增：寫 t_代號(X)，再加 NAMES、DEF。底色在 PAL，spec.pal |
 | automarks.py、brand_id.py、learn.py | 品牌標籤、品牌判斷、學習 |

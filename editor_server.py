@@ -161,8 +161,8 @@ MY_SFX, MY_BGM = "我的音效", os.path.join("BGM", "我的音樂")
 AS_LOCK = threading.Lock()
 
 
-def import_asset(name, n, read):
-    """從電腦拖進來的檔案：圖片、影片進這支影片的素材資料夾；聲音進素材庫（45 秒以上當配樂）"""
+def import_asset(name, n, read, only=""):
+    """從電腦拖進來的檔案：圖片、影片進這支影片的素材資料夾；聲音進素材庫（45 秒以上當配樂）。only 是 bgm 或 sfx：影片只留聲音"""
     stem, ext = os.path.splitext(os.path.basename(name.replace("\\", "/")))
     ext = {".jpeg": ".jpg", ".jfif": ".jpg"}.get(ext.lower(), ext.lower())
     aud = ext in AUD
@@ -188,6 +188,12 @@ def import_asset(name, n, read):
             sec = AS.dur(tmp) if ext not in AS.IMG else 0
             if ext not in AS.IMG and sec <= 0:
                 return {"error": f"「{name[-30:]}」打不開"}
+            if only and ext in AS.VID:
+                try:
+                    rel, ss = fresh("media").take(tmp, stem, None, music=only == "bgm")
+                except (ValueError, RuntimeError) as e:
+                    return {"error": f"「{name[-30:]}」{e}"}
+                return {"sound": rel, "bgm": only == "bgm", "lead": ss}
             if aud:
                 sub = MY_BGM if sec >= 45 else MY_SFX
                 os.makedirs(os.path.join(ASSET_ROOT, sub), exist_ok=True)
@@ -546,7 +552,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "voicecut.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "longcut.py", "polish.py", "steady.py", "bilingual.py", "subtitles.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "cover_pics.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "voicecut.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "longcut.py", "polish.py", "steady.py", "bilingual.py", "subtitles.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "cover_pics.py", "media.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -1506,7 +1512,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 b = self.rfile.read(k)
                 got[0] += len(b)
                 return b
-            r = {"error": "檔案是空的，或超過 12 GB"} if not 20 < n < 12_000_000_000 else import_asset(name, n, rd)
+            r = {"error": "檔案是空的，或超過 12 GB"} if not 20 < n < 12_000_000_000 else import_asset(name, n, rd, urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("only", [""])[0])
             if got[0] < n:                                       # 沒收完就關掉連線
                 self.close_connection = True
                 if n - got[0] < 50_000_000:
@@ -1674,6 +1680,15 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self._json({"error": str(e)})
         if path == "/api/order":                                 # 時間軸拖動片段換順序，或還原成之前的
             return self._json(set_order(body))
+        if path == "/api/take_audio":                           # 影片素材只取聲音：當配樂（跳過開頭沒聲音的）或存成音效
+            a = (ST0._read(os.path.join(WORK, "assets.json"), {}).get(body.get("key")) or {})
+            if not os.path.exists(a.get("path") or ""):
+                return self._json({"error": "找不到這個素材"})
+            try:
+                rel, ss = fresh("media").take(a["path"], a.get("user_title") or a.get("title") or a["file"], None, music=body.get("as") != "sfx")
+            except (ValueError, RuntimeError, OSError) as e:
+                return self._json({"error": str(e)[:160]})
+            return self._json({"sound": rel, "bgm": body.get("as") != "sfx", "lead": ss})
         if path == "/api/asset_dup":
             with AS_LOCK:
                 return self._json({"key": AS.duplicate(PROJ, body["key"])["key"]})

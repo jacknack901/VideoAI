@@ -23,6 +23,7 @@ function binItems() {
   if (BN.src === 'lib') return (BN.lib || []).filter(x => hit(x.n + x.g) && (BN.type === 'all' || (BN.type === 'video') === x.v)).map(x => ({ k: 'l', id: x.f, n: x.n, im: '/libthumb?f=' + encodeURIComponent(x.f), v: x.v, g: x.g }));
   const rc = recentSfx(), sf = BN.src === 'sfx'; return (SOUNDS || []).filter(s => (s.kind === 'SFX') === sf && hit(s.p)).sort((x, y) => sf ? (rc.indexOf(y.p) >= 0) - (rc.indexOf(x.p) >= 0) || (y.fav || 0) - (x.fav || 0) : 0).slice(0, 300).map(s => ({ k: sf ? 's' : 'm', id: s.p, n: sf ? SFX_NAME(s.p) : baseName(s.p).replace(/^\d+_/, ''), d: s.d, row: true }));
 }
+const bImp = () => { window.IMPO = { bgm: 'bgm', sfx: 'sfx' }[BN.src] || ''; $('#aImpF').click(); };      // 在音效、配樂那頁選影片：只取聲音
 const bKey = x => x.k + ':' + x.id;
 function binDraw() {
   bPos(); if (!bin.classList.contains('own') && !BN.dock) return; const L = binItems(), l = bin.querySelector('.bl'); BN.items = L;
@@ -48,7 +49,7 @@ let bAu = null; const bStop = () => { if (bAu) { bAu.pause(); bAu = null; } BN.p
 const bListen = x => { const was = BN.play; bStop(); if (was !== x.id) { bAu = new Audio('/asset?' + (x.k === 's' ? 'fx=1&' : '') + 'p=' + encodeURIComponent(x.id)); bAu.volume = x.k === 's' ? .8 : .5; bAu.onended = () => { bStop(); binDraw(); }; bAu.play().catch(() => { }); BN.play = x.id; } binDraw(); };
 bin.addEventListener('click', async e => {
   let b; const q = s => e.target.closest(s); if (b = q('[data-bs]')) { BN.src = b.dataset.bs; LS.set('bn', BN.src); BN.sel.clear(); bStop(); bin.querySelector('.bl').scrollTop = 0; binDraw(); return binLoad(); }
-  if (b = q('[data-ty]')) { BN.type = b.dataset.ty; return binDraw(); } if (q('[data-bx]')) return dockSet(false); if (q('[data-bimp]')) return $('#aImpF').click();
+  if (b = q('[data-ty]')) { BN.type = b.dataset.ty; return binDraw(); } if (q('[data-bx]')) return dockSet(false); if (q('[data-bimp]')) return bImp();
   const x = bOf(e); if (!x) { if (q('.bl') && BN.sel.size) { BN.sel.clear(); binDraw(); } return; } if (q('[data-add]')) return binPut([x], 'cover');
   const k = bKey(x); if (e.ctrlKey || e.metaKey) BN.sel.has(k) ? BN.sel.delete(k) : BN.sel.add(k);
   else if (e.shiftKey && BN.at) { const i = BN.items.findIndex(y => bKey(y) === BN.at), j = BN.items.indexOf(x); if (i >= 0) BN.items.slice(Math.min(i, j), Math.max(i, j) + 1).forEach(y => BN.sel.add(bKey(y))); }
@@ -169,10 +170,10 @@ function mClip(dt) {
 }
 window.vaCtx = e => {
   const T = e.target, q = s => T.closest(s); let b;
-  if (q('#bin')) { const x = bOf(e); if (!x) return [{ t: '匯入檔案', f: () => $('#aImpF').click() }, BN.src === 'mine' && { t: '打開素材資料夾', f: () => post2('/api/assets_folder') }, { t: '重新整理', f: () => { binLoad(true); loadAssets(); } }];
+  if (q('#bin')) { const x = bOf(e); if (!x) return [{ t: '匯入檔案', f: bImp }, BN.src === 'mine' && { t: '打開素材資料夾', f: () => post2('/api/assets_folder') }, { t: '重新整理', f: () => { binLoad(true); loadAssets(); } }];
     if (!BN.sel.has(bKey(x))) { BN.sel = new Set([bKey(x)]); binDraw(); } const L = x.row ? [x] : BN.items.filter(y => BN.sel.has(bKey(y))), pl = A.placements.find(p => p.key === x.id);
     if (x.row) return [{ h: x.n }, { t: BN.play === x.id ? '停止' : '試聽', f: () => bListen(x) }, { t: x.k === 's' ? '放在播放頭' : '當成配樂', f: () => binPut([x]) }];
-    return [{ h: L.length > 1 ? `選了 ${L.length} 個` : x.n }, { t: '插進影片（播放頭）', f: () => binPut(L, 'insert') }, { t: '蓋在畫面上（播放頭）', f: () => binPut(L, 'cover') }, L.length === 1 && x.v && { t: '選片段再放', f: () => binPart(x) }, '-', L.length === 1 && { t: '放大看', f: () => binBig(x) }, x.k === 'a' && L.length === 1 && { t: '改名、說明、去背', f: () => binEdit(x.id) }, x.k === 'a' && x.on && L.length === 1 && pl && { t: '跳到影片裡的位置', f: () => { selectItem({ kind: 'pl', id: x.id }); seekRaw(plStart(pl) + .02); } }, x.k === 'a' && { t: '打開素材資料夾', f: () => post2('/api/assets_folder') }]; }
+    return [{ h: L.length > 1 ? `選了 ${L.length} 個` : x.n }, { t: '插進影片（播放頭）', f: () => binPut(L, 'insert') }, { t: '蓋在畫面上（播放頭）', f: () => binPut(L, 'cover') }, L.length === 1 && x.v && { t: '選片段再放', f: () => binPart(x) }, x.k === 'a' && L.length === 1 && x.v && { t: '只用聲音當配樂', f: () => takeAud(x.id, 'bgm') }, x.k === 'a' && L.length === 1 && x.v && { t: '只取聲音存成音效', f: () => takeAud(x.id, 'sfx') }, '-', L.length === 1 && { t: '放大看', f: () => binBig(x) }, x.k === 'a' && L.length === 1 && { t: '改名、說明、去背', f: () => binEdit(x.id) }, x.k === 'a' && x.on && L.length === 1 && pl && { t: '跳到影片裡的位置', f: () => { selectItem({ kind: 'pl', id: x.id }); seekRaw(plStart(pl) + .02); } }, x.k === 'a' && { t: '打開素材資料夾', f: () => post2('/api/assets_folder') }]; }
   if (q('#tlw')) { if (b = q('.tb')) return mItem(b.dataset.k, b.dataset.id); if (q('#tls') && spans.length && T.id === 'tlv') return mClip(evT(e)); if (q('#tls') && spans.length) { seekD(evT(e)); return [mPaste(), { t: '在這裡加字卡', k: 'T', f: () => addCard('white') }, { t: '在這裡加音效', k: 'S', f: () => openSfx() }, { t: '在這裡插入素材', k: 'I', f: openIns }, { t: '匯入檔案', f: () => $('#aImpF').click() }, '-', { t: '看整支', f: () => $('#zFit').click() }]; } return mBase(); }
   if (b = q('.stage .ed')) return mItem(b.dataset.ek === 'pl' ? 'pl' : 'mk', b.dataset.id);
   if (q('.stage')) return [{ t: v.paused ? '播放' : '暫停', k: '空白鍵', f: playPause }, '-', { t: '在這裡加字卡', k: 'T', f: () => addCard('white') }, { t: '在這裡加音效', k: 'S', f: () => openSfx() }, { t: '在這裡插入素材', k: 'I', f: openIns }, mPaste(), { t: '叫 Claude 改這裡', f: askHere }];

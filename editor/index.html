@@ -2831,6 +2831,7 @@ function renderStudio() {
     <h4 class="grp">剪接點推近</h4>    <p class="phint">跳接的地方稍微放大，看起來像換鏡位。</p><div class="strow">${opts('punch', O.punches)}</div></div>
   <div class="stsec" data-sec="music" id="mxBox"></div>
   <div class="stsec" data-sec="music" id="bsBox"></div>
+  <div class="stsec" data-sec="music"><h3>用自己的音樂</h3><p>選聲音檔或影片都可以。影片只會取聲音，開頭沒聲音的地方自動跳過。</p><div class="cr"><button onclick="IMPO='bgm';$('#aImpF').click()">選檔案</button>${A.assets.filter(a => a.type === 'video' && !a.alpha && !a.dup_of && !a.ext && (a.dur || 0) >= 15).slice(-3).map(a => `<button title="只用這支影片的聲音" onclick="takeAud('${a.key}','bgm')">用「${esc2((a.user_title || a.title || a.file).slice(0, 14))}」的聲音</button>`).join('')}</div></div>
   <div class="stsec" data-sec="music"><h3>整支用同一首</h3><p>播放時會直接聽到配樂。講話時音樂會自動變小。人聲處理在輸出時套用。</p>
     <div class="strow"><span>背景音樂</span><div class="opts" style="align-items:center">${O.moods.map(m => `<button data-mood="${m}">${m}</button>`).join('')}
       <select id="bgmSel" style="max-width:280px"><option value="">不放音樂</option>${ST.bgm.map(b => `<option value="${esc2(b.p)}" ${b.p === S.bgm ? 'selected' : ''}>${esc2(baseName(b.p))}</option>`).join('')}</select></div></div>
@@ -3482,13 +3483,15 @@ function dropAim(e) {
   const aud = [...e.dataTransfer.types].includes('text/va-sfx') || !DRAGK && [...e.dataTransfer.items].length && [...e.dataTransfer.items].every(i => /^audio\//.test(i.type));
   const r = $('#tlv').getBoundingClientRect(), t = overHead(e) && tls.scrollLeft < 2 || evT(e) * PPS < 14 ? 0 : evT(e), a = DRAGK && aByKey[DRAGK] || window.DRAGB && DRAGB.one, len = aud ? 1 : a ? (a.type === 'video' && a.dur || 4) : 4;
   if (aud) return { how: 'sfx', t: snapT(t), len };
+  const bl = tlc.querySelector('.tln[data-lane="bgm"]'), br = bl && bl.getBoundingClientRect(), vid_ = a ? a.type === 'video' : [...e.dataTransfer.items].length && [...e.dataTransfer.items].every(i => /^video\//.test(i.type));
+  if (br && vid_ && e.clientY >= br.top && e.clientY <= br.bottom + 4) return { how: 'bgm', t: evT(e), len: 8, take: 1 };      // 影片拖到音樂那一軌：只用它的聲音
   if (e.clientY >= r.top && e.clientY <= r.bottom) { const L = dropL || (dropL = insList()), tg = insTarget(t, L, e.altKey), s = L.filter(x => Math.abs(x.et - tg.et) <= .02 && x.o < tg.o); return { how: 'insert', tg, t: s.length ? s[s.length - 1].b : e2d(tg.et, false, L), len: a && a.type !== 'video' ? 3 : len }; }
   return { how: 'cover', t: snapT(t), len };
 }
 function dropShow(e) {
   const d = dropAim(e), el = $('#tldrop'), ln = d.how === 'insert' ? $('#tlv') : tlc.querySelector(`.tln[data-lane="${{ sfx: 'sfx', bgm: 'bgm' }[d.how] || 'img'}"]`);
   el.className = d.how; el.style.cssText = `display:block;left:${d.t * PPS}px;width:${Math.max(18, d.len * PPS)}px;top:${ln.offsetTop}px;height:${ln.offsetHeight - 2}px`; el.textContent = { insert: '插進影片', cover: '蓋在畫面上', sfx: '音效', bgm: '配樂' }[d.how];
-  $('#tlHint').dataset.d = 1; $('#tlHint').textContent = `${fmt(d.t)}　${{ insert: '插進影片，後面會往後推', cover: '蓋在畫面上，聲音繼續', sfx: '放音效', bgm: ST && ST.set.bgm_segs.length ? '換掉這一段的配樂' : '當成整支的配樂' }[d.how]}`;
+  $('#tlHint').dataset.d = 1; $('#tlHint').textContent = `${fmt(d.t)}　${{ insert: '插進影片，後面會往後推', cover: '蓋在畫面上，聲音繼續', sfx: '放音效', bgm: d.take ? '只用它的聲音當配樂' : ST && ST.set.bgm_segs.length ? '換掉這一段的配樂' : '當成整支的配樂' }[d.how]}`;
   const b = tls.getBoundingClientRect(); if (e.clientX > b.right - 40) tls.scrollLeft += 12; else if (e.clientX < b.left + 40) tls.scrollLeft -= overHead(e) ? Math.max(60, tls.scrollLeft * .15) : 12; return d;
 }
 tlm.addEventListener('dragover', e => { if (![...e.dataTransfer.types].some(t => /va-(asset|sfx|lib|bgm)/.test(t)) && !webDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('#libDrop').style.display = 'none'; if (spans.length) dropShow(e); });
@@ -3498,11 +3501,11 @@ tlm.addEventListener('drop', async e => {
   const B_ = got || !window.DRAGB ? null : DRAGB.items;
   v.pause(); if (typeof stopIns === 'function') stopIns(); if (B_) return binDrop(B_, d);
   if (s) { v.currentTime = editToRaw(d2e(d.t).et); return addSfx(s); }
-  if (k) return dropPut([k], d); const r = await importAll(await got); if (r.length) await dropPut(r, d);
+  if (k) return dropPut([k], d); const r = await importAll(await got, d.take ? 'bgm' : ''); if (r.length) await dropPut(r, d);
 });
 // 放上時間軸。list 是素材 key 或 {sound}，一次很多個就照順序接著放
 async function dropPut(list, d) {
-  let t = d.t, tg = d.tg, last = null;
+  let t = d.t, tg = d.tg, last = null; if (d.take && !list[0].sound) return takeAud(list[0], 'bgm', d2e(d.t).et);
   for (const x of list) {
     if (x.sound) {
       if (x.bgm) { await setStudio({ bgm: x.sound }, '換背景音樂'); toast('45 秒以上的聲音，當成背景音樂放好了'); } else { v.currentTime = editToRaw(d2e(t).et); await addSfx(x.sound); }
@@ -3537,17 +3540,20 @@ async function grab(dt) {                            // 要在 drop 當下同步
   if (!out.length) { const u = (m ? m[1].replace(/&amp;/g, '&') : uri.split('\n').find(x => x && x[0] !== '#') || '').trim(); if (/^https?:|^data:image\//.test(u)) out.push({ url: u }); }
   return out;
 }
-function upOne(f, on) {
-  return new Promise(res => { const x = new XMLHttpRequest(); x.open('POST', '/api/asset_upload?name=' + encodeURIComponent(f.name)); if (window.VA_CID) x.setRequestHeader('X-VA-Client', VA_CID); x.upload.onprogress = e => on(e.loaded / Math.max(1, e.total)); x.onload = () => { try { res(JSON.parse(x.responseText)); } catch (e) { res({ error: '沒有傳成功' }); } }; x.onerror = () => res({ error: '沒有傳成功' }); IMP.x = x; x.onabort = () => res({ error: '已取消', stop: true }); x.send(f); });
+async function takeAud(key, as, et) {                // 影片只取聲音：bgm 當配樂，sfx 存成音效
+  toast('取出聲音…'); const r = await post2('/api/take_audio', { key, as }); if (r.error) { toast(r.error); return; } SOUNDS = await jget('/api/sounds'); if (CUR === 'sfx') openTab('sfx');
+  if (as === 'sfx') { binGot([r]); toast('聲音存進「我的音效」了'); return; } if (!ST) await loadStudio(); await loadStudio(); await binBgm(r.sound, et || 0); await loadStudio(); toast(r.lead ? `配樂換好了，開頭 ${r.lead} 秒沒聲音的已經跳過` : '配樂換好了，只用它的聲音'); }
+function upOne(f, on, only) {
+  return new Promise(res => { const x = new XMLHttpRequest(); x.open('POST', '/api/asset_upload?name=' + encodeURIComponent(f.name) + (only ? '&only=' + only : '')); if (window.VA_CID) x.setRequestHeader('X-VA-Client', VA_CID); x.upload.onprogress = e => on(e.loaded / Math.max(1, e.total)); x.onload = () => { try { res(JSON.parse(x.responseText)); } catch (e) { res({ error: '沒有傳成功' }); } }; x.onerror = () => res({ error: '沒有傳成功' }); IMP.x = x; x.onabort = () => res({ error: '已取消', stop: true }); x.send(f); });
 }
-async function importAll(fs) {                       // → [素材 key 或 {sound, bgm}]
+async function importAll(fs, only) {                       // → [素材 key 或 {sound, bgm}]
   const ok = /^(image|video|audio)\//, ex = /\.(jpe?g|jfif|png|webp|bmp|gif|mp4|mov|m4v|mkv|webm|mp3|wav|m4a|aac|ogg|flac)$/i, use = fs.filter(f => f.url || ex.test(f.name)), out = [], bad = [];
   if (!use.length) { toast(fs.length ? '只能放圖片、影片和聲音檔' : '沒有拿到檔案'); return out; } if (IMP) { toast('上一批還在匯入，等它跑完'); return out; }
   IMP = {}; const bar = $('#impBar'); bar.style.display = 'flex';
   try {
     for (let i = 0; i < use.length; i++) {
       const f = use[i], show = p => { bar.querySelector('span').textContent = `匯入 ${i + 1}/${use.length}　${f.name || '網路圖片'}`; bar.querySelector('i').style.width = Math.round((i + p) / use.length * 100) + '%'; }; show(0);
-      let r; if (f.url) r = await impUrl(f.url); else r = await upOne(f, show); if (r.stop) break;
+      let r; if (f.url) r = await impUrl(f.url); else r = await upOne(f, show, only); if (r.stop) break;
       if (r.error) bad.push(r.error); else if (r.sound) out.push(r); else { NEWK.add(r.key); out.push(r.key); }
     }
   } finally { IMP = null; bar.style.display = 'none'; }
@@ -3559,12 +3565,12 @@ async function impUrl(u) {
   const g = /[?&]imgurl=([^&]+)/.exec(u); if (g) u = decodeURIComponent(g[1]); if (typeof socialOf === 'function' && socialOf(u)) return { error: `${socialOf(u)} 不能用網址直接放，請先存成檔案` };
   return new Promise(res => make('ins_fetch', { url: u }, async r => res(await post2('/api/asset_from', { f: r.f, name: r.name })), e => res({ error: e || '抓不到這個網址的圖' })));
 }
-$('#aImpF').onchange = async e => { const f = [...e.target.files]; e.target.value = ''; importAll(f); };
+$('#aImpF').onchange = async e => { const f = [...e.target.files]; e.target.value = ''; const o = f.length && window.IMPO || ''; window.IMPO = ''; const r = await importAll(f, o); if (o && r.length) { binGot(r); if (o === 'bgm' && r[0].bgm) { if (!ST) await loadStudio(); await loadStudio(); await binBgm(r[0].sound, 0); await loadStudio(); } } };
 $('#impBar button').onclick = () => { if (IMP && IMP.x) IMP.x.abort(); };
 // 視窗任何地方都能丟檔案（沒有被其他地方接走的）→ 進素材庫。也避免瀏覽器把檔案打開、離開剪輯器
 let ldT = null;
 window.addEventListener('dragover', e => { if (e.defaultPrevented) { if (!tlm.contains(e.target)) $('#libDrop').style.display = 'none'; return; } if (!webDrag(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (osDrag(e)) $('#libDrop').style.display = 'flex'; clearTimeout(ldT); ldT = setTimeout(() => $('#libDrop').style.display = 'none', 400); });
-window.addEventListener('drop', async e => { $('#libDrop').style.display = 'none'; if (e.defaultPrevented || !webDrag(e)) return; e.preventDefault(); const g = grab(e.dataTransfer); const r = await importAll(await g); if (window.binGot) return binGot(r); if (r.some(x => !x.sound)) openTab('assets'); else if (r.length) openTab(r.every(x => x.bgm) ? 'music' : 'sfx'); });
+window.addEventListener('drop', async e => { $('#libDrop').style.display = 'none'; if (e.defaultPrevented || !webDrag(e)) return; e.preventDefault(); const g = grab(e.dataTransfer); const o = e.target.closest && e.target.closest('#bin') && { bgm: 'bgm', sfx: 'sfx' }[BN.src] || '', r = await importAll(await g, o); if (window.binGot) return binGot(r); if (r.some(x => !x.sound)) openTab('assets'); else if (r.length) openTab(r.every(x => x.bgm) ? 'music' : 'sfx'); });
 
 // ===================================================================
 //  字卡、音效面板
