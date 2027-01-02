@@ -145,6 +145,11 @@ def options():
 # ------------------------------------------------------------------ 影片內容（剪後時間軸）
 def out_time(spans, c, t):
     acc = 0.0
+    for sc, s0, e0 in spans:                                     # 先找真的包含它的：打散重排的影片，這段的開頭常常剛好是別段的結尾
+        if sc == c and s0 - 1e-6 <= t < e0 - 1e-6:
+            return acc + t - s0
+        acc += e0 - s0
+    acc = 0.0
     for sc, s0, e0 in spans:
         if sc == c and s0 - 0.08 <= t < e0 + 0.02:
             return acc + max(0.0, min(t, e0) - s0)

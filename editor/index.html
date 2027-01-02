@@ -1569,6 +1569,7 @@ const ANIM_IN = { none: '無', fade: '淡入', pop: '彈出', zoom: '放大出�
 const ANIM_OUT = { none: '無', fade: '淡出', pop: '縮小消失', zoom: '縮小淡出', slide_l: '往左滑出', slide_r: '往右滑出', slide_u: '往上滑出', slide_d: '往下滑出' };
 const ANIM_LOOP = { none: '無', float: '輕微浮動', pulse: '呼吸縮放', shake: '出現時抖一下' };
 function rawToEdit(r) {
+  for (let i = 0; i < spans.length; i++) { const s = spans[i]; if (r >= s.ps - 1e-6 && r < s.pe - 1e-6) return cum[i] + r - s.ps; }      // 先找真的包含它的：重排過的影片，這段的開頭常常剛好是別段的結尾
   for (let i = 0; i < spans.length; i++) { const s = spans[i]; if (r >= s.ps - 0.03 && r <= s.pe + 0.03) return cum[i] + Math.max(0, Math.min(r, s.pe) - s.ps); }
   let best = editLen, bd = 1e9;
   spans.forEach((s, i) => { const d = s.ps - r; if (d >= 0 && d < bd) { bd = d; best = cum[i]; } });
