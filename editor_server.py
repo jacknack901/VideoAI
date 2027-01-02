@@ -552,7 +552,7 @@ def fresh(name):
         return mod
 
 
-CODE_FILES = ("editor_server.py", "voicecut.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "longcut.py", "polish.py", "steady.py", "bilingual.py", "subtitles.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "cover_ai.py", "cover_pics.py", "media.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
+CODE_FILES = ("editor_server.py", "voicecut.py", "frame.py", "appwin.py", "binlib.py", "claude_call.py", "agent.py", "taste.py", "styles.py", "autocut.py", "longcut.py", "polish.py", "steady.py", "bilingual.py", "subtitles.py", "ears.py", "review.py", "teaser.py", "sfx.py", "edit_ai.py", "talk.py", "cover_ai.py", "cover_pics.py", "media.py", "claude_pack.py", "reel.py", "reel_edit.py", "learn.py", "brand_id.py", "ai_tools.py", "aigen.py", "hyper.py", "insert.py", "pick.py", "quick.py", "vcut.py", "bgmskip.py", "sakuga.py", "anime_name.py", "fixed.py", "onejob.py", "safe.py")   # roughcut.py / proofread.py reload by themselves
 
 
 def code_mtime():
@@ -667,13 +667,31 @@ def run_mix():
         MIX["running"] = False
 
 
+ALLOW = {"all": False, "ev": threading.Event(), "yes": False}     # 對話裡的 Claude 要執行自己寫的程式：每次問；按過「都允許」就到剪輯器關掉為止
+
+
+def code_gate(jid):
+    def gate(why, code):
+        if ALLOW["all"]:
+            return True
+        ALLOW["ev"].clear()
+        ALLOW["yes"] = False
+        CLJ.update(ask={"why": why, "code": code[:20000], "n": int(time.time() * 1000)}, msg="Claude 在等你允許")
+        t0 = time.time()
+        while CLJ["id"] == jid and not ALLOW["ev"].wait(.5) and time.time() - t0 < 900:      # 一直沒人按就當作不允許
+            pass
+        CLJ.pop("ask", None)
+        return CLJ["id"] == jid and ALLOW["yes"]
+    return gate
+
+
 def run_claude(jid, task, say, at=None):
     alive = lambda: CLJ["id"] == jid  # noqa: E731
     msg = lambda m: CLJ.update(msg=m) if alive() else None  # noqa: E731
     CLJ["th"] = threading.get_ident()
     try:
         if task == "ask":                                       # 照你說的改：看畫面 → 改 → 自己檢查。這裡直接套用，畫面重新載入就好
-            r = fresh("edit_ai").run(JOB, f"http://127.0.0.1:{port}/", say, sound_library(), at, msg, alive, refresh_subtitles_soon)
+            r = fresh("edit_ai").run(JOB, f"http://127.0.0.1:{port}/", say, sound_library(), at, msg, alive, refresh_subtitles_soon, gate=code_gate(jid))
             if alive():
                 CLJ.update(running=False, task=task, **(r or {}))
             return
@@ -762,6 +780,15 @@ def run_claude(jid, task, say, at=None):
             return
         if task in ("cover", "cover_edit"):                     # 封面
             q, CA = json.loads(say or "{}"), fresh("cover_ai")
+            v = next((x for x in fresh("cover").load_state(os.path.dirname(os.path.abspath(JOB))).get("variants", []) if x["id"] == str(q.get("id"))), None) if task == "cover_edit" else None
+            if v and v["spec"].get("ai") and q.get("to") != "bili" and fresh("claude_call").full():      # 跟右邊的對話是同一個 Claude、同一段對話
+                try:
+                    r = fresh("edit_ai").run(JOB, f"http://127.0.0.1:{port}/", "", sound_library(), None, msg, alive, refresh_subtitles_soon, gate=code_gate(jid), cover=q)
+                    if alive():
+                        CLJ.update(running=False, task=task, **(r or {}))
+                    return
+                except fresh("agent").Unsupported as e:
+                    print("改用一問一答的方法：", e, flush=True)
             f = (lambda: CA.make(JOB, str(q.get("say") or ""), q.get("layout"), 3, lambda _, m: msg(m), alive, q.get("refs") or [], q.get("now"))) if task == "cover" else (lambda: CA.revise(JOB, str(q.get("id")), str(q.get("say") or ""), "bili" if q.get("to") == "bili" else None, lambda _, m: msg(m), alive, q.get("refs") or [], q.get("boxes") or [], q.get("now")))
             r = f()
             if alive():
@@ -1231,7 +1258,7 @@ class H(http.server.BaseHTTPRequestHandler):
             rd = lambda n: fresh("studio")._read(os.path.join(WORK, n), None)  # noqa: E731
             self._json({"st": CC.status(), "models": CC.MODELS, "efforts": CC.EFFORT, "month": CC.month_use(), "tasks": {k: x[0] for k, x in CP.TASKS.items()},
                         "tokens": {k: CP.export(JOB, k, sounds=sound_library())["tokens"] for k in CP.TASKS if k != "ask"}, "quiz": len((rd("claude/quiz.json") or {}).get("items") or []), "applied": rd("claude/applied.json"),
-                        "can_restore": CP.can_restore(WORK), "chat": (rd("claude/chat.json") or [])[-8:], "auto": rd("claude_auto.json"),
+                        "can_restore": CP.can_restore(WORK), "talk": bool(fresh("talk").get(WORK).get("id")), "chat": (rd("claude/chat.json") or [])[-8:], "auto": rd("claude_auto.json"),
                         "out": open(op, encoding="utf-8-sig").read() if os.path.exists(op) else ""})
         elif path == "/lut":
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -2008,6 +2035,19 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/api/post_foot":
             fresh("posts").set_foot(str(body.get("brand") or ""), body.get("foot") or {})
+            return self._json({"ok": True})
+        if path == "/api/claude_allow":                         # 允許 Claude 執行它寫的程式
+            a = CLJ.get("ask")
+            if not a or body.get("n") != a["n"]:
+                return self._json({"error": "這一題已經過了"})
+            ALLOW["all"] = ALLOW["all"] or body.get("yes") == "all"
+            ALLOW["yes"] = body.get("yes") in ("once", "all")
+            ALLOW["ev"].set()
+            return self._json({"ok": True})
+        if path == "/api/talk_new":                             # 開新的一段對話
+            if CLJ["running"]:
+                return self._json({"error": "Claude 還在做，等它做完"})
+            fresh("talk").new(WORK)
             return self._json({"ok": True})
         if path == "/api/claude_cancel":
             fresh("claude_call").stop(CLJ.get("th"))

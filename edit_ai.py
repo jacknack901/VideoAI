@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import time
+import uuid
 
 import agent
 import claude_call as CC
@@ -16,6 +17,7 @@ import claude_pack as CP
 import eyes
 import studio as ST
 import styles
+import talk as TK
 import taste
 
 SYSTEM = """你是 Claude，現在在一個影片剪輯軟體裡，跟剪輯師一起剪這支影片。你看得到畫面（他給的圖），也能直接改影片。
@@ -195,9 +197,10 @@ def _tall(work):
     return frame.tall(ST._read(os.path.join(work, "clips.json"), []), work=work)
 
 
-def see(job_path, url, d, at=None, most=0):
+def see(job_path, url, d, at=None, most=0, keep=False):
     """整支影片從頭到尾截圖 → (檔名, 時間資料, 看不到時的說明)。放在 d，Claude 用 Read 打開"""
-    shutil.rmtree(d, ignore_errors=True)
+    if not keep:
+        shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d, exist_ok=True)
     tall, files, info = _tall(os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")), [], None
     try:
@@ -265,23 +268,41 @@ def brand(job_path):
     return ST._read(job_path, {}).get("brand")
 
 
-def run(job_path, url, say, sounds, at=None, say_now=lambda m: None, alive=lambda: True, after=lambda: None, name=None, deep=None):
+def run(job_path, url, say, sounds, at=None, say_now=lambda m: None, alive=lambda: True, after=lambda: None, name=None, deep=None, gate=None, cover=None):
     """→ {reply, applied（有改影片時是 apply 的結果）, use}。alive() 變成 False 代表使用者按了取消。
     deep：讓它自己試到好（慢）；沒指定就看設定，預設是快速"""
-    if not (deep if deep is not None else not CC.fast()):
+    if cover:
+        say = TK.cover_ask(job_path, os.path.join(os.path.dirname(os.path.abspath(job_path)), "work"), cover) + str(cover.get("say") or "").strip()[:2000]
+    talk = bool(gate) and not name and CC.full()                 # 對話：跟在 Claude 對話裡一樣
+    if not talk and not (deep if deep is not None else not CC.fast()):
         return run_fast(job_path, url, say, sounds, at, say_now, alive, after, name)
     try:
-        return _hands(job_path, url, say, sounds, at, say_now, alive, after, name)
+        return _hands(job_path, url, say, sounds, at, say_now, alive, after, name, gate if talk else None, cover)
     except agent.Unsupported as e:
         print("改用一問一答的方法：", e, flush=True)
+        if cover:
+            raise
     return run_fast(job_path, url, say, sounds, at, say_now, alive, after, name)
 
 
-def _hands(job_path, url, say, sounds, at, say_now, alive, after, name=None):
+def _hands(job_path, url, say, sounds, at, say_now, alive, after, name=None, gate=None, cover=None):
+    """gate 有值是對話：同一段一直接下去（talk.py），可以自己寫程式、上網查、畫封面。沒有的是一鍵按鈕，每次都是新的"""
     work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
     d, tall, hist = os.path.join(work, "claude", "see"), _tall(work), history(work)
     say_now("Claude 正在看你的影片…")
-    files, info, blind = see(job_path, url, d, at)
+    sid, on = TK.session(work) if gate else (None, False)
+    if gate:
+        d = TK.desk(work)
+        TK.tidy(work)
+    files, info, blind = ([], None, "") if on else see(job_path, url, d, at, keep=bool(gate))
+    if on and at is not None and not cover:                      # 接著說：只拍他停著的那一格，其他它自己要看再看
+        try:
+            with Look(url, job_path) as L:
+                info = L.info
+                L.shot(min(at, max(0, info["total"] - .05)), os.path.join(d, "now.jpg"))
+                files = ["now.jpg"]
+        except Exception as e:  # noqa: BLE001
+            print("拍現在這一格失敗：", repr(e), flush=True)
     if not alive():
         return None
     st = {"n": 0, "pic": 0, "res": None, "count": {}, "found": [], "log": []}
@@ -457,28 +478,82 @@ def _hands(job_path, url, say, sounds, at, say_now, alive, after, name=None):
         CP.merge_undo(work)
         count("回到舊版本")
         return "回去了\n" + shot_list()
+    T = {"apply": ("套用修改指令，並拍下改到的地方", {"commands": ("字", "指令，一行一個；設計動畫另外附 ```html 名字 區塊")}, apply),
+          "look": ("看成品指定秒數的畫面", {"times": ("數列", "成品的秒數，最多 16 個")}, look), "reset": ("還原到這次對話開始的樣子", {}, reset),
+          "footage": ("全部原始素材的總覽圖", {}, footage), "source": ("看某一支原片指定秒數的畫面", {"clip": ("數", "第幾支，從 1 算"), "times": ("數列", "那一支的第幾秒，最多 20 個")}, source),
+          "listen": ("聽聲音，回傳聽到的字和時間", {"clip": ("數", "第幾支原片，從 1 算；0 是聽成品"), "start": ("數", "從第幾秒"), "end": ("數", "到第幾秒，一次最多 90 秒"), "names": ("字", "（可不填）可能出現的名稱，用頓號分開")}, listen),
+          "transcript": ("把原片某一段的逐字稿改成對的", {"clip": ("數", "第幾支，從 1 算"), "start": ("數", "從第幾秒"), "end": ("數", "到第幾秒"), "text": ("字", "這幾秒完整講的話，沒有話就給空字串")}, transcript),
+          "shots": ("整支照這份鏡頭清單重排", {"shots": ("字", 'JSON 陣列，照播放順序：[{"clip":第幾支,"s":從第幾秒,"e":到第幾秒,"mute":1,"zoom":1}]，mute 關現場聲音，zoom 稍微推近，不用就不寫')}, shots),
+          "versions": ("列出可以回去的版本", {}, versions), "go_back": ("回到某個版本", {"version": ("字", "版本代號，照 versions 列出來的")}, go_back), **taste.tool(brand(job_path))}
+
+    def ask():
+        """一鍵按鈕：每次都是新的"""
+        return agent.run(_prompt(job_path, say, sounds, files, info, at, hist, "\n\n" + shot_list() + HANDS + styles.edit_text(job_path, tall, bool(name)) + taste.text(brand(job_path))), name or "照你說的改", T, d, SYSTEM, say_now, alive)
+
+    def chat(sid, on):
+        """對話：第一次給全部資料，之後只講不一樣的"""
+        state = CP.export(job_path, "ask", "", sounds)["text"] + "\n\n" + shot_list()
+        if on:
+            import media
+            more = media.text(job_path, say, hist, sounds)
+            if at is not None and not cover:
+                more += f"\n他現在停在 {tc(at)}，他說「這裡」「這個」多半是指這裡" + ("，畫面是 now.jpg" if files else "") + "。"
+            p = TK.AGAIN.format(news=TK.news(work, state), more=more, say=say.strip()[:3000])
+        else:
+            TK.news(work, state)
+            p = _prompt(job_path, say, sounds, files, info, at, hist, "\n\n" + shot_list() + HANDS + TK.WAYS + styles.edit_text(job_path, tall, False) + taste.text(brand(job_path)) + TK.elsewhere(work, brand(job_path)) + TK.notes(work))
+        TK.put(work, id=sid, ctx=0)                              # 先記下來：做到一半用量到上限，換帳號也接得回來
+        text, use = agent.run(p, "對話", T, d, SYSTEM, say_now, alive, talk=(sid, on))
+        TK.put(work, id=use.get("sid") or sid, ctx=use.get("ctx") or 0, account=CC.conf()["account"])
+        return text, use
+
+    def add_file(file, name=""):
+        import media
+        begin()
+        r = media.take_in(job_path, file, name)
+        if r.startswith("放進"):
+            count("做好的素材")
+        return r
+    if gate:
+        T.update(TK.cover_tools(job_path, work, str((cover or {}).get("say") or say), say_now, alive, st))
+        T["run_code"] = ("執行你寫的 Python 程式（要他允許）", {"code": ("字", "完整的 Python 程式"), "why": ("字", "一句白話：這段程式要做什麼")}, TK.runner(job_path, work, gate, say_now, alive, begin, count))
+        T["add_file"] = ("把書桌上做好的圖、影片、聲音放進素材或音樂，才能擺上時間軸", {"file": ("字", "檔名"), "name": ("字", "（可不填）素材名稱")}, add_file)
     try:
-        text, use = agent.run(_prompt(job_path, say, sounds, files, info, at, hist, "\n\n" + shot_list() + HANDS + styles.edit_text(job_path, tall, bool(name)) + taste.text(brand(job_path))), name or "照你說的改",
-                              {"apply": ("套用修改指令，並拍下改到的地方", {"commands": ("字", "指令，一行一個；設計動畫另外附 ```html 名字 區塊")}, apply),
-                               "look": ("看成品指定秒數的畫面", {"times": ("數列", "成品的秒數，最多 16 個")}, look), "reset": ("還原到這次對話開始的樣子", {}, reset),
-                               "footage": ("全部原始素材的總覽圖", {}, footage), "source": ("看某一支原片指定秒數的畫面", {"clip": ("數", "第幾支，從 1 算"), "times": ("數列", "那一支的第幾秒，最多 20 個")}, source),
-                               "listen": ("聽聲音，回傳聽到的字和時間", {"clip": ("數", "第幾支原片，從 1 算；0 是聽成品"), "start": ("數", "從第幾秒"), "end": ("數", "到第幾秒，一次最多 90 秒"), "names": ("字", "（可不填）可能出現的名稱，用頓號分開")}, listen),
-                               "transcript": ("把原片某一段的逐字稿改成對的", {"clip": ("數", "第幾支，從 1 算"), "start": ("數", "從第幾秒"), "end": ("數", "到第幾秒"), "text": ("字", "這幾秒完整講的話，沒有話就給空字串")}, transcript),
-                               "shots": ("整支照這份鏡頭清單重排", {"shots": ("字", 'JSON 陣列，照播放順序：[{"clip":第幾支,"s":從第幾秒,"e":到第幾秒,"mute":1,"zoom":1}]，mute 關現場聲音，zoom 稍微推近，不用就不寫')}, shots),
-                               "versions": ("列出可以回去的版本", {}, versions), "go_back": ("回到某個版本", {"version": ("字", "版本代號，照 versions 列出來的")}, go_back), **taste.tool(brand(job_path))}, d, SYSTEM, say_now, alive)
+        if not gate:
+            text, use = ask()
+        else:
+            try:
+                text, use = chat(sid, on)
+            except agent.Lost as e:                              # 接不回去：開新的一段，帶著以前的對話和筆記
+                print("接不回之前的對話，開新的一段：", e, flush=True)
+                TK.new(work)
+                f2, info, blind = see(job_path, url, d, at, keep=True)
+                files = f2
+                text, use = chat(str(uuid.uuid4()), False)
     except agent.Unsupported:
         raise
     except RuntimeError as e:                                    # 做到一半停了（用量到上限）：改好的留著，講清楚
-        if alive() and not st["n"]:
+        tip = "要接著做：到「設定」換另一個帳號（或等用量恢復），再打「繼續」，它記得做到哪裡。" if gate and "上限" in str(e) else ""
+        if alive() and not st["n"] and not st.get("first"):
+            if tip:
+                remember(work, cover["say"] if cover else say, "還沒開始改，用量就到上限了。" + tip, "")
+                raise RuntimeError(f"{e}\n{tip}") from None
             raise
-        text, use = f"做到一半停了：{str(e)[:120]}。前面改好的有留著，不要的話可以按還原。", {"in": 0, "out": 0, "sec": 0, "model": "opus", "real": [], "what": "照你說的改"}
+        text, use = f"做到一半停了：{str(e)[:120]}。前面改好的有留著，不要的話可以按還原。{tip}", {"in": 0, "out": 0, "sec": 0, "model": "opus", "real": [], "what": "照你說的改"}
     if not alive():                                              # 按了取消：改到一半的全部還原
         reset()
+        if gate:
+            st["cover_undo"]()
         return None
     reply = _talk(text) or "看過了"
     did = "、".join(f"{k} {v}" for k, v in st["count"].items())
-    remember(work, name or say, reply, did)
+    if st.get("first"):
+        did = "、".join(x for x in (did, "封面") if x)
+        st["cover_done"](reply)
+    remember(work, name or (str(cover.get("say") or "") if cover else say), reply, did)
     out = {"reply": reply + ("\n" + blind if blind else ""), "use": {**use, "note": ""}}
+    if st.get("first") or cover:
+        out.update(first=st.get("first") or str(cover["id"]), covers=True)
     if st["n"]:
         out["applied"] = {**st["res"], "count": st["count"], "found": st["found"], "say": reply}
         ST._write(os.path.join(work, "claude", "applied.json"), out["applied"])

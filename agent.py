@@ -19,6 +19,13 @@ WAIT = 110
 LIMIT = 45 * 60                                                  # 整件事最多做多久
 
 
+class Lost(RuntimeError):
+    """接不回之前那段對話 → 呼叫的人開新的一段"""
+
+
+LOST = re.compile(r"no conversation found|session.{0,40}(not found|does not exist)|invalid.{0,20}signature|signature.{0,40}(invalid|thinking)|prompt is too long|tool_use.{0,40}tool_result", re.I)
+
+
 class Unsupported(RuntimeError):
     """Claude Code 太舊，沒有這些選項 → 呼叫的人改用一問一答的老方法"""
 
@@ -64,8 +71,8 @@ HINT = """
 - 先想好整套做法，一次改完再看結果。看到沒問題就結束，不要為了保險重複檢查同一件事。"""
 
 
-def run(prompt, what, tools, cwd, system, prog=lambda m: None, alive=lambda: True, effort=None):
-    """→ (最後說的話, 用量)"""
+def run(prompt, what, tools, cwd, system, prog=lambda m: None, alive=lambda: True, effort=None, talk=None):
+    """→ (最後說的話, 用量)。talk：(對話代號, 是不是接著說)，紀錄會留著，下一次可以接；另外可以上網查"""
     x = CC.exe()
     if not x:
         raise RuntimeError("還沒安裝 Claude Code，請到剪輯器右邊的「Claude」按「安裝」")
@@ -132,10 +139,10 @@ def run(prompt, what, tools, cwd, system, prog=lambda m: None, alive=lambda: Tru
     fc = os.path.join(cwd, f"_mcp_{key[:6]}.json")
     with open(fc, "w", encoding="utf-8") as f:
         json.dump(cfg, f)
-    cmd = [x, "-p", "--restricted", "--setting-sources", "", "--tools", "Read,Write,Edit", "--strict-mcp-config", "--mcp-config", fc, "--permission-mode", "dontAsk",
-           "--allowedTools", "Read(./**),Edit(./**),Write(./**),mcp__va", "--no-session-persistence", "--model", CC.MODEL, "--effort", effort or c["effort"],
+    cmd = [x, "-p", "--restricted", "--setting-sources", "", "--tools", "Read,Write,Edit" + (",WebSearch" if talk else ""), "--strict-mcp-config", "--mcp-config", fc, "--permission-mode", "dontAsk",
+           "--allowedTools", "Read(./**),Edit(./**),Write(./**),mcp__va" + (",WebSearch" if talk else ""), *((("--resume" if talk[1] else "--session-id"), talk[0]) if talk else ("--no-session-persistence",)), "--model", CC.MODEL, "--effort", effort or c["effort"],
            "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--system-prompt", system]
-    t0, last, res, err = time.time(), "", {}, []
+    t0, last, res, err, ctx, sid = time.time(), "", {}, [], 0, talk[0] if talk else None
     env = {**CC.env(), "MCP_TIMEOUT": "60000", "MCP_TOOL_TIMEOUT": str(LIMIT * 1000), "MAX_MCP_OUTPUT_TOKENS": "40000", "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": str(LIMIT * 1000)}
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=env, creationflags=CC.NOWIN)
     CC.RUN[threading.get_ident()] = p
@@ -162,8 +169,12 @@ def run(prompt, what, tools, cwd, system, prog=lambda m: None, alive=lambda: Tru
             if d.get("type") == "system" and d.get("subtype") == "init" and any(s.get("name") == "va" and s.get("status") == "failed" for s in d.get("mcp_servers") or []):
                 CC.kill(p)
                 raise Unsupported("工具接不上")
+            sid = d.get("session_id") or sid
             if d.get("type") == "result":
                 res = d
+            if d.get("type") == "assistant":                     # 這段對話現在讀到多長
+                q = (d.get("message") or {}).get("usage") or {}
+                ctx = sum(q.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")) or ctx
             for b in (d.get("message") or {}).get("content") or [] if d.get("type") == "assistant" else []:
                 if b.get("type") == "text" and b["text"].strip():
                     last = b["text"].strip()
@@ -189,10 +200,13 @@ def run(prompt, what, tools, cwd, system, prog=lambda m: None, alive=lambda: Tru
     if busy["err"]:
         raise RuntimeError(busy["err"])
     if alive() and (not res or res.get("is_error")):
-        raise RuntimeError(CC._friendly(str(res.get("result") or e or "Claude 中途停掉了")))
+        why = str(res.get("result") or "；".join(map(str, res.get("errors") or [])) or e or "Claude 中途停掉了")
+        if talk and talk[1] and not n and LOST.search(why + e):
+            raise Lost(why[:200])
+        raise RuntimeError(CC._friendly(why))
     u = res.get("usage") or {}
     use = {"in": sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")), "out": u.get("output_tokens") or 0,
-           "sec": round(time.time() - t0), "model": "opus", "real": sorted(res.get("modelUsage") or {}), "what": what, "steps": n, "time": time.strftime("%Y-%m-%d %H:%M"), "account": c["account"]}
+           "sec": round(time.time() - t0), "model": "opus", "real": sorted(res.get("modelUsage") or {}), "what": what, "steps": n, **({"ctx": ctx, "sid": sid} if talk else {}), "time": time.strftime("%Y-%m-%d %H:%M"), "account": c["account"]}
     CC.log(use)
     return str(res.get("result") or last), use
 

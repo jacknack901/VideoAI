@@ -16,7 +16,7 @@ $('#sideCl').addEventListener('click', e => { const b = e.target.closest('[data-
 $('#askGo').onclick = () => askNow(); $('#askIn').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); askNow(); } };
 // 點了時間軸上的東西，右邊自動換成它的設定；取消選取就換回來
 const _renderInspL = renderInsp; renderInsp = function () { _renderInspL(); const on = $('#insp').style.display === 'block' && !!$('#insp').innerHTML && $('#proj').style.display === 'none'; if (on && sideNow !== 'set') { sideBack = sideNow; sideTab('set', true); } else if (!on && sideBack) { const k = sideBack; sideBack = null; sideTab(k, true); } };
-const _showPlanL = showPlan; showPlan = function () { _showPlanL(); const none = !askPlan && !((CL && CL.chat) || []).length; $('#sideCl').classList.toggle('empty', none); if (none) $('#askOut').innerHTML = '<div class="hello"><b>要改什麼，直接跟 Claude 說</b><p>它看得到畫面、聽得到聲音，改完會自己看一次。每次修改都能還原。</p></div>'; $('#sideCl .scl').scrollTop = 1e6; };
+const _showPlanL = showPlan; showPlan = function () { _showPlanL(); const none = !askPlan && !((CL && CL.chat) || []).length; $('#sideCl').classList.toggle('empty', none); if (none) $('#askOut').innerHTML = '<div class="hello"><b>要改什麼，直接跟 Claude 說</b><p>它看得到畫面、聽得到聲音，會自己試到好，也能寫程式、上網查、做封面。同一支影片是同一段對話，換帳號也接得下去。每次修改都能還原。</p></div>'; $('#sideCl .scl').scrollTop = 1e6; };
 
 // ---------- 開始 ----------
 const hmHas = () => !!(STY && STY.length), hmNow = () => HM || (hmHas() ? 'style' : 'first');
@@ -63,9 +63,10 @@ const _renderClaudeL = renderClaude; renderClaude = function (no) {
   const b = $('#clBox'), put = (q, to) => { const e = b.querySelector(q), t = $(to); if (e && t) t.append(e); return e; };
   put('#styWrap', '#homeSty'); if (!$('#homeSty > *') && $('#homeSty')) { const w = document.createElement('div'); w.id = 'styWrap'; $('#homeSty').append(w); styDraw(); }
   const ts = put('#tsBox', '#setTs'), ac = put(':scope > .clset:not(#tsBox)', '#setAc'); [ts, ac].forEach(x => { if (x) x.open = true; }); b.querySelectorAll('.aibig, .cltk, h4, #styWrap').forEach(x => x.remove());
-  const deep = CL.st.speed === 'deep'; $('#spd').innerHTML = `<span class="seg"><button data-sp="fast" class="${deep ? '' : 'on'}" title="一次想好、看一次成果、修一次">快速</button><button data-sp="deep" class="${deep ? 'on' : ''}" title="自己試、自己看、改到好，用量多很多">慢慢做</button></span><small>${deep ? '3～15 分鐘，用量多很多' : '大多 1 分鐘左右'}</small>`;
+  const SP = [['quick', '快速', '想一次、看一次就好，最省用量', '大多 1 分鐘左右，最省用量'], ['auto', '完整', '對話和改封面跟在 Claude 對話裡一樣', '記得前面說過的，自己試到好'], ['deep', '全部慢慢做', '一鍵按鈕也讓它自己試到好', '3～15 分鐘，用量多很多']], now = SP.find(x => x[0] === CL.st.speed) || SP[1];
+  $('#spd').innerHTML = `<span class="seg">${SP.map(x => `<button data-sp="${x[0]}" class="${x === now ? 'on' : ''}" title="${x[2]}">${x[1]}</button>`).join('')}</span><small>${now[3]}</small>${CL.talk ? '<button class="lnk" data-tn title="以前說過的重點還是會記得">開新對話</button>' : ''}`;
 };
-$('#spd').onclick = async e => { const x = e.target.closest('[data-sp]'); if (!x) return; CL.st = { ...CL.st, ...await post2('/api/claude_set', { speed: x.dataset.sp }) }; renderClaude(true); };
+$('#spd').onclick = async e => { if (e.target.closest('[data-tn]')) { const r = await post2('/api/talk_new', {}); if (r.error) return toast(r.error); CL.talk = false; renderClaude(true); return toast('下一句會開新的對話，重點還是記得'); } const x = e.target.closest('[data-sp]'); if (!x) return; CL.st = { ...CL.st, ...await post2('/api/claude_set', { speed: x.dataset.sp }) }; renderClaude(true); };
 function setDraw() {
   const P_ = $('#setPane'); if (P_.dataset.on) return; P_.dataset.on = 1;
   P_.innerHTML = `<h3>Claude</h3><div class="slot" id="setAc"></div><h3>你的喜好</h3><div class="slot" id="setTs"></div><h3>其他</h3><div class="cltk"><button data-x="learn"><span>學習報告</span><small>從你的修改學到什麼</small></button><button data-x="keys"><span>快捷鍵</span><small>?</small></button><button data-x="notes"><span>留言和標記</span><small>所有畫圈留言</small></button></div><h3>短影音字幕</h3><p class="phint" style="padding:0">一行最多幾個字。太長會自動斷句，每支短影音都用這個。</p><div class="pills2" id="setSub">${[7, 8, 9, 10].map(n => `<button data-n="${n}">${n} 個字</button>`).join('')}</div>`;

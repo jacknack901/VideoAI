@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 
 import studio as ST
@@ -254,6 +255,38 @@ def args(work, text):
     return out
 
 
+def adopt(work, out, stem):
+    """做好的圖或影片放進素材，排進 Claude 看得到的清單 → 素材代號"""
+    import assets as AS
+    a = AS.add_file(os.path.dirname(work), out, stem, "broll")
+    c = ST._read(os.path.join(work, "assets.json"), {})
+    c[a["key"]].update(ext=True, made=True, **({"alpha": True} if out.lower().endswith(".webm") else {}))
+    ST._write(os.path.join(work, "assets.json"), c)
+    f = os.path.join(work, "claude", "assets_order.json")
+    o = ST._read(f, [])
+    ST._write(f, o + [a["key"]] * (a["key"] not in o))
+    return a["key"]
+
+
+def take_in(job_path, file, name):
+    """Claude 在書桌上做好的檔案（圖、影片、聲音）→ 放進素材或自己的音樂。回傳怎麼用"""
+    work = os.path.join(os.path.dirname(os.path.abspath(job_path)), "work")
+    f = os.path.join(work, "claude", "desk", os.path.basename(file))
+    stem, ext = _safe(name or os.path.splitext(os.path.basename(file))[0]), os.path.splitext(f)[1].lower()
+    stem = os.path.splitext(stem)[0] if stem.lower().endswith(ext) else stem
+    if not os.path.isfile(f) or os.path.getsize(f) < 200:
+        return "書桌上沒有這個檔案，或是空的"
+    if ext not in OUT:
+        return "只收 " + "、".join(OUT)
+    d = os.path.join(ST.library_root(), MUSIC) if ext in AUD else os.path.join(work, "ai")
+    os.makedirs(d, exist_ok=True)
+    out = _free(d, ("" if ext in AUD else "ff_") + stem, ext)
+    shutil.copyfile(f, out)
+    if ext in AUD:
+        return f"放進「我的音樂」了，用 B 指令就能當配樂：{os.path.splitext(os.path.basename(out))[0]}"
+    return f"放進素材了，代號 #{adopt(work, out, stem)}（名稱 {stem}），P 或 I 指令可以直接用這個代號"
+
+
 def craft(job_path, text, say=lambda m: None):
     """做完回答裡的 ```ffmpeg 名稱.mp4 區塊，結果放進素材；後面的指令用 {名稱} 就是它 → (換好的回答, [做好的], [沒做成的])"""
     made, bad, names = [], [], {}
@@ -286,15 +319,7 @@ def craft(job_path, text, say=lambda m: None):
             if ext in AUD:
                 names[stem] = os.path.splitext(os.path.basename(out))[0]
             else:
-                import assets as AS
-                a = AS.add_file(os.path.dirname(work), out, stem, "broll")
-                c = ST._read(os.path.join(work, "assets.json"), {})
-                c[a["key"]].update(ext=True, made=True, **({"alpha": True} if ext == ".webm" else {}))
-                ST._write(os.path.join(work, "assets.json"), c)
-                f = os.path.join(work, "claude", "assets_order.json")
-                o = ST._read(f, [])
-                ST._write(f, o + [a["key"]] * (a["key"] not in o))
-                names[stem] = "#" + a["key"]
+                names[stem] = "#" + adopt(work, out, stem)
             made.append(stem)
         except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as e:
             bad.append({"line": f"製作「{stem}」", "why": str(e)[:200]})

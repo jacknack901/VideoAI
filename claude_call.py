@@ -30,7 +30,7 @@ def conf():
         c = json.load(open(CONF, encoding="utf-8"))
     except (OSError, ValueError):
         c = {}
-    return {"model": "opus", "account": 2 if c.get("account") == 2 else 1, "effort": c.get("effort") if c.get("effort") in EFFORT else "medium", "speed": "deep" if c.get("speed") == "deep" else "fast"}
+    return {"model": "opus", "account": 2 if c.get("account") == 2 else 1, "effort": c.get("effort") if c.get("effort") in EFFORT else "medium", "speed": c["speed"] if c.get("speed") in ("deep", "quick") else "auto"}
 
 
 def best():
@@ -39,8 +39,13 @@ def best():
 
 
 def fast():
-    """快速：一次想好、看一次成果、修一次。慢工（deep）：讓它自己試到好，要 3～10 分鐘"""
-    return conf()["speed"] == "fast"
+    """一鍵按鈕：一次想好、看一次成果、修一次。慢工（deep）：讓它自己試到好，要 3～10 分鐘"""
+    return conf()["speed"] != "deep"
+
+
+def full():
+    """對話和改封面：跟在 Claude 對話裡一樣，同一段對話、有手可以自己做、試到好。只有選「快速」才一問一答"""
+    return conf()["speed"] != "quick"
 
 
 def see(prompt, what, files, cwd, system=None, effort=None):
@@ -284,7 +289,7 @@ def login():
 
 def _friendly(t):
     s = t.lower()
-    if "sign" in s or "log in" in s or "login" in s or "authenticat" in s:
+    if re.search(r"sign(ed)?[ -]?in\b|log(ged)?[ -]?in\b|authenticat", s):
         _ST.clear()
         return "還沒登入 Claude，請到剪輯器右邊的「Claude」按「登入」"
     if "limit" in s and ("reach" in s or "hit" in s or "usage" in s):

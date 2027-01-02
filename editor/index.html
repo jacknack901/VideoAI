@@ -492,6 +492,7 @@
   #tlph { position:absolute; top:0; bottom:0; width:1px; background:#fff; z-index:6; pointer-events:none; } #tlph::before { content:""; position:absolute; top:9px; left:-6px; border:6.5px solid transparent; border-top:9px solid #fff; }
   #tlsnap { position:absolute; top:0; bottom:0; width:1px; background:var(--accent); z-index:5; display:none; pointer-events:none; }
   #doc .mk, #doc .apin, #doc .pin { display:none; } #doc .w.ls { box-shadow:none; } #doc .w.caret.ls { box-shadow:-2px 0 0 #fff; }
+  #clwA .why { margin:10px 0 6px; line-height:1.6; } #clwA pre { text-align:left; max-height:220px; overflow:auto; margin:6px 0; padding:8px; background:var(--bg); border-radius:6px; font-size:12px; white-space:pre-wrap; } #clwA .warn { font-size:12px; } #clwA .cr { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 12px; }
   #clWait { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:60; } #clWait .box { width:360px; background:var(--panel); border:1px solid var(--line2); border-radius:12px; padding:22px; text-align:center; } #clWait b { font-size:16px; } #clWait p { color:var(--dim); margin:6px 0 14px; }
   .ind { height:4px; background:#0b0c0f; border-radius:2px; overflow:hidden; margin-bottom:16px; } .ind i { display:block; width:35%; height:4px; background:var(--accent); animation:ind 1.4s ease-in-out infinite; } @keyframes ind { from { transform:translateX(-100%); } to { transform:translateX(300%); } }
   #clRes { display:none; margin:0 12px 8px; padding:8px 12px; border:1px solid #5a5220; background:#1d1b10; border-radius:8px; font-size:13px; line-height:1.6; } #clRes a { color:var(--accent); cursor:pointer; margin-right:12px; }
@@ -627,7 +628,7 @@
 </div>
 <div id="libDrop"><div>放開就加進素材庫<small>圖片、影片、聲音、整個資料夾都可以。直接拖到下面的時間軸，會順便放上去。</small></div></div>
 <div id="impBar"><span></span><div class="b"><i></i></div><button>取消</button></div>
-<div id="clWait"><div class="box"><b id="clwT">Claude 處理中</b><p id="clwS"></p><div class="ind"><i></i></div><button id="clwX">取消</button></div></div>
+<div id="clWait"><div class="box"><b id="clwT">Claude 處理中</b><p id="clwS"></p><div id="clwA"></div><div class="ind"><i></i></div><button id="clwX">取消</button></div></div>
 <div id="expDlg"><div class="box">
   <h3>輸出影片<span style="flex:1"></span><button class="icon ghost" id="exX">✕</button></h3>
   <div id="exInfo"></div>
@@ -2995,26 +2996,33 @@ async function clApply(text, task, use) {              // 套用後重新載入�
   dirty = false; try { sessionStorage.setItem('va_cl', JSON.stringify({ ...r, use, tab: CUR })); } catch (e) { } location.reload(); await new Promise(() => { });
 }
 async function clRestore() { if (!confirm('會回到上一次 Claude 修改之前，之後你自己改的也會一起還原。要繼續嗎？')) return; await save(false, true); clearTimeout(saveTimer); const r = await post2('/api/claude_restore'); if (r.error) return toast(r.error); dirty = false; try { sessionStorage.setItem('va_msg', '已還原'); } catch (e) { } location.reload(); }
+// Claude 要執行自己寫的程式：看得到要做什麼、看得到程式，按了才跑
+function clAllow(a) {
+  const B = $('#clwA'); if (!a) { if (B.dataset.n) { B.dataset.n = ''; B.replaceChildren(); } return; } if (+B.dataset.n === a.n) return; B.dataset.n = a.n;
+  B.innerHTML = `<p class="why">它要執行自己寫的程式：<b>${esc2(a.why)}</b></p><details><summary>看程式</summary><pre>${esc2(a.code)}</pre></details><p class="warn">程式能讀寫這台電腦的檔案。「都允許」到剪輯器關掉為止。</p><div class="cr"><button class="primary" data-y="once">允許這次</button><button data-y="all">這次打開都允許</button><button data-y="no">不要</button></div>`;
+  B.onclick = async e => { const b = e.target.closest('[data-y]'); if (!b) return; const r = await post2('/api/claude_allow', { n: a.n, yes: b.dataset.y }); if (r.error) return toast(r.error); B.replaceChildren(); };
+}
 async function runClaude(task, say) {
   if (!CL) await loadClaude(); if (!CL) return toast('請先按「立即更新剪輯器」'); if (!CL.st.ok && task !== 'music' && task !== 'polish') { openTab('ai'); return toast(CL.st.installed ? '先登入 Claude，只要一次' : '先安裝 Claude Code，只要一次'); }
   await capSaving; v.pause(); await save(false, true);
   const r = await post2('/api/claude_run', { task, say, ...(task === 'ask' ? { at: nowD() } : {}) }); if (r.error) return toast(r.error);
-  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ polish: '收停頓、重聽', music: '配樂', post: '寫文案', cover: '設計封面', cover_edit: '改封面', bili: '找導流的段落', reel: '剪短影音', style: '照你的風格剪', teaser: '挑開頭預告', english: '順字幕、翻英文', style_learn: '學剪輯風格' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
+  const W = $('#clWait'), t0 = Date.now(), nm = CL.tasks[task] || ({ polish: '收停頓、重聽', music: '配樂', post: '寫文案', cover: '設計封面', cover_edit: '改封面', bili: '找導流的段落', reel: '剪短影音', style: '照你的風格剪', teaser: '挑開頭預告', english: '順字幕、翻英文', style_learn: '學剪輯風格' }[task] || '套用你選的'); let off = false; W.style.display = 'flex'; $('#clwT').textContent = `Claude 正在${nm}`; $('#clwX').onclick = () => { off = true; clAllow(); post2('/api/claude_cancel'); W.style.display = 'none'; toast('已取消，影片沒有改'); };
   for (;;) {
-    $('#clwS').textContent = `${Math.round((Date.now() - t0) / 1000)} 秒。${CL.st.speed === 'deep' ? 'Claude 會自己試、自己看、改到好，大約 3～15 分鐘' : { style: '通常 2～4 分鐘', reel: '通常 2～4 分鐘', full: '通常 1～3 分鐘', style_learn: '大約 3～10 分鐘' }[task] || '通常 1 分鐘左右'}`; await new Promise(q => setTimeout(q, 800)); if (off) return;
-    let j; try { j = await jget('/api/claude_job'); } catch (e) { continue; } if (j.running) { $('#clwT').textContent = j.msg || `Claude 正在${nm}`; continue; }
+    $('#clwS').textContent = `${Math.round((Date.now() - t0) / 1000)} 秒。${CL.st.speed === 'deep' ? 'Claude 會自己試、自己看、改到好，大約 3～15 分鐘' : CL.st.speed !== 'quick' && (task === 'ask' || task === 'cover_edit') ? '它會自己試、自己看、改到好。小修改 1～3 分鐘，大的要 10 分鐘以上' : { style: '通常 2～4 分鐘', reel: '通常 2～4 分鐘', full: '通常 1～3 分鐘', style_learn: '大約 3～10 分鐘' }[task] || '通常 1 分鐘左右'}`; await new Promise(q => setTimeout(q, 800)); if (off) return;
+    let j; try { j = await jget('/api/claude_job'); } catch (e) { continue; } clAllow(j.running && j.ask); if (j.running) { $('#clwT').textContent = j.msg || `Claude 正在${nm}`; continue; }
     $('#clwX').onclick = null; let err = j.error;
     if (!err && task === 'style_learn') { W.style.display = 'none'; STY = (await post2('/api/styles', {})).styles; rlSty = j.style; styOpen = false; openTab('ai'); renderClaude(); toast(j.reply || '學好了'); return; }
     if (!err && task === 'reel') { W.style.display = 'none'; rlSay = ''; ST = await jget('/api/studio'); openTab('reel'); renderStudio(); pollStudio(); toast('剪好了，正在輸出。想自己改就等輸出完按「編輯」'); return; }
     if (!err && task === 'bili') { W.style.display = 'none'; exVer = exVer === 'finish' ? 'finish_bili' : exVer; $('#bExport').click(); toast(j.n ? `找到 ${j.n} 段，勾起來就會剪掉` : '沒有找到導流的段落'); return; }
     if (!err && task === 'english') { W.style.display = 'none'; await loadSubs(); await enDraw(); toast(say === 'missing' ? `補好 ${j.n} 行英文` : `順好了，${j.n} 行都有英文`); return; }
     if (!err && task === 'teaser') { dirty = false; clearTimeout(saveTimer); try { sessionStorage.setItem('va_msg', `預告放好了，${j.n} 段，另外兩種剪法在下面可以換`); sessionStorage.setItem('va_key', 'teaser'); } catch (e) { } location.reload(); await new Promise(() => { }); }
+    if (!err && task === 'cover_edit' && j.applied) { dirty = false; clearTimeout(saveTimer); try { sessionStorage.setItem('va_cl', JSON.stringify({ ...j.applied, use: j.use, tab: 'cover' })); } catch (e) { } location.reload(); await new Promise(() => { }); }
     if (!err && /^cover/.test(task)) { W.style.display = 'none'; cvSel = j.first; cvTxt[task === 'cover' ? 'cvSay' : 'cvFix'] = ''; cvRefs = []; cvBox = []; await loadCovers(); toast(task === 'cover' ? `設計好 ${j.n} 張` : (j.undone || []).length ? `改好了，但有 ${j.undone.length} 項沒做到，看下面` : '改好了，原本那張還在'); return; }
     if (!err && ['ask', 'rough', 'first', 'card', 'full', 'style', 'polish'].includes(task)) {
-      if (!j.applied) { W.style.display = 'none'; $('#askIn') && ($('#askIn').value = ''); await loadClaude(); return; }
+      if (!j.applied) { W.style.display = 'none'; $('#askIn') && ($('#askIn').value = ''); await loadClaude(); if (j.covers) { cvSel = j.first; await loadCovers(); toast('封面畫好了，在「封面」分頁'); } return; }
       dirty = false; clearTimeout(saveTimer); try { sessionStorage.setItem('va_cl', JSON.stringify({ ...j.applied, use: j.use, tab: 'ai' })); } catch (e) { } location.reload(); await new Promise(() => { });
     } if (!err && task === 'music') { W.style.display = 'none'; return mxGot(j.segs, j.use); } if (!err && task === 'post') { W.style.display = 'none'; return poGot(j.use); } if (!err && task === 'pick') { W.style.display = 'none'; return qzOpen(j.use); } if (!err) { $('#clwT').textContent = '套用中'; $('#clwS').textContent = '有動畫的話要多等幾秒'; err = await clApply(j.text, task === 'picked' ? 'ask' : task, j.use); }
-    W.style.display = 'none'; if (/登入|安裝/.test(err)) openTab('ai'); alert(err); return;
+    W.style.display = 'none'; if (/登入|安裝/.test(err)) openTab('ai'); alert(err); await loadClaude(); return;
   }
 }
 // 缺的圖：補一張，就放到每一個講到的地方
